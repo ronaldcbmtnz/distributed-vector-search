@@ -1,8 +1,9 @@
 """Fault hooks inside Ray for experiments (agreed interface: docs/REPARTO_TAREAS.md §3.4).
 
     python -m dvs.ray_impl.faults info
-    python -m dvs.ray_impl.faults delay --replica s1/r2 --ms 200 --mode block [--ops search write]
-    python -m dvs.ray_impl.faults clear --replica s1/r2
+    python -m dvs.ray_impl.faults delay --replica s1/r2 [s1/r0 ...] --ms 200 --mode block
+        [--ops search write]
+    python -m dvs.ray_impl.faults clear --replica s1/r2 [s1/r0 ...]
     python -m dvs.ray_impl.faults kill  --replica s1/r2 [s1/r0 ...] [--no-restart]
 
 Run it from any container attached to the Ray cluster (e.g. the gateway). Output is JSON on
@@ -51,13 +52,14 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         for rid in args.replica:
             ray.kill(_replica(args.cluster, rid), no_restart=args.no_restart)
         return {**ts, "replicas": args.replica, "no_restart": args.no_restart}
-    handle = _replica(args.cluster, args.replica)
+    handles = [_replica(args.cluster, rid) for rid in args.replica]
     if args.cmd == "delay":
-        ray.get(handle.debug_set_delay.remote(args.ms, args.mode, args.ops or []), timeout=5)
-        return {**ts, "replica": args.replica, "ms": args.ms, "mode": args.mode, "ops": args.ops}
+        calls = [h.debug_set_delay.remote(args.ms, args.mode, args.ops or []) for h in handles]
+        ray.get(calls, timeout=5)
+        return {**ts, "replicas": args.replica, "ms": args.ms, "mode": args.mode, "ops": args.ops}
     if args.cmd == "clear":
-        ray.get(handle.debug_clear.remote(), timeout=5)
-        return {**ts, "replica": args.replica}
+        ray.get([h.debug_clear.remote() for h in handles], timeout=5)
+        return {**ts, "replicas": args.replica}
     raise SystemExit(f"unknown command {args.cmd}")
 
 
@@ -68,13 +70,13 @@ def parse(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--cluster", default="dvs", help="cluster name used by the gateway")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("info", help="list replicas with shard, role, node, pid, host")
-    d = sub.add_parser("delay", help="inject latency in a replica")
-    d.add_argument("--replica", required=True)
+    d = sub.add_parser("delay", help="inject latency in one or more replicas")
+    d.add_argument("--replica", required=True, nargs="+")
     d.add_argument("--ms", type=float, required=True)
     d.add_argument("--mode", choices=["block", "async"], default="block")
     d.add_argument("--ops", nargs="*", choices=["search", "write", "replicate"])
     c = sub.add_parser("clear", help="remove injected latency")
-    c.add_argument("--replica", required=True)
+    c.add_argument("--replica", required=True, nargs="+")
     k = sub.add_parser("kill", help="ray.kill one or more replica actors")
     k.add_argument("--replica", required=True, nargs="+")
     k.add_argument("--no-restart", action="store_true")

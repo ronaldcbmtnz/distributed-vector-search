@@ -4,6 +4,26 @@
 > workload controlado que revele el comportamiento del runtime **antes** de retirarlo.
 > Evidencia preferente: logs, métricas o CSV legibles por máquina. Las capturas son solo apoyo.
 
+## Ejecuciones y evidencia (ya ejecutadas; falta redactar los registros)
+
+Todas en el Compose de 4 nodos Ray (head + 3 workers), S = 4, RF = 3, W = 2, 5000 vectores
+d = 128, semilla 20261125, 8 clientes, plazo 300 ms. Un clúster nuevo por ejecución. Reproducir:
+`experiments/campaign_f1.sh [run_id ...]`. Cada carpeta de `experiments/results/f1/<run_id>/`
+trae `report.md` (con la tabla antes/durante/después del fallo), `run.json`,
+`fault_windows.json`, `faults.jsonl`, `client/timeline.csv`, latencias, historias y logs.
+
+| Experimento | `run_id` | Fallo |
+|---|---|---|
+| E2 (línea base) | `f1-e2-base` | — |
+| E2 | `f1-e2-raydelay` | Una réplica de s1 con 500 ms (el hedge lo oculta) |
+| E2 | `f1-e2-slow-shard` | Las 3 réplicas de s1 con 500 ms (vence el plazo → parcial) |
+| E2 | `f1-e2-netem` | 200 ms de red en un worker |
+| E2 | `f1-e2-shard-down` | Las 3 réplicas de s0 muertas sin reinicio |
+| E3 | `f1-e3` | — |
+| E1 | `f1-e1-norestart` | `kill -9` del primario de s0, `max_restarts = 0` |
+| E1 | `f1-e1-restart` | Ídem con `max_restarts = 3` |
+| E1 (E4 del plan) | `f1-e1-two-workers` | `docker kill` de dos workers a la vez |
+
 ## Plantilla de registro (los 10 campos de la metodología)
 
 | Campo | Contenido |

@@ -18,7 +18,7 @@
 | Hito | Criterio de salida |
 |---|---|
 | H0 — Decisiones cerradas | ✅ Decisiones de F1 cerradas; constitución, spec y plan técnico de F1 aprobados (C1 queda para F2) |
-| H1 — Prototipo Ray completo | Tests de contrato verdes en un clúster Ray de varios nodos |
+| H1 — Prototipo Ray completo | ✅ Tests de contrato verdes en un clúster Ray de varios nodos (J2, 2026-11-27) |
 | H2 — **Entrega 1** (Ray) | Artefactos F1 + tag `v1-ray` + issue en GitHub |
 | H3 — Núcleo de consenso probado | Tests deterministas de Raft verdes (elección, replicación, persistencia) |
 | H4 — Sistema nativo funcional | Tests de contrato verdes contra F2 en 5 nodos |

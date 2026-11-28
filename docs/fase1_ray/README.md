@@ -15,19 +15,19 @@ o máquinas?"*.
 
 | # | Artefacto | Documento / ubicación | Estado |
 |---|---|---|---|
-| 1 | Prototipo Ray funcional con ejecución distribuida real (varios workers/procesos) | código en `src/`; despliegue en `deploy/` | ⬜ |
-| 2 | Diagrama de arquitectura: componentes lógicos + runtime Ray del que dependen | [`02_arquitectura_ray.md`](02_arquitectura_ray.md) | ⬜ |
-| 3 | Contrato de comportamiento/API **sin** detalles de Ray | [`01_contrato_api.md`](01_contrato_api.md) | 🚧 |
-| 4 | Mapa de dependencias del middleware | [`03_mapa_dependencias_middleware.md`](03_mapa_dependencias_middleware.md) | 🚧 |
-| 5 | Experimento inicial (fallo, concurrencia o workload controlado) | [`04_experimento_inicial.md`](04_experimento_inicial.md) | ⬜ |
+| 1 | Prototipo Ray funcional con ejecución distribuida real (varios workers/procesos) | código en `src/`; despliegue en `deploy/` | ✅ (J1–J3: contrato verde contra el Compose de 4 nodos) |
+| 2 | Diagrama de arquitectura: componentes lógicos + runtime Ray del que dependen | [`02_arquitectura_ray.md`](02_arquitectura_ray.md) | 🚧 esqueleto (T123) |
+| 3 | Contrato de comportamiento/API **sin** detalles de Ray | [`01_contrato_api.md`](01_contrato_api.md) | 🚧 implementado y probado; falta congelarlo (T122, T125) |
+| 4 | Mapa de dependencias del middleware | [`03_mapa_dependencias_middleware.md`](03_mapa_dependencias_middleware.md) | 🚧 tablas con lo observado; falta la sección de observaciones (T124) |
+| 5 | Experimento inicial (fallo, concurrencia o workload controlado) | [`04_experimento_inicial.md`](04_experimento_inicial.md) | 🚧 ejecutado, evidencia en `experiments/results/f1/`; falta redactarlo (T121b) |
 
 ## Checklist de entrega
 
-- [ ] `make up-ray` levanta el clúster (head + workers) y la API.
-- [ ] `make test` pasa los tests de contrato.
-- [ ] Los logs muestran actores en **procesos y nodos distintos**.
-- [ ] El experimento inicial tiene evidencia legible por máquina (logs/CSV), no solo capturas.
-- [ ] Están `ai_use.yaml` y el aviso de terceros en el README.
+- [x] `make up-ray` levanta el clúster (head + workers) y la API.
+- [x] `make check` en verde y `DVS_BASE_URL=http://127.0.0.1:8080 make test-contract` pasa contra el clúster.
+- [x] Los logs y `/v1/admin/status` muestran réplicas en **procesos y nodos distintos**.
+- [x] El experimento inicial tiene evidencia legible por máquina (logs/CSV), no solo capturas.
+- [x] Están `ai_use.yaml` y el aviso de terceros en el README.
 - [ ] Tag `v1-ray`.
 - [ ] Issue en GitHub con tema, nombres completos + grupos y enlace.
 

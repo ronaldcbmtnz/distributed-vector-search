@@ -19,10 +19,24 @@
 |---|---|
 | Colección | Conjunto de vectores con dimensión `dim` y métrica fijas. Es la unidad de permisos. |
 | Vector | `id` (string elegido por el cliente, ≤ 128 bytes) + `vector` (`dim` floats finitos) + `metadata` (objeto JSON plano). |
-| Metadatos | Claves string → valor `string \| number \| bool` o lista de esos tipos. Límite de tamaño por definir. |
+| Metadatos | Claves string → valor `string \| number \| bool` o lista de esos tipos. Límites en §1.1. |
 | Shard | Subconjunto fijo de la colección, determinado solo por el `id`. El cliente lo ve en tokens y en la información de cobertura. |
 | Token de escritura | `{shard, seq}`: posición de la escritura en la historia de su shard. Se usa para `read_your_writes`. |
 | `request_id` | Identificador único de una escritura lógica, generado por el cliente (UUID). Obligatorio. |
+
+### 1.1 Límites
+
+Son parámetros de despliegue (`limits` en la configuración); estos son los valores por defecto.
+Superarlos da `invalid_argument`.
+
+| Límite | Valor |
+|---|---|
+| `k` | 1..100 (`K_MAX`) |
+| `id` y `request_id` | ≤ 128 bytes UTF-8 |
+| Metadatos | ≤ 4096 bytes en JSON, ≤ 32 claves, clave ≤ 64 caracteres, listas ≤ 32 elementos |
+| Lote | ≤ 1000 elementos |
+| Filtro | ≤ 16 cláusulas, `$in` ≤ 256 valores |
+| `deadline_ms` | 50..5000, por defecto 300 |
 
 ## 2. Autenticación
 
@@ -127,8 +141,8 @@ resultados van ordenados por `(distance, id)` ascendente.
 ### 3.8 Operación
 
 ```
-GET /v1/health        → 200 { "status": "ok" }  |  503 mientras el servicio no está listo
-GET /v1/metrics       → 200 { latencias p50/p95/p99 por operación y por shard, contadores, lag de replicación }
+GET /v1/health        → 200 { "status": "ok", "shards": S, "map_version": v }  |  503 mientras el servicio no está listo  (sin autenticación)
+GET /v1/metrics       → 200 { latencias p50/p95/p99 por operación y por shard, contadores, lag de replicación }  (requiere una API key válida)
 GET /v1/admin/status  → 200 { estado de cada réplica: rol, ready, applied_seq, commit_seq, nodo }  (requiere clave admin)
 ```
 

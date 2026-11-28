@@ -216,6 +216,11 @@ ejecución existente. La evidencia que cita el informe se copia a `experiments/r
 `python -m experiments.archive runs/<run_id> ...`: resúmenes en claro, y latencias, logs e
 historias comprimidos. El dataset no se copia: se regenera con la semilla de `run.json`.
 
+La campaña completa de la Fase 1 (E1–E3 con sus fallos, un clúster nuevo por ejecución) se
+reproduce con `experiments/campaign_f1.sh` (o `experiments/campaign_f1.sh <run_id> ...` para
+algunas). La evidencia citada en `docs/fase1_ray/04_experimento_inicial.md` está en
+`experiments/results/f1/`.
+
 ## Inyección de fallos (T120b)
 
 Los fallos Docker/SO solo apuntan a contenedores etiquetados del proyecto Compose `dvs-f1`. La
@@ -232,7 +237,8 @@ python -m experiments.faults --run-dir runs/fault-inspection info
 
 Escenarios disponibles: `docker-kill` (detiene un servicio Compose y lo vuelve a levantar),
 `kill-pid` (termina el PID de un actor Ray seleccionado), `docker-pause`, `netem`,
-`disconnect`, `ray-delay` y `ray-kill-shard` (mata sin reinicio todas las réplicas de un shard;
+`disconnect`, `ray-delay` (una réplica, `s1/r0`, o un shard entero, `s1`) y `ray-kill-shard`
+(mata sin reinicio todas las réplicas de un shard;
 F1 no las recrea, así que el shard queda caído hasta reiniciar el clúster). E1 acepta `kill-pid`
 y `docker-kill`. Por ejemplo, una pausa controlada:
 

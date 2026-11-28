@@ -10,7 +10,7 @@
   Cliente (SDK/CLI, curl)
         │ HTTP/JSON
         ▼
-  ┌──────────────────────────── proceso gateway (driver de Ray) ───────────────────────────┐
+  ┌──────────────── proceso gateway (driver de Ray vía Ray Client → head) ─────────────────┐
   │  API REST (validación, auth, admisión) → Coordinador (scatter-gather, merge, plazos)    │
   └───────────────┬───────────────────────────────────────────────┬────────────────────────┘
                   │ .remote() / ray.wait                          │ .remote()
@@ -32,7 +32,7 @@
 |---|---|---|---|
 | API REST | Validar, autenticar, autorizar y admitir; traducir errores | Ninguno | FastAPI en el proceso gateway |
 | Coordinador | Scatter-gather, plazos, hedge, merge, parciales | Ninguno (solo caché del mapa) | Código Python en el gateway |
-| Catalog | Colecciones (cargadas del fichero de configuración), dimensión, métrica, permisos, mapa de shards (shard → primario + backups) | Sí (en memoria) | Actor con nombre |
+| Catalog | Crear y colocar las réplicas, elegir primarios y publicar el mapa de shards (shard → primario + backups) | Sí (en memoria) | Actor con nombre, fijado al nodo head |
 | ShardReplica (primario) | Validar, deduplicar, asignar `seq`, aplicar, reenviar a los backups y confirmar con W acks | Sí (en memoria) | Actor con nombre, `max_restarts` configurable |
 | ShardReplica (backup) | Aplicar entradas en orden de `seq` (buffer para las adelantadas); servir búsquedas `eventual`; responder `stale` si `applied < token` | Sí (en memoria) | Actor con nombre |
 | ShardCore | Lógica pura: índice, filtros, tombstones, dedup | — | Librería (se reutiliza en F2) |
@@ -44,7 +44,7 @@ _(completar: qué hace cada uno por nosotros y dónde se nota en el código)_
 | Componente de Ray | Para qué lo usamos | Dónde se ve |
 |---|---|---|
 | GCS | Registrar y encontrar actores con nombre | `ray.get_actor(...)` |
-| Scheduler / raylet | Colocar actores en nodos (SPREAD) | `.options(scheduling_strategy=...)` |
+| Scheduler / raylet | Colocar réplicas en nodos distintos (placement group `STRICT_SPREAD` por shard) y el `Catalog` en el head | `catalog_actor.py` (`placement_group`), `bootstrap.py` |
 | Core worker | Serializar argumentos, enviar llamadas, devolver ObjectRefs | `.remote()` |
 | Object store | Resultados grandes (si aplica) | `ray.get` |
 | Supervisión de actores | Reiniciar actores muertos | `max_restarts` |

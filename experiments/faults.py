@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
@@ -30,6 +31,18 @@ FAULT_KINDS = (
 
 class FaultError(RuntimeError):
     """A requested fault was unsafe, unavailable, or could not be recovered."""
+
+
+def _delay_targets(target: str, live: list[str]) -> list[str]:
+    """Replicas to slow down for `ray-delay`: one replica id, or every live replica of a shard."""
+    if re.fullmatch(r"s\d+", target):
+        victims = sorted(rid for rid in live if rid.startswith(f"{target}/"))
+        if not victims:
+            raise FaultError(f"no live replicas found for shard {target}")
+        return victims
+    if target not in live:
+        raise FaultError(f"replica id is not uniquely available in T120a info: {target}")
+    return [target]
 
 
 def _wall_time() -> str:
@@ -245,19 +258,18 @@ class FaultController:
             elif kind == "ray-delay":
                 if delay_ms is None or not 0 < delay_ms <= 60_000:
                     raise FaultError("Ray delay must be between 0 and 60000 milliseconds")
-                matches = [
-                    item
+                # A replica id ("s1/r0") slows one replica, which hedging can hide; a shard id
+                # ("s1") slows every replica of the shard, so the search deadline must expire.
+                live = [
+                    str(item["replica_id"])
                     for item in self._replicas()
-                    if item.get("replica_id") == target and "error" not in item
+                    if "error" not in item and isinstance(item.get("replica_id"), str)
                 ]
-                if len(matches) != 1:
-                    raise FaultError(
-                        f"replica id is not uniquely available in T120a info: {target}"
-                    )
+                victims = _delay_targets(target, live)
                 self._gateway_command(
                     "delay",
                     "--replica",
-                    target,
+                    *victims,
                     "--ms",
                     f"{delay_ms:g}",
                     "--mode",
@@ -266,6 +278,7 @@ class FaultController:
                     "search",
                 )
                 token["delay_ms"] = delay_ms
+                token["replicas"] = victims
             elif kind == "ray-kill-shard":
                 # Every replica of one shard, without restart: the shard becomes unserved and
                 # searches must come back as marked partials. F1 never recreates replicas, so
@@ -366,7 +379,8 @@ class FaultController:
             elif kind == "kill-pid":
                 self._service(self._worker_service(str(container_id)))
             elif kind == "ray-delay":
-                self._gateway_command("clear", "--replica", str(target))
+                replicas = token.get("replicas") or [str(target)]
+                self._gateway_command("clear", "--replica", *map(str, replicas))
             elif kind == "ray-kill-shard":
                 pass  # not recoverable in F1 (see apply); only the cluster health is checked
             elif kind == "netem":

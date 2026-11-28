@@ -9,15 +9,15 @@
 |---|---|---|---|
 | Ejecución remota | Llamadas a métodos de actor (`.remote()`) | ¿Qué protocolo explícito hace falta? | gRPC unario gateway → nodo; RPC de Raft entre réplicas |
 | Worker con estado | Actor `ShardReplica` (estado en memoria) | ¿Qué proceso posee el estado y cómo se recupera? | Réplica en el proceso del nodo; log persistente + snapshot; puesta al día vía Raft |
-| Scheduling / placement | Scheduler de Ray (estrategia SPREAD, recursos) | ¿Hace falta scheduling dinámico? | No: placement estático en la configuración (anti-afinidad de réplicas) |
+| Scheduling / placement | Placement groups `STRICT_SPREAD` (uno por shard: sus RF réplicas en nodos distintos) y recursos lógicos; el `Catalog`, fijado al head | ¿Hace falta scheduling dinámico? | No: placement estático en la configuración (anti-afinidad de réplicas) |
 | Resultado remoto | `ObjectRef` + `ray.get`/`ray.wait` | ¿Basta un job ID + result store? | No hay trabajos largos: respuesta síncrona de la RPC con deadline |
 | Membresía / directorio | GCS + actores con nombre | ¿Bootstrap estático, registro, gossip, DHT, coordinador? | Lista estática de nodos + líder por shard vía Raft (pista `not_leader`) |
 | Quién manda en cada shard | Fijo (réplica 0) o actor Catalog | ¿Quién decide y cómo se evita el split-brain? | Elección de Raft por shard; término como fencing |
 | Reintento | `max_restarts` / `max_task_retries` del runtime | ¿Cuál es la semántica real de reintento? | Reintentos explícitos del cliente/gateway con `request_id`; hedge solo para lecturas |
 | Fallo de un worker | `RayActorError`; reinicio **con estado vacío** | ¿Cómo se detecta y qué estado sobrevive? | Timeouts + elección; recuperación desde disco; estado "lista" |
-| Esperas acotadas | `ray.wait(timeout=…)`, `ray.cancel` | ¿Cómo se implementan plazos y cancelación? | Deadlines de gRPC + `asyncio.wait` + cancelación |
+| Esperas acotadas | `asyncio.wait_for` sobre el `ObjectRef` + `ray.cancel` explícito (un timeout local no detiene la llamada remota) | ¿Cómo se implementan plazos y cancelación? | Deadlines de gRPC + `asyncio.wait` + cancelación |
 | Serialización | Pickle/Arrow, transparente | ¿Qué formato y cómo se versiona? | Protobuf; vectores `<f4` en bytes; campo de versión |
-| Concurrencia en el estado | Buzón del actor: una llamada a la vez | ¿Cómo se serializa el acceso? | Cola de comandos acotada de la réplica, un hilo |
+| Concurrencia en el estado | Actor **async** (`max_concurrency` 64): las llamadas se intercalan en los `await`; aplicar una entrada no tiene `await`, así que es atómico en el bucle de eventos del actor. Ray **no** ordena las llamadas (T110a): el orden lo pone nuestro `seq` | ¿Cómo se serializa el acceso? | Cola de comandos acotada de la réplica, un hilo |
 | Recursos | Recursos lógicos de Ray (`num_cpus`) | ¿Qué restricciones importan realmente? | Límites del contenedor + colas y semáforos acotados |
 | Observabilidad | Dashboard y logs de workers de Ray | ¿Qué evidencia debe exponer la versión nativa? | Logs JSON con term/index/IDs, métricas p50/p95/p99, historias + checker |
 

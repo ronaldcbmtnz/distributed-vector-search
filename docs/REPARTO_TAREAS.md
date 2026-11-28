@@ -109,9 +109,9 @@ make help                                # lista los targets, con su dueño
 
 | Pieza | Acuerdo |
 |---|---|
-| Imagen base | Imagen con **Ray 2.60.1** y Python 3.12 (p. ej. `rayproject/ray:2.60.1-py312-cpu`; B comprueba que el tag existe). Debe coincidir con `pyproject.toml` |
+| Imagen base | Imagen con **Ray 2.60.1** y Python 3.12: `rayproject/ray:2.60.1-py312-cpu` (`Dockerfile`, la de referencia). Con red lenta, `Dockerfile.offline` (python:3.12-slim + el `.venv` local). Debe coincidir con `pyproject.toml` |
 | Paquete | `pip install -e .` del repo dentro de la imagen |
-| Ray head | `ray start --head --port=6379 --num-cpus=0 --dashboard-host=0.0.0.0 --block` (dashboard en :8265) |
+| Ray head | `ray start --head --port=6379 --num-cpus=0 --dashboard-host=0.0.0.0 --ray-client-server-port=10001 --block` (dashboard en :8265, Ray Client en :10001). `GRPC_POLL_STRATEGY=poll` en todos los servicios (ver `deploy/ray/README.md`) |
 | Workers (×3) | `ray start --address=ray-head:6379 --num-cpus=8 --block` |
 | Gateway | `DVS_RAY_ADDRESS=ray://ray-head:10001 uvicorn dvs.api.main_ray:app --host 0.0.0.0 --port 8080` vía Ray Client; no ejecuta `ray start` (T118 comprueba cuatro nodos: head + 3 workers) |
 | Configuración | Variable `DVS_CONFIG` = ruta del YAML (A entrega `deploy/ray/config.ray.yaml`; B lo monta) |

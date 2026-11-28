@@ -500,7 +500,7 @@ lo comprobamos**.
 | **Python** (elegido) | Dominio numérico (NumPy/Faiss). Reutiliza el núcleo de shard, el SDK y los tests de F1. La comparación Ray/nativo mantiene el lenguaje constante, así que las diferencias se deben al middleware. Velocidad de desarrollo. | Rendimiento y GIL: hay que cuidar no bloquear el event loop. La metodología marca Go como opción "normal" y hay que justificar no usarlo. |
 | Go | Opción normal del curso. Concurrencia real y binarios simples. Buen soporte de gRPC. | Reescribir núcleo, filtros y tests. Matemática vectorial a mano o con gonum. La comparación con Ray mezcla el efecto del lenguaje y el del middleware. |
 
-- **Elección:** Python 3.11+, asyncio, grpcio y NumPy (Faiss opcional).
+- **Elección:** Python 3.12, asyncio, grpcio y NumPy (Faiss opcional).
 - **Justificación para el informe:** el dominio es numérico y el núcleo se comparte entre
   fases. Ningún framework distribuido esconde mecanismos: Raft, replicación, detección de
   fallos y enrutamiento son código nuestro.
@@ -558,11 +558,11 @@ El **contrato observable** es igual en las dos fases. Cambia quién hace cada co
 | Directorio (dónde está cada réplica) | Named actors (GCS de Ray) | Configuración estática |
 | Quién manda en cada shard | Primario fijo por shard, publicado por el actor `Catalog` | Elección de Raft por grupo |
 | Replicación | El primario asigna `seq`, reenvía a los backups y confirma con W acks; el resto se pone al día de forma asíncrona (todo en memoria) | Log de Raft persistente, mayoría 3/5 |
-| Placement | Scheduler de Ray (estrategia SPREAD) | Placement estático en la configuración |
-| Esperar con timeout | `ray.wait(timeout=…)` | Deadlines de gRPC + `asyncio.wait` |
+| Placement | Placement groups de Ray (`STRICT_SPREAD` por shard) | Placement estático en la configuración |
+| Esperar con timeout | `asyncio.wait_for` sobre `ObjectRef` + `ray.cancel` | Deadlines de gRPC + `asyncio.wait` |
 | Supervisión y reinicio | `max_restarts` (**reinicia con el estado vacío**) | Reinicio del contenedor + recuperación desde disco + puesta al día |
 | Serialización | Pickle/Arrow, transparente | Protobuf, vectores `<f4` en bytes |
-| Serialización de operaciones en el shard | Buzón del actor (un hilo) | Cola de comandos de la réplica (un hilo) |
+| Serialización de operaciones en el shard | Bucle de eventos del actor async + `seq` del primario (Ray no ordena las llamadas) | Cola de comandos de la réplica (un hilo) |
 | Observabilidad | Dashboard y logs de Ray + nuestros logs | Nuestros logs, métricas e historias |
 
 La pregunta que guía la Fase 2: **¿qué capacidades distribuidas necesita realmente este
