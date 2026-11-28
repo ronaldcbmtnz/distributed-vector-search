@@ -118,16 +118,16 @@
   - Fallos: `docker kill`, `kill -9` de un PID, `docker pause`, `tc netem`, desconexión de red, `ray-delay` y `ray-kill-shard`; todos verificados contra el Compose.
 - [x] T121a [B] — Harness de experimentos: generador de carga, estructura `runs/<id>/` (REPARTO §3.9) y análisis · hecho cuando: `make exp SCENARIO=e2` genera `report.md` (contra el stub primero) (dep: T010, T116)
   - Análisis: p50/p95/p99, % parciales, recall@k frente a ground truth y checker de mezclas para E3.
-- [ ] T121b [A+B] — (ejecutado: evidencia en `experiments/results/f1/`; falta redactar `04_experimento_inicial.md`) Ejecutar el experimento inicial y registrarlo con la plantilla de 10 campos · hecho cuando: `docs/fase1_ray/04_experimento_inicial.md` relleno con evidencia (logs/CSV) (dep: J3 = T118 + T120a + T120b + T121a)
+- [x] T121b [A+B] — Ejecutar el experimento inicial y registrarlo con la plantilla de 10 campos · hecho cuando: `docs/fase1_ray/04_experimento_inicial.md` relleno con evidencia (logs/CSV) (dep: J3 = T118 + T120a + T120b + T121a)
   - E1: crash de actor.
   - E2: shard lento → parciales.
   - E3: escrituras y búsquedas concurrentes.
-- [ ] T122 [A] — Redactar el contrato de comportamiento/API · hecho cuando: `docs/fase1_ray/01_contrato_api.md` final (dep: T115) [P]
-- [ ] T123 [A] — Diagrama de arquitectura F1 (componentes lógicos + runtime Ray) · hecho cuando: `docs/fase1_ray/02_arquitectura_ray.md` [P]
-- [ ] T124 [A] — Mapa de dependencias del middleware, con lo **observado** en T121b · hecho cuando: `docs/fase1_ray/03_mapa_dependencias_middleware.md` (dep: T121b)
-- [ ] T125 [A] — Responder la puerta de salida (5 preguntas) y congelar el contrato · hecho cuando: `docs/fase1_ray/README.md` §Puerta (dep: T121b–T124)
+- [x] T122 [A] — Redactar el contrato de comportamiento/API · hecho cuando: `docs/fase1_ray/01_contrato_api.md` final (dep: T115) [P]
+- [x] T123 [A] — Diagrama de arquitectura F1 (componentes lógicos + runtime Ray) · hecho cuando: `docs/fase1_ray/02_arquitectura_ray.md` [P]
+- [x] T124 [A] — Mapa de dependencias del middleware, con lo **observado** en T121b · hecho cuando: `docs/fase1_ray/03_mapa_dependencias_middleware.md` (dep: T121b)
+- [x] T125 [A] — Responder la puerta de salida (5 preguntas) y congelar el contrato · hecho cuando: `docs/fase1_ray/README.md` §Puerta (dep: T121b–T124)
 - [x] T126 [B] — README raíz: qué es, cómo levantarlo, cómo correr tests y experimentos, aviso de terceros, `ai_use` (dep: T118)
-- [ ] T127 [A+B] — (verificado: `make check`, integración y contrato verdes, demo = batería de T121b; falta el tag `v1-ray` tras el commit) Revisión final: `make test` limpio, ensayo de demo, tag `v1-ray` (dep: todo F1)
+- [ ] T127 [A+B] — (verificado: `make check`, integración y contrato verdes, demo = `experiments/campaign_f1.sh`; falta verificar la imagen oficial `Dockerfile` y crear el tag `v1-ray`) Revisión final: `make test` limpio, ensayo de demo, tag `v1-ray` (dep: todo F1)
 - [ ] T128 [A+B] — **ENTREGA 1:** issue en GitHub (tema, nombre completo + grupo de cada integrante, enlace)
 
 ## Fase 2 — Sistema nativo sin Ray + informe

@@ -1,6 +1,9 @@
 # Contrato de comportamiento y API
 
-> 🚧 **Borrador.** Se congela al cerrar la Fase 1 (tarea T125). Este contrato es **idéntico**
+> ✅ **Congelado: versión 1, 2026-11-28** (T122, T125). Es el contrato observable que debe
+> sobrevivir al rediseño: la Fase 2 lo implementa **sin cambios** y los tests de contrato
+> (`tests/contract/`) se ejecutan igual contra las dos versiones. Un cambio posterior solo entra
+> con justificación escrita en este historial y en el registro de decisiones. Es **idéntico**
 > en la versión con Ray y en la nativa. No menciona actores, ObjectRefs ni nada del runtime: el
 > cliente depende de *"almacenar vector"* y *"buscar"*, no de *"llamar al actor X"*.
 >
@@ -40,8 +43,20 @@ Superarlos da `invalid_argument`.
 
 ## 2. Autenticación
 
-Toda petición lleva la cabecera `Authorization: Bearer <api_key>`. Cada API key tiene permisos
-`read` y/o `write` por colección.
+Toda petición lleva la cabecera `Authorization: Bearer <api_key>`, salvo `/v1/health`. Cada
+API key tiene permisos `read` y/o `write` por colección; las claves de administración, además,
+pueden leer `/v1/admin/status`.
+
+Orden de las comprobaciones, que determina qué error ve el cliente cuando hay varios problemas:
+
+1. Cuerpo que no es JSON válido o no tiene la forma de la operación (campo obligatorio ausente,
+   tipo incorrecto) → 400. Se detecta al leer la petición, antes de mirar la credencial.
+2. Credencial ausente o inválida → 401.
+3. Colección inexistente → 404.
+4. Sin permiso sobre la colección → 403.
+5. Rate limit por clave → 429.
+6. Validación de los valores (dimensión, NaN/Inf, `k`, filtro, límites) → 400.
+7. Admisión (capacidad del gateway) → 429.
 
 ## 3. Operaciones
 
@@ -177,8 +192,15 @@ Formato: `{ "error": { "code": "..", "message": "..", "details": {..} } }`.
 | G9 | Con cobertura completa, el top-k es exacto y determinista (desempate por id). | F1 y F2 |
 | G10 | **No** hay snapshot global entre shards. | (no garantía, declarada) |
 
+Una búsqueda en la que no responde **ningún** shard a tiempo devuelve, con `allow_partial = true`,
+`results = []`, `partial = true` y `coverage = 0`, nunca un resultado vacío sin marcar. Con
+`allow_partial = false` devuelve 503.
+
 ## 6. Historial de cambios del contrato
 
 | Fecha | Cambio | Justificación |
 |---|---|---|
 | 2026-11-23 | Borrador inicial | — |
+| 2026-11-23 | `GET` admite `read_your_writes` con `min_seq`; `PATCH` reemplaza los metadatos completos; `distance` definida por métrica; detalle por shard en la búsqueda; `/v1/metrics` y `/v1/admin/status` | Aprobados con el plan técnico de F1, antes de implementar |
+| 2026-11-27 | La colección inexistente da 404 antes de comprobar permisos | Error más útil para el cliente; no revela nada que la configuración no publique ya |
+| 2026-11-28 | Límites (§1.1), orden de comprobaciones, campos de `/v1/health` y autenticación de `/v1/metrics` documentados tal como están implementados | Congelado de la versión 1 tras verificarla en el Compose (J2/J3) |

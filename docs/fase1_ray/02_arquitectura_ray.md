@@ -1,63 +1,173 @@
 # Arquitectura de la Fase 1 (sobre Ray)
 
-> ⬜ **Esqueleto.** Se completa al terminar la implementación (T123).
-> **Qué pide la metodología:** un diagrama con los **componentes lógicos de la aplicación** y
-> los **componentes relevantes del runtime Ray** de los que dependen.
+> ✅ **Completo** (T123). **Qué pide la metodología:** un diagrama con los **componentes
+> lógicos de la aplicación** y los **componentes relevantes del runtime Ray** de los que
+> dependen.
 
-## 1. Vista general (borrador)
+## 1. Vista general
 
 ```
-  Cliente (SDK/CLI, curl)
-        │ HTTP/JSON
+  Clientes: SDK / CLI (dvs), tests de contrato, curl
+        │ HTTP/JSON · Authorization: Bearer <api_key>
         ▼
-  ┌──────────────── proceso gateway (driver de Ray vía Ray Client → head) ─────────────────┐
-  │  API REST (validación, auth, admisión) → Coordinador (scatter-gather, merge, plazos)    │
-  └───────────────┬───────────────────────────────────────────────┬────────────────────────┘
-                  │ .remote() / ray.wait                          │ .remote()
-                  ▼                                               ▼
-       ┌─────────────────────┐                     ┌───────────────────────────────┐
-       │ Actor Catalog       │                     │ Actores ShardReplica (S × RF)  │
-       │ colecciones, mapa   │                     │ ShardCore: índice + metadatos  │
-       │ de shards (versión) │                     │ + tombstones + dedup           │
-       └─────────────────────┘                     └───────────────────────────────┘
-  ─────────────────────────────────── runtime Ray ─────────────────────────────────────────
-   GCS (directorio de actores con nombre, metadatos del clúster) · Raylets (scheduling local,
-   workers) · Object store (plasma) · Core worker (serialización, envío de tareas, reintentos)
-   Nodos: head + workers en contenedores
+  ┌──────────── contenedor gateway (driver de Ray por Ray Client) ─────────────┐
+  │ API REST (FastAPI): auth · admisión/rate limit · validación · query_id      │
+  │ Coordinador: router (sospecha local) · scatter-gather (plazo, hedge,         │
+  │              parciales) · merge top-k · escrituras por shard · caché del mapa │
+  │ RayShardTransport: .remote() + asyncio.wait_for + ray.cancel                 │
+  └───────────────┬──────────────────────────────────────────────────────────────┘
+                  │ gRPC de Ray Client (ray://ray-head:10001)
+                  ▼
+  ┌──────────── contenedor ray-head (0 CPU) ─────────────┐
+  │ GCS: directorio de actores con nombre, nodos, PGs     │
+  │ Proxy de Ray Client · dashboard :8265                  │
+  │ Actor Catalog (fijado al head): crea y coloca réplicas,│
+  │   elige primarios, publica el ShardMap                 │
+  └───────────────┬──────────────────────────────────────┘
+                  │ llamadas a actores (core worker ↔ raylet, gRPC interno de Ray)
+     ┌────────────┼──────────────────────────┬──────────────────────────┐
+     ▼            ▼                          ▼                          │
+  ┌ ray-worker-1 ┐                 ┌ ray-worker-2 ┐           ┌ ray-worker-3 ┐
+  │ raylet       │                 │ raylet       │           │ raylet       │
+  │ s0/rA s1/rB  │  ◄── replicate ─┤ s0/rB s1/rC  │ ─────────►│ s0/rC s1/rA  │
+  │ s2/rC s3/rA  │     advance_    │ s2/rA s3/rB  │           │ s2/rB s3/rC  │
+  │ (1 proceso   │     commit      │              │           │              │
+  │  por réplica)│                 │              │           │              │
+  └──────────────┘                 └──────────────┘           └──────────────┘
+  Placement group STRICT_SPREAD por shard: sus 3 réplicas siempre en 3 workers distintos.
+  Volumen ./runs montado en todos los contenedores: logs JSON de cada proceso.
 ```
 
-## 2. Componentes lógicos
+- **S = 4** shards, **RF = 3** réplicas por shard (12 actores `ShardReplica`, cada uno un
+  proceso worker de Ray) y **W = 2** (el primario cuenta).
+- El gateway **no** es un nodo Ray: se conecta como driver remoto a través del proxy de Ray
+  Client del head. Por eso el head es una dependencia de entrada del gateway.
+
+## 2. Componentes lógicos (nuestro código)
 
 | Componente | Responsabilidad | Estado | Implementado como |
 |---|---|---|---|
-| API REST | Validar, autenticar, autorizar y admitir; traducir errores | Ninguno | FastAPI en el proceso gateway |
-| Coordinador | Scatter-gather, plazos, hedge, merge, parciales | Ninguno (solo caché del mapa) | Código Python en el gateway |
-| Catalog | Crear y colocar las réplicas, elegir primarios y publicar el mapa de shards (shard → primario + backups) | Sí (en memoria) | Actor con nombre, fijado al nodo head |
-| ShardReplica (primario) | Validar, deduplicar, asignar `seq`, aplicar, reenviar a los backups y confirmar con W acks | Sí (en memoria) | Actor con nombre, `max_restarts` configurable |
-| ShardReplica (backup) | Aplicar entradas en orden de `seq` (buffer para las adelantadas); servir búsquedas `eventual`; responder `stale` si `applied < token` | Sí (en memoria) | Actor con nombre |
-| ShardCore | Lógica pura: índice, filtros, tombstones, dedup | — | Librería (se reutiliza en F2) |
+| API REST | Autenticar (sha256 de la clave), autorizar por colección, admitir (semáforos sin espera → 429), limitar la tasa por clave, validar entradas, asignar `query_id`, traducir errores al contrato | Ninguno (contadores de métricas) | FastAPI en el gateway (`api/`) |
+| Coordinador | Elegir réplica por nivel de consistencia; scatter-gather con plazo global, timeout por intento y un hedge; parciales marcados; merge `(distancia, id)`; agrupar escrituras por shard | Caché del `ShardMap` (TTL 2 s; si el `Catalog` no responde, sigue con el último mapa) y sospecha local por réplica (TTL 2 s) | Python puro en el gateway (`coordinator/`), sin Ray |
+| Transporte | Llamar a métodos de réplica con timeout; cancelar lo que vence; traducir los errores de Ray a errores de transporte | Handles de actores (se conservan durante reinicios) | `ray_impl/transport.py` |
+| `Catalog` | Crear un placement group y 3 réplicas por shard, elegir primarios equilibrando nodos, configurar roles y peers, publicar el mapa | `ShardMap` versionado (en memoria) | Actor con nombre, `detached`, fijado al head (`catalog_actor.py`) |
+| `ShardReplica` (primario) | Deduplicar por `request_id`, asignar `seq`, reenviar a los backups, confirmar cuando hay W copias del prefijo, aplicar y responder con el token `{shard, seq}` | `ShardCore` + `PrimaryLog` + tabla de peticiones en vuelo | Actor async con nombre (`shard_actor.py`) |
+| `ShardReplica` (backup) | Guardar entradas por `seq` aunque lleguen desordenadas, aplicar solo el prefijo confirmado, servir lecturas `eventual` y responder `stale` si no alcanza el token | `ShardCore` + `BackupLog` | Ídem |
+| `ShardCore` | Lógica pura del shard: índice exacto, metadatos, filtros, dedup, aplicación determinista | Vectores (NumPy), metadatos, `applied_seq`, tabla de dedup | Librería sin red (`core/`), se reutiliza en F2 |
 
 ## 3. Componentes de Ray de los que dependemos
 
-_(completar: qué hace cada uno por nosotros y dónde se nota en el código)_
-
-| Componente de Ray | Para qué lo usamos | Dónde se ve |
+| Componente de Ray | Qué hace por nosotros | Dónde se ve |
 |---|---|---|
-| GCS | Registrar y encontrar actores con nombre | `ray.get_actor(...)` |
-| Scheduler / raylet | Colocar réplicas en nodos distintos (placement group `STRICT_SPREAD` por shard) y el `Catalog` en el head | `catalog_actor.py` (`placement_group`), `bootstrap.py` |
-| Core worker | Serializar argumentos, enviar llamadas, devolver ObjectRefs | `.remote()` |
-| Object store | Resultados grandes (si aplica) | `ray.get` |
-| Supervisión de actores | Reiniciar actores muertos | `max_restarts` |
+| GCS (head) | Directorio de actores con nombre, registro de nodos, placement groups | `ray.get_actor(...)` en `transport.py`; `get_if_exists=True` en `catalog_actor.py` |
+| Placement groups + raylets | Colocar las 3 réplicas de cada shard en nodos distintos; arrancar un proceso por actor | `placement_group(..., strategy="STRICT_SPREAD")` y `PlacementGroupSchedulingStrategy` en `catalog_actor.py` |
+| Recursos lógicos | Mantener el `Catalog` en el head (`node:__internal_head__`) y las réplicas fuera (`--num-cpus=0` en el head) | `bootstrap.py`, `docker-compose.yml` |
+| Core worker | Serializar argumentos (pickle), enviar llamadas, devolver `ObjectRef` que se pueden `await` | `.remote()` en `transport.py` y `shard_actor.py` |
+| Ray Client | Que el gateway, fuera del clúster, actúe como driver | `DVS_RAY_ADDRESS=ray://ray-head:10001` |
+| Cancelación | Detener de verdad una llamada remota cuyo resultado ya no interesa | `ray.cancel(ref)` en `transport.py` |
+| Backpressure por handle | Rechazar al enviar si hay más de 1000 llamadas pendientes (`PendingCallsLimitExceeded`) | `max_pending_calls` → `ReplicaOverloaded` |
+| Supervisión de actores | Reiniciar un actor muerto (**con estado vacío**) si `max_restarts > 0` | `was_current_actor_reconstructed` → réplica no lista |
 
-## 4. Flujo de una búsqueda (Fase 1)
+Lo que Ray **no** hace por nosotros, y por eso es código nuestro desde la Fase 1:
+- ordenar las escrituras (Ray no respeta el orden de llamada en actores async);
+- replicar y decidir cuándo una escritura está confirmada;
+- deduplicar;
+- plazos, hedge y parciales;
+- detectar que una réplica reiniciada está vacía.
 
-_(completar con la implementación real)_
+## 4. Flujo de una búsqueda
 
-## 5. Flujo de una escritura (Fase 1)
+`POST /v1/collections/demo/search` con `k = 10`, `consistency = eventual` y `deadline_ms = 300`:
 
-_(completar)_
+1. **API.** Comprueba la clave y el permiso `read` sobre `demo` (401 / 403), toma un hueco del
+   semáforo de búsquedas (si no hay, 429 `overloaded`) y valida vector, `k`, filtro y plazo
+   (400 `invalid_argument`). Asigna `query_id`.
+2. **Mapa.** El coordinador toma el `ShardMap` de su caché; solo lo pide al `Catalog` si
+   caducó.
+3. **Scatter.** Lanza en paralelo una tarea por shard, todas con el mismo plazo global. Para
+   cada shard el router ordena las réplicas:
+   - `eventual`: round-robin sobre las no sospechosas.
+   - `read_your_writes`: lo mismo, pero una respuesta `stale` redirige al primario.
+   - `strong`: solo el primario.
+4. **Intento y hedge.** Cada intento es `replica.search.remote(req)` esperado con
+   `asyncio.wait_for`. Si en 120 ms no hay respuesta, se lanza **un** hedge a la siguiente
+   réplica y gana la primera respuesta.
+   - `unserved` (réplica no lista) o una réplica muerta → la siguiente réplica.
+   - Un timeout marca la réplica como sospechosa durante 2 s.
+5. **En la réplica.**
+   - Si está reconstruida y vacía (`ready = false`): responde `unserved`.
+   - Si `applied_seq < min_seq`: responde `stale`, sin esperar.
+   - Si no, `ShardCore.search`: pre-filtra por metadatos y calcula el top-k exacto en float64
+     con desempate `(distancia, id)`.
+6. **Gather.** Al llegar todas las respuestas, o al vencer el plazo, se cancelan las llamadas
+   pendientes con `ray.cancel`.
+   - Los shards sin respuesta quedan en `missing_shards` con su motivo.
+   - Si faltan shards y `allow_partial = false`: 503 `unavailable`.
+7. **Merge.** `merge_topk` fusiona por `(distancia, id)` y la respuesta lleva:
+   - `partial` y `coverage`;
+   - `consistency`;
+   - y, por shard, la réplica que respondió, su estado, su latencia y su `applied_seq`.
 
-## 6. Despliegue
+## 5. Flujo de una escritura
 
-_(completar: Docker Compose, número de nodos Ray, cómo se reparten los actores y evidencia de
-que corren en procesos y nodos distintos)_
+`PUT /v1/collections/demo/vectors/doc-42` con `request_id = r1`:
+
+1. **API.** Autentica, autoriza `write`, admite, valida y calcula la huella canónica de la
+   operación (JSON ordenado + bytes del vector).
+2. **Enrutado.** `shard_for("demo", "doc-42") = blake2b % 4`, por ejemplo s2. El coordinador
+   envía la operación al **primario** de s2 según el mapa.
+3. **Primario, sin `await` entre estos pasos**, así que es atómico en su bucle de eventos:
+   - Si `r1` ya se aplicó, devuelve el resultado original, con el mismo token.
+   - Si `r1` está en vuelo, espera el mismo resultado.
+   - Si `r1` llega con otra huella: 409 `idempotency_conflict`.
+   - Si no, `PrimaryLog` le asigna `seq = n`.
+4. **Replicación.** El primario llama a `replicate([n], commit_seq)` en sus dos backups, en
+   segundo plano. Cada backup guarda la entrada en su `BackupLog` (aunque llegue desordenada o
+   duplicada) y devuelve los `seq` que guarda.
+5. **Confirmación.** Con W = 2 copias (primario + 1 backup) de todo el prefijo hasta `n`, el
+   primario:
+   - avanza `commit_seq`;
+   - **aplica** la entrada en su `ShardCore` y guarda el resultado en la tabla de dedup;
+   - responde 200 con `token {shard: 2, seq: n}`.
+6. **Aviso a los backups.** El primario envía `advance_commit(commit_seq)` sin esperar
+   respuesta. Cada backup aplica sus entradas contiguas hasta ese `commit_seq`. Por eso un
+   backup siempre sirve un **prefijo** de lo confirmado (garantía G5).
+7. **Fallos.**
+   - Si no hay W copias en 2 s: 504 `deadline_exceeded`, con resultado **desconocido**; el
+     cliente reintenta con el mismo `request_id`.
+   - Si el primario está muerto o no está listo: 503 `unavailable`.
+   - Si responde `not_primary`: el coordinador refresca el mapa y reintenta una vez.
+
+En F1 todo es en memoria: "confirmada" significa "en la memoria de W réplicas", no "en disco".
+
+## 6. Arranque
+
+1. `ray-head` arranca GCS, dashboard y el proxy de Ray Client. Los tres workers se unen con
+   8 CPU lógicas cada uno.
+2. El gateway hace `ray.init("ray://ray-head:10001")` y crea u obtiene (`get_if_exists`) el
+   `Catalog`, que es `detached` y está fijado al head.
+3. `Catalog.bootstrap()` es idempotente:
+   - crea un placement group `STRICT_SPREAD` por shard y una réplica con nombre (`dvs:sN/rI`)
+     en cada bundle;
+   - lee el nodo real de cada réplica y elige como primario la de menos primarios en su nodo;
+   - configura primero los backups y luego los primarios, con sus peers;
+   - publica el `ShardMap` versión 1.
+4. `/v1/health` responde 200 en cuanto el coordinador tiene mapa, y el Compose espera a eso.
+   Si el gateway se reinicia, reutiliza el `Catalog` y las réplicas existentes.
+
+## 7. Despliegue y evidencia de ejecución distribuida
+
+- **Compose** (`deploy/ray/docker-compose.yml`):
+  - `ray-head` (0 CPU);
+  - `ray-worker-1..3` (8 CPU lógicas, `NET_ADMIN` para `tc netem`);
+  - `gateway` (:8080).
+- Todos comparten la imagen `dvs-ray:2.60.1-py312` y el volumen `./runs`.
+- **Arranque:** `make up-ray` espera a que todo esté sano y comprueba con `ray status` y
+  `check_cluster.py` que hay exactamente 4 nodos.
+- **Réplicas en procesos y nodos distintos:** `/v1/admin/status` (en cada `status_before.json`
+  de `experiments/results/f1/`) da para cada réplica su `node_id`, `pid` e `incarnation`.
+  - Las 3 réplicas de cada shard están en 3 `node_id` distintos.
+  - Cada réplica escribe su propio log `replica-sN-rI-<pid>.jsonl`.
+  - Los primarios quedan repartidos entre los tres workers.
+- **Configuración** (`deploy/ray/config.ray.yaml`): S, RF, W, plazos, límites, admisión,
+  `max_restarts`, colecciones y claves (guardadas como sha256).
