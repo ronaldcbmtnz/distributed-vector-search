@@ -60,10 +60,26 @@ máquina limpia sigue siendo `Dockerfile`.
 | `DVS_ACTORS_MAX_RESTARTS` | (la del YAML, `0`) | E1 con reinicios de actores, p. ej. `3`, sin tocar la configuración |
 
 `GRPC_POLL_STRATEGY=poll` va fijo en todos los servicios. El proxy de Ray Client del head hace
-`fork()` de un servidor por cliente con hilos de gRPC activos; con el poller por defecto
-(`epoll1`), aproximadamente 1 de cada 4 servidores hijos abortaba (`Check failed:
-next_worker->state == KICKED`) y ese cliente quedaba colgado 30 s. Afectaba a cada invocación de
-la CLI de fallos (`docker compose exec gateway python -m dvs.ray_impl.faults ...`).
+`fork()` de un servidor por cliente con hilos de gRPC activos. Con la imagen offline (gRPC
+1.85.4, la del `.venv`) y el poller por defecto (`epoll1`), aproximadamente 1 de cada 4
+servidores hijos abortaba (`Check failed: next_worker->state == KICKED`) y ese cliente quedaba
+colgado 30 s. Afectaba a cada invocación de la CLI de fallos (`docker compose exec gateway
+python -m dvs.ray_impl.faults ...`). Con la imagen oficial (gRPC 1.75.0) no se reprodujo en 16
+conexiones; el ajuste se mantiene porque es inocuo y protege las dos imágenes.
+
+## Verificación de las dos imágenes (2026-11-28)
+
+| | `Dockerfile` (oficial) | `Dockerfile.offline` |
+|---|---|---|
+| Base | `rayproject/ray:2.60.1-py312-cpu` | `python:3.12-slim` + `site-packages` del `.venv` |
+| Ray / Python | 2.60.1 / 3.12.16 | 2.60.1 / 3.12.3 (el del anfitrión) |
+| gRPC / NumPy / FastAPI | 1.75.0 / 2.5.5 / 0.165.0 | 1.85.4 / 2.5.5 / 0.165.0 |
+| `make up-ray` (4 nodos, 12 réplicas listas, 3 nodos por shard) | ✅ | ✅ |
+| Tests de contrato (7) y de fallos (2) | ✅ | ✅ |
+| Campaña F1 | 6 ejecuciones (`experiments/results/f1-official/`) | 9 ejecuciones (`experiments/results/f1/`) |
+| Funciona en | Cualquier máquina con Docker | Solo Linux x86-64 con el `.venv` instalado (`make install`) |
+
+La oficial es la de referencia; la offline solo evita descargar la base con una red lenta.
 
 El actor `Catalog` (dueño del mapa de shards) se fija al nodo head (recurso
 `node:__internal_head__`), que el gateway ya necesita para GCS y Ray Client. En un worker, matar

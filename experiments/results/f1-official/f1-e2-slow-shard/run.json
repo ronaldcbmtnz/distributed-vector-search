@@ -1,0 +1,72 @@
+{
+  "run_id": "f1-e2-slow-shard",
+  "scenario": "e2",
+  "target_kind": "ray",
+  "base_url": "http://127.0.0.1:8080",
+  "collection": "demo",
+  "seed": 20261125,
+  "vectors": 5000,
+  "dim": 128,
+  "n_clusters": 32,
+  "queries": 2000,
+  "k": 10,
+  "clients": 8,
+  "batch_size": 500,
+  "git_commit": "86069bbd434b44e2a1ef3940a4322214f85bf4c5",
+  "started_at": "2026-11-29T03:52:47.153Z",
+  "started_mono": 682.066363325,
+  "status": "completed",
+  "fault_status": "recovered",
+  "fault": {
+    "kind": "ray-delay",
+    "target": "s1",
+    "delay_ms": 500.0
+  },
+  "server_run_id": "f1-e2-slow-shard",
+  "fault_windows": {
+    "fault_applied_mono": 694.628812282,
+    "fault_recovered_mono": 706.761897256,
+    "before": {
+      "ops": 1204,
+      "errors": 0,
+      "partial": 16,
+      "searches": 1204,
+      "writes": 0,
+      "p50_ms": 45.766608500000004,
+      "p99_ms": 311.0089129800001
+    },
+    "during": {
+      "ops": 512,
+      "errors": 0,
+      "partial": 271,
+      "searches": 512,
+      "writes": 0,
+      "p50_ms": 304.5082215,
+      "p99_ms": 358.04981881
+    },
+    "after": {
+      "ops": 284,
+      "errors": 0,
+      "partial": 0,
+      "searches": 284,
+      "writes": 0,
+      "p50_ms": 37.9111515,
+      "p99_ms": 91.74585977000005
+    },
+    "fault_applied_s": 8.412,
+    "fault_recovered_s": 20.545
+  },
+  "loaded_vectors": 5000,
+  "completed_operations": 2000,
+  "completed_searches": 2000,
+  "completed_writes": 0,
+  "recall_at_k": 0.963,
+  "finished_at": "2026-11-29T03:53:13.594Z",
+  "finished_mono": 708.514648903,
+  "duration_seconds": 26.448285577999968,
+  "server_logs": {
+    "source": "/home/ronald/Proyecto SD/distributed-vector-search/runs/f1-e2-slow-shard/logs",
+    "copied": 0,
+    "collected_at": "2026-11-29T03:53:13.594Z"
+  }
+}

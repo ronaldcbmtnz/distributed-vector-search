@@ -26,9 +26,10 @@ services:
       DVS_RUN_DIR: /runs/${DVS_RUN_ID:-compose}
       # E1: run once with 0 (default in config) and once with restarts (e.g. 3).
       DVS_ACTORS_MAX_RESTARTS: ${DVS_ACTORS_MAX_RESTARTS:-}
-      # The head's Ray Client proxy forks one server per client while gRPC threads are running;
-      # with the default epoll1 poller ~1 in 4 forked servers aborts ("next_worker->state ==
-      # KICKED") and that client hangs 30 s. The poll strategy avoids that code path.
+      # The head's Ray Client proxy forks one server per client while gRPC threads are running.
+      # With gRPC 1.85 (Dockerfile.offline) and the default epoll1 poller ~1 in 4 forked servers
+      # aborted ("next_worker->state == KICKED") and that client hung 30 s; gRPC 1.75 (official
+      # image) did not show it. The poll strategy avoids that code path in both images.
       GRPC_POLL_STRATEGY: poll
       PYTHONUNBUFFERED: "1"
     volumes: &ray_volumes

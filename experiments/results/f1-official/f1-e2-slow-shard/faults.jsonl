@@ -1,0 +1,3 @@
+{"event": "fault_requested", "ts": "2026-11-29T03:52:53.297Z", "mono": 688.217360357, "kind": "ray-delay", "target": "s1", "delay_ms": 500.0}
+{"event": "fault_applied", "ts": "2026-11-29T03:52:59.708Z", "mono": 694.628812282, "kind": "ray-delay", "target": "s1", "delay_ms": 500.0, "replicas": ["s1/r0", "s1/r1", "s1/r2"]}
+{"event": "fault_recovered", "ts": "2026-11-29T03:53:11.841Z", "mono": 706.761897256, "kind": "ray-delay", "target": "s1", "delay_ms": 500.0, "replicas": ["s1/r0", "s1/r1", "s1/r2"]}

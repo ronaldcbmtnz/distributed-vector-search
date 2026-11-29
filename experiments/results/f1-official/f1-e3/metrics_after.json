@@ -1,0 +1,41 @@
+{
+  "http_status": 200,
+  "body": {
+    "ops": {
+      "get": {
+        "count": 2000,
+        "p50_ms": 7.021,
+        "p95_ms": 10.241,
+        "p99_ms": 13.164
+      },
+      "write": {
+        "count": 2000,
+        "p50_ms": 6.924,
+        "p95_ms": 11.612,
+        "p99_ms": 15.021
+      }
+    },
+    "shards": {},
+    "counters": {
+      "partial": 0,
+      "admission_rejected": 0,
+      "hedges": 0,
+      "stale_redirects": 0,
+      "rate_limited": 0
+    },
+    "replication_lag": {
+      "s0/r0": 0,
+      "s0/r1": 0,
+      "s0/r2": 0,
+      "s1/r1": 0,
+      "s1/r0": 0,
+      "s1/r2": 0,
+      "s2/r2": 0,
+      "s2/r0": 0,
+      "s2/r1": 0,
+      "s3/r0": 0,
+      "s3/r1": 0,
+      "s3/r2": 0
+    }
+  }
+}

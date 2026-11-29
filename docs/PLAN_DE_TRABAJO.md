@@ -127,7 +127,7 @@
 - [x] T124 [A] — Mapa de dependencias del middleware, con lo **observado** en T121b · hecho cuando: `docs/fase1_ray/03_mapa_dependencias_middleware.md` (dep: T121b)
 - [x] T125 [A] — Responder la puerta de salida (5 preguntas) y congelar el contrato · hecho cuando: `docs/fase1_ray/README.md` §Puerta (dep: T121b–T124)
 - [x] T126 [B] — README raíz: qué es, cómo levantarlo, cómo correr tests y experimentos, aviso de terceros, `ai_use` (dep: T118)
-- [ ] T127 [A+B] — (verificado: `make check`, integración y contrato verdes, demo = `experiments/campaign_f1.sh`; falta verificar la imagen oficial `Dockerfile` y crear el tag `v1-ray`) Revisión final: `make test` limpio, ensayo de demo, tag `v1-ray` (dep: todo F1)
+- [ ] T127 [A+B] — (verificado: `make check`, integración y contrato verdes, demo = `experiments/campaign_f1.sh`; imagen oficial `Dockerfile` verificada el 2026-11-28 con contrato y 6 ejecuciones de la campaña; falta crear el tag `v1-ray`) Revisión final: `make test` limpio, ensayo de demo, tag `v1-ray` (dep: todo F1)
 - [ ] T128 [A+B] — **ENTREGA 1:** issue en GitHub (tema, nombre completo + grupo de cada integrante, enlace)
 
 ## Fase 2 — Sistema nativo sin Ray + informe

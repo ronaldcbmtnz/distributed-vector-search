@@ -13,7 +13,7 @@ ningún fallo arrastra efectos a la siguiente.
 | Parámetro | Valor |
 |---|---|
 | Despliegue | Docker Compose: head Ray (sin CPU, aloja el `Catalog`) + 3 workers Ray + gateway HTTP (driver por Ray Client) |
-| Versiones | Ray 2.60.1, Python 3.12. Imagen `Dockerfile.offline` (python:3.12-slim + paquetes del `.venv` de desarrollo) |
+| Versiones | Ray 2.60.1, Python 3.12. Imagen `Dockerfile.offline` (python:3.12-slim + paquetes del `.venv` de desarrollo; gRPC 1.85.4) |
 | Datos | S = 4 shards, RF = 3, W = 2 (cuenta al primario); placement `STRICT_SPREAD`: cada shard tiene una réplica en cada worker |
 | Dataset | 5000 vectores, d = 128, 32 clusters, métrica L2, semilla 20261125; ground truth exacto por fuerza bruta |
 | Carga | 8 clientes del SDK (`max_retries = 0`), k = 10, consistencia `eventual`, plazo de búsqueda 300 ms, intento 120 ms, escritura 2 s |
@@ -188,7 +188,8 @@ Qué semántica de fallo **observamos** en lugar de asumirla (resumen; detalle e
    - Llamadas de directorio bloqueantes: `ray.get_actor` congeló el gateway.
    - Un actor de control colocado donde Ray quiso: el `Catalog` en un worker fue un punto
      único de fallo.
-   - Un proxy (Ray Client) que hace `fork()` con hilos gRPC: se colgaba 1 de cada 4 conexiones.
+   - Un proxy (Ray Client) que hace `fork()` con hilos gRPC: con la versión de gRPC de la imagen
+     offline se colgaba 1 de cada 4 conexiones; con la de la imagen oficial, no.
 
    En F2: ninguna llamada bloqueante en el bucle de eventos, membresía y mapa estáticos en la
    configuración de cada nodo, y canales gRPC directos.

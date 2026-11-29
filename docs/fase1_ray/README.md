@@ -130,7 +130,8 @@ Medido en [`04_experimento_inicial.md`](04_experimento_inicial.md) y en la sonda
 - **Costes ocultos del middleware** que solo aparecieron en el despliegue de varios nodos:
   - `ray.get_actor` bloqueante congeló el gateway;
   - Ray colocó el `Catalog` en un worker y se convirtió en punto único de fallo;
-  - el proxy de Ray Client colgaba ~1 de cada 4 conexiones cortas (bug de `fork()` con gRPC).
+  - el proxy de Ray Client colgaba ~1 de cada 4 conexiones cortas con la versión de gRPC de la
+    imagen offline (bug de `fork()` con gRPC; con la imagen oficial no se reprodujo).
 
 Estas observaciones fijan el rediseño de la Fase 2:
 

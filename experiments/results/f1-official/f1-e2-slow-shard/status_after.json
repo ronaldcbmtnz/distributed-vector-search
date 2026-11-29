@@ -1,0 +1,140 @@
+{
+  "http_status": 200,
+  "body": {
+    "map_version": 1,
+    "replicas": [
+      {
+        "replica_id": "s0/r0",
+        "shard": 0,
+        "role": "primary",
+        "ready": true,
+        "node_id": "3bb3b550da336e49f434dc820c05c9ac463a85a4f7602a00796b3a8b",
+        "pid": 247,
+        "incarnation": "744a04a35da5",
+        "applied_seq": 1268,
+        "commit_seq": 1268
+      },
+      {
+        "replica_id": "s0/r1",
+        "shard": 0,
+        "role": "backup",
+        "ready": true,
+        "node_id": "025e3dd5863b5272c882d5a4c4e3763559ef32f75e66fb5d34dc8d8a",
+        "pid": 253,
+        "incarnation": "018d526b0552",
+        "applied_seq": 1268,
+        "commit_seq": 1268
+      },
+      {
+        "replica_id": "s0/r2",
+        "shard": 0,
+        "role": "backup",
+        "ready": true,
+        "node_id": "bb2739fd40fcb35a1a0e121a2aa0798b9dd94ffbedc4172410eeecbf",
+        "pid": 251,
+        "incarnation": "ff93070452fc",
+        "applied_seq": 1268,
+        "commit_seq": 1268
+      },
+      {
+        "replica_id": "s1/r1",
+        "shard": 1,
+        "role": "primary",
+        "ready": true,
+        "node_id": "025e3dd5863b5272c882d5a4c4e3763559ef32f75e66fb5d34dc8d8a",
+        "pid": 248,
+        "incarnation": "189c089db865",
+        "applied_seq": 1257,
+        "commit_seq": 1257
+      },
+      {
+        "replica_id": "s1/r0",
+        "shard": 1,
+        "role": "backup",
+        "ready": true,
+        "node_id": "3bb3b550da336e49f434dc820c05c9ac463a85a4f7602a00796b3a8b",
+        "pid": 249,
+        "incarnation": "3e1cde01b39b",
+        "applied_seq": 1257,
+        "commit_seq": 1257
+      },
+      {
+        "replica_id": "s1/r2",
+        "shard": 1,
+        "role": "backup",
+        "ready": true,
+        "node_id": "bb2739fd40fcb35a1a0e121a2aa0798b9dd94ffbedc4172410eeecbf",
+        "pid": 252,
+        "incarnation": "2cae0b2e7f25",
+        "applied_seq": 1257,
+        "commit_seq": 1257
+      },
+      {
+        "replica_id": "s2/r2",
+        "shard": 2,
+        "role": "primary",
+        "ready": true,
+        "node_id": "bb2739fd40fcb35a1a0e121a2aa0798b9dd94ffbedc4172410eeecbf",
+        "pid": 248,
+        "incarnation": "070064f9bd01",
+        "applied_seq": 1255,
+        "commit_seq": 1255
+      },
+      {
+        "replica_id": "s2/r0",
+        "shard": 2,
+        "role": "backup",
+        "ready": true,
+        "node_id": "025e3dd5863b5272c882d5a4c4e3763559ef32f75e66fb5d34dc8d8a",
+        "pid": 247,
+        "incarnation": "803503160703",
+        "applied_seq": 1255,
+        "commit_seq": 1255
+      },
+      {
+        "replica_id": "s2/r1",
+        "shard": 2,
+        "role": "backup",
+        "ready": true,
+        "node_id": "3bb3b550da336e49f434dc820c05c9ac463a85a4f7602a00796b3a8b",
+        "pid": 250,
+        "incarnation": "4c863aef78ce",
+        "applied_seq": 1255,
+        "commit_seq": 1255
+      },
+      {
+        "replica_id": "s3/r0",
+        "shard": 3,
+        "role": "primary",
+        "ready": true,
+        "node_id": "bb2739fd40fcb35a1a0e121a2aa0798b9dd94ffbedc4172410eeecbf",
+        "pid": 250,
+        "incarnation": "0531ce9ca31c",
+        "applied_seq": 1220,
+        "commit_seq": 1220
+      },
+      {
+        "replica_id": "s3/r1",
+        "shard": 3,
+        "role": "backup",
+        "ready": true,
+        "node_id": "025e3dd5863b5272c882d5a4c4e3763559ef32f75e66fb5d34dc8d8a",
+        "pid": 250,
+        "incarnation": "31225bdec1c6",
+        "applied_seq": 1220,
+        "commit_seq": 1220
+      },
+      {
+        "replica_id": "s3/r2",
+        "shard": 3,
+        "role": "backup",
+        "ready": true,
+        "node_id": "3bb3b550da336e49f434dc820c05c9ac463a85a4f7602a00796b3a8b",
+        "pid": 253,
+        "incarnation": "9b72bae4fe26",
+        "applied_seq": 1220,
+        "commit_seq": 1220
+      }
+    ]
+  }
+}
