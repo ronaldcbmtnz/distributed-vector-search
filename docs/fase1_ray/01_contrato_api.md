@@ -1,6 +1,6 @@
 # Contrato de comportamiento y API
 
-> ✅ **Congelado: versión 1, 2026-11-28.** Es el contrato observable que debe
+> ✅ **Congelado: versión 1.1, 2026-11-29** (v1 el 2026-11-28; cambios justificados en §6). Es el contrato observable que debe
 > sobrevivir al rediseño: la Fase 2 lo implementa **sin cambios** y los tests de contrato
 > (`tests/contract/`) se ejecutan igual contra las dos versiones. Un cambio posterior solo entra
 > con justificación escrita en este historial y en el registro de decisiones. Es **idéntico**
@@ -14,7 +14,7 @@
 > - **L2:** `distance` es la distancia euclídea.
 > - **Coseno:** `distance` = 1 − cos. En las colecciones coseno se rechaza el vector nulo.
 >
-> La deduplicación por `request_id` no expira.
+> La deduplicación por `request_id` no expira. Su ámbito es un vector: `(colección, id, request_id)`.
 
 ## 1. Conceptos
 
@@ -25,7 +25,7 @@
 | Metadatos | Claves string → valor `string \| number \| bool` o lista de esos tipos. Límites en §1.1. |
 | Shard | Subconjunto fijo de la colección, determinado solo por el `id`. El cliente lo ve en tokens y en la información de cobertura. |
 | Token de escritura | `{shard, seq}`: posición de la escritura en la historia de su shard. Se usa para `read_your_writes`. |
-| `request_id` | Identificador único de una escritura lógica, generado por el cliente (UUID). Obligatorio. |
+| `request_id` | Identificador de una escritura lógica **sobre un vector**, generado por el cliente: string no vacío de hasta 128 bytes (se recomienda un UUID). Obligatorio. Reintentar la misma escritura = mismo `id` y mismo `request_id`. Sobre otro `id` es otra escritura. |
 
 ### 1.1 Límites
 
@@ -123,7 +123,7 @@ POST /v1/collections/{c}/search
   "k": 10,                                   // 1..K_MAX (100)
   "filter": { "lang": "es", "price": {"$gte": 10, "$lte": 100}, "tag": {"$in": ["a","b"]} },
   "consistency": "eventual" | "read_your_writes" | "strong",   // por defecto eventual
-  "tokens": [ {"shard": 3, "seq": 1042} ],   // solo para read_your_writes
+  "tokens": [ {"shard": 3, "seq": 1042} ],   // solo para read_your_writes; por shard cuenta el mayor seq; shard inexistente → 400
   "allow_partial": true,                     // por defecto true
   "deadline_ms": 300                         // 50..5000, por defecto 300
 }
@@ -170,7 +170,7 @@ GET /v1/admin/status  → 200 { estado de cada réplica: rol, ready, applied_seq
 | 403 | `permission_denied` | Sin permiso sobre la colección | No |
 | 404 | `not_found` | Colección o id inexistente (update/get) | No |
 | 409 | `already_exists` | Insert sobre un id existente | No |
-| 409 | `idempotency_conflict` | `request_id` reutilizado con otro contenido | No |
+| 409 | `idempotency_conflict` | `request_id` reutilizado **sobre el mismo `id`** con otro contenido | No |
 | 429 | `overloaded` | Admisión llena o rate limit | Sí, con backoff |
 | 503 | `unavailable` | Shard sin responsable o sin mayoría; búsqueda con `allow_partial=false` y shards faltantes | Sí, con backoff y el **mismo** `request_id` |
 | 504 | `deadline_exceeded` | Escritura no confirmada a tiempo: **resultado desconocido** | Sí, con el **mismo** `request_id` |
@@ -182,13 +182,13 @@ Formato: `{ "error": { "code": "..", "message": "..", "details": {..} } }`.
 | # | Garantía | Aplica en |
 |---|---|---|
 | G1 | Una escritura confirmada (2xx) no se pierde. En la versión nativa, ni ante dos fallos simultáneos. | F2 (F1 sin tolerancia a fallos) |
-| G2 | Reintentar con el mismo `request_id` devuelve el resultado original y nunca reaplica. | F1 y F2 |
+| G2 | Reintentar una escritura (mismo `id` y mismo `request_id`) devuelve el resultado original y nunca reaplica. | F1 y F2 |
 | G3 | Vector y metadatos de una escritura se ven siempre juntos. | F1 y F2 |
 | G4 | Las escrituras de un mismo shard tienen un orden total. Para un id gana la última en ese orden. | F1 y F2 |
 | G5 | `eventual`: cada shard responde desde un prefijo de su historia confirmada. | F1 y F2 |
 | G6 | `read_your_writes`: cada shard con token responde desde un estado que incluye ese token, o figura como faltante (`stale`). | F1 y F2 |
 | G7 | `strong`: cada shard incluye todo lo confirmado antes del inicio de la búsqueda. | F1 y F2 |
-| G8 | La respuesta llega dentro de `deadline_ms` + margen; si falta algún shard, va marcada. | F1 y F2 |
+| G8 | La respuesta llega dentro de `deadline_ms` + **100 ms** (medido en el cliente, en el mismo anfitrión); si falta algún shard, va marcada. | F1 y F2 |
 | G9 | Con cobertura completa, el top-k es exacto y determinista (desempate por id). | F1 y F2 |
 | G10 | **No** hay snapshot global entre shards. | (no garantía, declarada) |
 
@@ -204,3 +204,4 @@ Una búsqueda en la que no responde **ningún** shard a tiempo devuelve, con `al
 | 2026-11-23 | `GET` admite `read_your_writes` con `min_seq`; `PATCH` reemplaza los metadatos completos; `distance` definida por métrica; detalle por shard en la búsqueda; `/v1/metrics` y `/v1/admin/status` | Aprobados con el plan técnico de F1, antes de implementar |
 | 2026-11-27 | La colección inexistente da 404 antes de comprobar permisos | Error más útil para el cliente; no revela nada que la configuración no publique ya |
 | 2026-11-28 | Límites (§1.1), orden de comprobaciones, campos de `/v1/health` y autenticación de `/v1/metrics` documentados tal como están implementados | Congelado de la versión 1 tras verificarla en el Compose |
+| 2026-11-29 | **v1.1.** (a) El ámbito de la deduplicación es `(colección, id, request_id)`: reutilizar un `request_id` sobre otro id es otra escritura, no un conflicto. (b) G8 fija el margen: 100 ms. (c) Varios tokens del mismo shard: cuenta el mayor; un token de un shard inexistente da 400. (d) `request_id`: cualquier string de hasta 128 bytes, UUID recomendado | (a) v1 prometía 409 para cualquier reutilización, pero la tabla vive en cada shard: el resultado dependía del shard del id (409 en uno, 200 en otro) y el stub, de un solo shard, respondía distinto. Una tabla global exigiría coordinar shards en cada escritura. (b) Sin número, G8 no se podía refutar; ahora la comprueba cada experimento (`deadline_check`). (c) Antes ganaba el último token y se ignoraba el shard inexistente. (d) El texto pedía UUID, pero el sistema acepta cualquier string. Detectado en una revisión externa; cubierto por tests |

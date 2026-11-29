@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import Any
 
@@ -163,7 +163,9 @@ def create_app(
     @app.get("/v1/metrics")
     async def metrics_endpoint(request: Request) -> dict[str, Any]:
         principal(request, None, None)
-        return m().snapshot(await replication_lag(get_backend(request)))
+        with search_gate.enter():  # it asks every replica: bounded like any other read
+            lag = await replication_lag(get_backend(request))
+        return m().snapshot(lag)
 
     @app.get("/v1/admin/status")
     async def admin_status(request: Request) -> dict[str, Any]:
@@ -171,7 +173,9 @@ def create_app(
         backend = get_backend(request)
         smap = await backend.shard_map()
         replicas: list[dict[str, Any]] = []
-        for h in await backend.status():
+        with search_gate.enter():
+            health = await backend.status()
+        for h in health:
             if h.status is None:
                 replicas.append({"replica_id": h.replica_id, "shard": h.shard, "error": h.error})
             else:
@@ -254,13 +258,14 @@ def create_app(
         if consistency not in _CONSISTENCY or min_seq < 0:
             raise InvalidArgument("invalid consistency or min_seq", allowed=list(_CONSISTENCY))
         start = time.monotonic()
-        res = await get_backend(request).get(
-            c,
-            vid,
-            consistency,
-            min_seq,
-            t.search_deadline_default / 1000,  # type: ignore[arg-type]
-        )
+        with search_gate.enter():  # reads by id share the read admission limit
+            res = await get_backend(request).get(
+                c,
+                vid,
+                consistency,
+                min_seq,
+                t.search_deadline_default / 1000,  # type: ignore[arg-type]
+            )
         m().observe("get", (time.monotonic() - start) * 1000)
         if res.status != "ok" or res.item is None:
             raise NotFound("id not found", id=vid)
@@ -300,13 +305,26 @@ def create_app(
             consistency=body.consistency,  # type: ignore[arg-type]
             deadline_s=deadline_ms / 1000,
             allow_partial=body.allow_partial,
-            tokens={tk.shard: max(tk.seq, 0) for tk in body.tokens},
+            tokens=await read_tokens(request, body.tokens),
         )
         start = time.monotonic()
         with search_gate.enter():
             resp = await get_backend(request).search(req)
         record_search(resp, (time.monotonic() - start) * 1000)
         return search_body(resp)
+
+    async def read_tokens(request: Request, tokens: Sequence[Any]) -> dict[int, int]:
+        """Tokens → {shard: seq}. Several tokens of one shard keep the HIGHEST seq (RYW must see
+        all of them); a shard that does not exist is an invalid argument, not ignored."""
+        if not tokens:
+            return {}
+        num_shards = (await get_backend(request).shard_map()).num_shards
+        out: dict[int, int] = {}
+        for tk in tokens:
+            if not 0 <= tk.shard < num_shards:
+                raise InvalidArgument("token for an unknown shard", shard=tk.shard)
+            out[tk.shard] = max(out.get(tk.shard, 0), tk.seq, 0)
+        return out
 
     def record_search(resp: SearchResponse, ms: float) -> None:
         metrics_obj = m()

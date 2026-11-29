@@ -13,7 +13,7 @@
 | Resultado remoto | `ObjectRef` + `ray.get`/`ray.wait` | ¿Basta un job ID + result store? | No hay trabajos largos: respuesta síncrona de la RPC con deadline |
 | Membresía / directorio | GCS + actores con nombre | ¿Bootstrap estático, registro, gossip, DHT, coordinador? | Lista estática de nodos + líder por shard vía Raft (pista `not_leader`) |
 | Quién manda en cada shard | Primario fijo, elegido por el `Catalog` al arrancar (equilibrado por nodo); no cambia nunca | ¿Quién decide y cómo se evita el split-brain? | Elección de Raft por shard; término como fencing |
-| Reintento | `max_restarts` / `max_task_retries` del runtime | ¿Cuál es la semántica real de reintento? | Reintentos explícitos del cliente/gateway con `request_id`; hedge solo para lecturas |
+| Reintento | **Ray no reintenta nada aquí:** `max_restarts = 0` por defecto y no usamos `max_task_retries`. Los reintentos son nuestros: el SDK con backoff y el mismo `request_id` (429/503/504), un reintento tras `not_primary`, el hedge de lecturas y el reenvío de lotes a los backups | ¿Cuál es la semántica real de reintento? | La misma, explícita: escrituras idempotentes por `(colección, id, request_id)`; reintentos del cliente y del líder de Raft; hedge solo para lecturas |
 | Fallo de un worker | `RayActorError`; reinicio **con estado vacío** | ¿Cómo se detecta y qué estado sobrevive? | Timeouts + elección; recuperación desde disco; estado "lista" |
 | Esperas acotadas | `asyncio.wait_for` sobre el `ObjectRef` + `ray.cancel` explícito (un timeout local no detiene la llamada remota) | ¿Cómo se implementan plazos y cancelación? | Deadlines de gRPC + `asyncio.wait` + cancelación |
 | Serialización | Pickle/Arrow, transparente | ¿Qué formato y cómo se versiona? | Protobuf; vectores `<f4` en bytes; campo de versión |
@@ -24,8 +24,10 @@
 ## Lo que Ray **no** nos da (y por eso es código nuestro desde la Fase 1)
 
 - **Persistencia:** `max_restarts` reinicia el actor con el índice vacío.
-- **Consenso y orden entre clientes:** Ray solo ordena las llamadas de un mismo llamador a un
-  actor.
+- **Consenso y orden:** Ray no ordena ni siquiera las llamadas de un mismo llamador a un actor
+  async (sonda de semántica); el orden por shard lo pone el `seq` del primario.
+- **Retransmisión:** si un `replicate` se pierde o se rechaza, Ray no lo reenvía. El primario
+  reenvía a cada backup desde el prefijo que tiene (puesta al día).
 - **Idempotencia** de nuestras operaciones (`request_id` + dedup).
 - **Política de degradación:** plazos, parciales y formato de respuesta.
 - **Merge determinista** y semántica de visibilidad.
@@ -37,7 +39,7 @@ Medido con Ray 2.60.1 en una sola máquina. Reproducible con `make test-integrat
 
 | Pregunta | Observado | Consecuencia en el diseño |
 |---|---|---|
-| ¿Respeta Ray el orden de las llamadas de un mismo llamador a un actor **async**? | **No.** En 2000 llamadas aparecen inversiones de orden, incluso en métodos sin `await` | Los backups guardan las entradas en un buffer por `seq` y solo aplican de forma contigua (`BackupLog`). Sin ese buffer, el orden total por shard se rompería. |
+| ¿Respeta Ray el orden de las llamadas de un mismo llamador a un actor **async**? | **No.** En 2000 llamadas aparecen entre 71 y 83 inversiones de orden (tres ejecuciones), incluso en métodos sin `await` | Los backups guardan las entradas en un buffer por `seq` y solo aplican de forma contigua (`BackupLog`). Sin ese buffer, el orden total por shard se rompería. |
 | ¿Qué estado queda tras reiniciar un actor (`max_restarts > 0`)? | El actor vuelve con `was_current_actor_reconstructed = True` y el **estado vacío**: 0,12 s tras `ray.kill`, 1,76 s tras `kill -9` del proceso | Ray da disponibilidad del *proceso*, no de los *datos*. La réplica reconstruida se marca **no lista** y no sirve lecturas. En F2 harán falta persistencia y puesta al día. |
 | ¿Qué ve el llamador mientras el actor se reinicia? | `ActorUnavailableError` durante el hueco | El transporte lo trata como `ReplicaUnreachable` → failover a otra réplica |
 | ¿Y sin reinicios (`max_restarts = 0`)? | `ActorDiedError` (subclase de `RayActorError`) al instante | Ídem: la réplica queda fuera y el coordinador usa las demás |
@@ -80,3 +82,15 @@ Lo que hizo Ray en el despliegue de 4 nodos durante el experimento inicial
 
   Los tres aparecieron solo al desplegar en varios nodos e inyectar fallos. Ninguno salió en
   los tests de un solo nodo.
+- Una revisión externa del código encontró dos más, del mismo tipo y que la campaña no cubría:
+  - **`ray.cancel` también bloquea con Ray Client:** es una llamada síncrona al head. Se
+    ejecutaba en el bucle de eventos por cada hedge perdedor y cada plazo vencido; ahora va en
+    un hilo.
+  - **Backpressure que se convierte en fallo:** con un backup lento, su handle llegaba a
+    `max_pending_calls` y la excepción, sin capturar, cortaba el recuento de acks del backup
+    sano. Escrituras que tenían quórum acababan en 504, y el backup lento perdía entradas para
+    siempre.
+
+    Se reprodujo con Ray real y se corrigió con un bombeo por backup: una llamada en vuelo,
+    con timeout, y reenvío desde su prefijo. Lo cubre un test de integración con
+    `max_pending_calls = 4`.

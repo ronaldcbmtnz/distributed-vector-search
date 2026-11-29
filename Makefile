@@ -26,7 +26,7 @@ venv: ## Crea el entorno virtual (.venv) con Python 3.12
 	$(PIP) install --upgrade pip
 
 install: venv ## Instala el paquete en modo editable con extras dev y ray
-	$(PIP) install -e ".[dev,ray]"
+	$(PIP) install -e ".[dev,ray]" -c constraints/dev.txt
 
 test: ## Tests unitarios (rápidos, sin Ray ni red)
 	$(PY) -m pytest

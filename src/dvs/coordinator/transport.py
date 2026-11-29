@@ -43,7 +43,8 @@ class ReplicaOverloaded(TransportError):
 
 
 class TransportTimeout(TransportError):
-    """No answer within the given timeout: slow or dead, cannot tell (FLP)."""
+    """No answer within the given timeout, or a failure after sending: slow, dead or lost,
+    cannot tell (FLP). For a write the outcome is unknown."""
 
 
 class NotPrimary(TransportError):

@@ -30,9 +30,9 @@
   ┌ ray-worker-1 ┐                 ┌ ray-worker-2 ┐           ┌ ray-worker-3 ┐
   │ raylet       │                 │ raylet       │           │ raylet       │
   │ s0/rA s1/rB  │  ◄── replicate ─┤ s0/rB s1/rC  │ ─────────►│ s0/rC s1/rA  │
-  │ s2/rC s3/rA  │     advance_    │ s2/rA s3/rB  │           │ s2/rB s3/rC  │
-  │ (1 proceso   │     commit      │              │           │              │
-  │  por réplica)│                 │              │           │              │
+  │ s2/rC s3/rA  │  (+ commit_seq) │ s2/rA s3/rB  │           │ s2/rB s3/rC  │
+  │ (1 proceso   │  un bombeo por  │              │           │              │
+  │  por réplica)│  backup         │              │           │              │
   └──────────────┘                 └──────────────┘           └──────────────┘
   Placement group STRICT_SPREAD por shard: sus 3 réplicas siempre en 3 workers distintos.
   Volumen ./runs montado en todos los contenedores: logs JSON de cada proceso.
@@ -48,10 +48,10 @@
 | Componente | Responsabilidad | Estado | Implementado como |
 |---|---|---|---|
 | API REST | Autenticar (sha256 de la clave), autorizar por colección, admitir (semáforos sin espera → 429), limitar la tasa por clave, validar entradas, asignar `query_id`, traducir errores al contrato | Ninguno (contadores de métricas) | FastAPI en el gateway (`api/`) |
-| Coordinador | Elegir réplica por nivel de consistencia; scatter-gather con plazo global, timeout por intento y un hedge; parciales marcados; merge `(distancia, id)`; agrupar escrituras por shard | Caché del `ShardMap` (TTL 2 s; si el `Catalog` no responde, sigue con el último mapa) y sospecha local por réplica (TTL 2 s) | Python puro en el gateway (`coordinator/`), sin Ray |
+| Coordinador | Elegir réplica por nivel de consistencia; scatter-gather con plazo global, timeout por intento y un hedge; parciales marcados; merge `(distancia, id)`; agrupar escrituras por shard | Caché del `ShardMap` (TTL 2 s; cada consulta con timeout de 1 s; si el `Catalog` falla o no contesta, sigue con el último mapa y nadie espera en cola tras el refresco) y sospecha local por réplica (TTL 2 s) | Python puro en el gateway (`coordinator/`), sin Ray |
 | Transporte | Llamar a métodos de réplica con timeout; cancelar lo que vence; traducir los errores de Ray a errores de transporte | Handles de actores (se conservan durante reinicios) | `ray_impl/transport.py` |
 | `Catalog` | Crear un placement group y 3 réplicas por shard, elegir primarios equilibrando nodos, configurar roles y peers, publicar el mapa | `ShardMap` versionado (en memoria) | Actor con nombre, `detached`, fijado al head (`catalog_actor.py`) |
-| `ShardReplica` (primario) | Deduplicar por `request_id`, asignar `seq`, reenviar a los backups, confirmar cuando hay W copias del prefijo, aplicar y responder con el token `{shard, seq}` | `ShardCore` + `PrimaryLog` + tabla de peticiones en vuelo | Actor async con nombre (`shard_actor.py`) |
+| `ShardReplica` (primario) | Deduplicar por `(colección, id, request_id)`, asignar `seq`, mantener al día a cada backup con un bombeo propio, confirmar cuando hay W copias del prefijo, aplicar y responder con el token `{shard, seq}` | `ShardCore` + `PrimaryLog` (log retenido hasta que todos los backups lo tienen, `match` por backup) + tabla de peticiones en vuelo | Actor async con nombre (`shard_actor.py`) |
 | `ShardReplica` (backup) | Guardar entradas por `seq` aunque lleguen desordenadas, aplicar solo el prefijo confirmado, servir lecturas `eventual` y responder `stale` si no alcanza el token | `ShardCore` + `BackupLog` | Ídem |
 | `ShardCore` | Lógica pura del shard: índice exacto, metadatos, filtros, dedup, aplicación determinista | Vectores (NumPy), metadatos, `applied_seq`, tabla de dedup | Librería sin red (`core/`), se reutiliza en F2 |
 
@@ -64,8 +64,8 @@
 | Recursos lógicos | Mantener el `Catalog` en el head (`node:__internal_head__`) y las réplicas fuera (`--num-cpus=0` en el head) | `bootstrap.py`, `docker-compose.yml` |
 | Core worker | Serializar argumentos (pickle), enviar llamadas, devolver `ObjectRef` que se pueden `await` | `.remote()` en `transport.py` y `shard_actor.py` |
 | Ray Client | Que el gateway, fuera del clúster, actúe como driver | `DVS_RAY_ADDRESS=ray://ray-head:10001` |
-| Cancelación | Detener de verdad una llamada remota cuyo resultado ya no interesa | `ray.cancel(ref)` en `transport.py` |
-| Backpressure por handle | Rechazar al enviar si hay más de 1000 llamadas pendientes (`PendingCallsLimitExceeded`) | `max_pending_calls` → `ReplicaOverloaded` |
+| Cancelación | Detener de verdad una llamada remota cuyo resultado ya no interesa | `ray.cancel(ref)` en `transport.py`, en un hilo: con Ray Client es una llamada bloqueante al head |
+| Backpressure por handle | Rechazar al enviar si hay más de 1000 llamadas pendientes (`PendingCallsLimitExceeded`) | `max_pending_calls` → `ReplicaOverloaded` en el gateway; en el primario, solo retrasa a ese backup |
 | Supervisión de actores | Reiniciar un actor muerto (**con estado vacío**) si `max_restarts > 0` | `was_current_actor_reconstructed` → réplica no lista |
 
 Lo que Ray **no** hace por nosotros, y por eso es código nuestro desde la Fase 1:
@@ -121,17 +121,27 @@ Lo que Ray **no** hace por nosotros, y por eso es código nuestro desde la Fase 
    - Si `r1` está en vuelo, espera el mismo resultado.
    - Si `r1` llega con otra huella: 409 `idempotency_conflict`.
    - Si no, `PrimaryLog` le asigna `seq = n`.
-4. **Replicación.** El primario llama a `replicate([n], commit_seq)` en sus dos backups, en
-   segundo plano. Cada backup guarda la entrada en su `BackupLog` (aunque llegue desordenada o
-   duplicada) y devuelve los `seq` que guarda.
+4. **Replicación.** Se despierta el **bombeo** de cada backup: una tarea del primario por
+   backup.
+   - Cada llamada lleva `replicate(entradas desde su prefijo, commit_seq)`.
+   - Hay una sola llamada en vuelo por backup, con timeout de 2 s, y todo va dentro de un
+     `try`.
+   - Cada backup guarda las entradas en su `BackupLog` (aunque lleguen desordenadas o
+     duplicadas) y contesta con los `seq` que guarda y con su **prefijo contiguo**.
+   - Si una llamada falla (timeout, actor muerto, handle saturado), solo se retrasa ese
+     backup: se reintenta con espera creciente y se reenvía desde su prefijo. Un backup que
+     perdió entradas se pone al día solo, sin escrituras nuevas, como el `nextIndex` de Raft.
+   - El log se libera cuando todos los backups lo tienen. Un backup que se queda más de
+     50 000 entradas atrás deja de alimentarse, para que la memoria siga acotada.
 5. **Confirmación.** Con W = 2 copias (primario + 1 backup) de todo el prefijo hasta `n`, el
    primario:
    - avanza `commit_seq`;
    - **aplica** la entrada en su `ShardCore` y guarda el resultado en la tabla de dedup;
    - responde 200 con `token {shard: 2, seq: n}`.
-6. **Aviso a los backups.** El primario envía `advance_commit(commit_seq)` sin esperar
-   respuesta. Cada backup aplica sus entradas contiguas hasta ese `commit_seq`. Por eso un
-   backup siempre sirve un **prefijo** de lo confirmado (garantía G5).
+6. **Aviso a los backups.** El nuevo `commit_seq` viaja en la siguiente llamada del bombeo
+   de cada backup, sin más entradas si no hay. Cada backup aplica sus entradas contiguas hasta
+   ese `commit_seq`. Por eso un backup siempre sirve un **prefijo** de lo confirmado
+   (garantía G5).
 7. **Fallos.**
    - Si no hay W copias en 2 s: 504 `deadline_exceeded`, con resultado **desconocido**; el
      cliente reintenta con el mismo `request_id`.
@@ -146,9 +156,10 @@ En F1 todo es en memoria: "confirmada" significa "en la memoria de W réplicas",
    8 CPU lógicas cada uno.
 2. El gateway hace `ray.init("ray://ray-head:10001")` y crea u obtiene (`get_if_exists`) el
    `Catalog`, que es `detached` y está fijado al head.
-3. `Catalog.bootstrap()` es idempotente:
+3. `Catalog.bootstrap()` es idempotente, también con llamadas concurrentes (un lock):
    - crea un placement group `STRICT_SPREAD` por shard y una réplica con nombre (`dvs:sN/rI`)
-     en cada bundle;
+     en cada bundle. Espera a cada grupo 60 s como mucho: si faltan nodos, falla con un error
+     claro y libera lo reservado, en vez de dejar el gateway colgado;
    - lee el nodo real de cada réplica y elige como primario la de menos primarios en su nodo;
    - configura primero los backups y luego los primarios, con sus peers;
    - publica el `ShardMap` versión 1.

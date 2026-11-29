@@ -111,8 +111,8 @@ def test_dedup_lookup_returns_original_result() -> None:
     log = Log()
     op = log.op("upsert", "a", "r1", [1, 0, 0])
     first = log.apply(op)
-    assert log.core.lookup_dedup("r1", op.fingerprint) == first
-    assert log.core.lookup_dedup("unknown", op.fingerprint) is None
+    assert log.core.lookup_dedup(op) == first
+    assert log.core.lookup_dedup(log.op("upsert", "a", "unknown", [1, 0, 0])) is None
 
 
 def test_dedup_conflict_on_different_payload() -> None:
@@ -120,7 +120,7 @@ def test_dedup_conflict_on_different_payload() -> None:
     log.apply(log.op("upsert", "a", "r1", [1, 0, 0]))
     other = log.op("upsert", "a", "r1", [2, 0, 0])
     with pytest.raises(IdempotencyConflict):
-        log.core.lookup_dedup("r1", other.fingerprint)
+        log.core.lookup_dedup(other)
 
 
 def test_duplicate_in_log_is_a_deterministic_noop() -> None:
@@ -139,9 +139,20 @@ def test_duplicate_in_log_is_a_deterministic_noop() -> None:
 def test_duplicate_in_log_with_other_payload_is_conflict_noop() -> None:
     log = Log()
     log.apply(log.op("upsert", "a", "r1", [1, 0, 0]))
-    r = log.apply(log.op("upsert", "b", "r1", [5, 5, 5]))
+    r = log.apply(log.op("upsert", "a", "r1", [5, 5, 5]))
     assert r.status == "idempotency_conflict"
-    assert log.core.get("demo", "b") is None
+    item = log.core.get("demo", "a")
+    assert item is not None and item.vector[0] == 1  # la primera versión sigue vigente
+
+
+def test_same_request_id_on_another_id_is_another_write() -> None:
+    """El ámbito de la dedup es un vector: (colección, id, request_id), igual en cualquier shard."""
+    log = Log()
+    log.apply(log.op("upsert", "a", "r1", [1, 0, 0]))
+    other = log.op("upsert", "b", "r1", [5, 5, 5])
+    assert log.core.lookup_dedup(other) is None
+    r = log.apply(other)
+    assert r.status == "ok" and log.core.get("demo", "b") is not None
 
 
 def test_failed_conditional_is_also_deduplicated() -> None:
@@ -150,4 +161,4 @@ def test_failed_conditional_is_also_deduplicated() -> None:
     op = log.op("insert", "a", "r2", [1, 0, 0])
     r = log.apply(op)
     assert r.status == "already_exists"
-    assert log.core.lookup_dedup("r2", op.fingerprint) == r  # el reintento ve el mismo 409
+    assert log.core.lookup_dedup(op) == r  # el reintento ve el mismo 409

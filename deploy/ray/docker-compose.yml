@@ -20,7 +20,9 @@ services:
     restart: unless-stopped
     shm_size: 2gb
     ports:
-      - "8265:8265"
+      # Loopback only: the Ray dashboard accepts job submissions without authentication, so
+      # publishing it on every interface would let anyone on the LAN run code in the cluster.
+      - "127.0.0.1:8265:8265"
     environment: &ray_environment
       DVS_CONFIG: /workspace/deploy/ray/config.ray.yaml
       DVS_RUN_DIR: /runs/${DVS_RUN_ID:-compose}
@@ -115,7 +117,8 @@ services:
     restart: unless-stopped
     shm_size: 2gb
     ports:
-      - "${DVS_GATEWAY_PORT:-8080}:8080"
+      # Loopback by default; DVS_GATEWAY_BIND=0.0.0.0 exposes the (API-key protected) gateway.
+      - "${DVS_GATEWAY_BIND:-127.0.0.1}:${DVS_GATEWAY_PORT:-8080}:8080"
     environment:
       <<: *ray_environment
       DVS_RAY_ADDRESS: ray://ray-head:10001

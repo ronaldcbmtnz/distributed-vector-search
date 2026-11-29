@@ -115,7 +115,8 @@ El SDK escribe un fichero JSONL por cliente, con una línea por operación:
   - **`Catalog`:** `catalog.ready`.
   - **Réplica:** `replica.started` (con `reconstructed`), `replica.not_ready`,
     `write.committed`, `write.applied` (debug), `write.dedup_hit`, `write.timeout`,
-    `write.replicate_failed`.
+    `write.replicate_failed` (una vez por racha de fallos hacia un backup) y
+    `write.replicate_recovered`.
 - **Privacidad:** nunca se registran claves de API ni vectores completos.
 
 ## 8. Métricas y estado

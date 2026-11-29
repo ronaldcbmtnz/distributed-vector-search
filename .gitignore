@@ -44,6 +44,7 @@ htmlcov/
 .mypy_cache/
 .test-data/
 .ruff_cache/
+.hypothesis/
 
 orientacion_proyecto/
 # Guías locales de trabajo (spec-driven development, no se versionan)

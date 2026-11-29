@@ -175,3 +175,111 @@ def test_replicas_always_apply_a_prefix_and_converge(seed: int, n: int, quorum: 
             assert (a is None) == (b is None)
             if a is not None and b is not None:
                 assert np.array_equal(a.vector, b.vector) and a.metadata == b.metadata
+
+
+# ───────────────────────────── puesta al día (catch-up) ─────────────────────────────
+
+
+def test_entries_for_starts_after_what_the_backup_holds() -> None:
+    p = PrimaryLog("p", quorum=2, peers=["b1", "b2"])
+    for i in range(1, 6):
+        p.append(_op(i))
+    assert [e.seq for e in p.entries_for("b1", 10)] == [1, 2, 3, 4, 5]
+    assert [e.seq for e in p.entries_for("b1", 2)] == [1, 2]
+    committed = p.on_reply("b1", [1, 2], contiguous=2)
+    assert [e.seq for e in committed] == [1, 2]
+    assert [e.seq for e in p.entries_for("b1", 10)] == [3, 4, 5]
+    assert [e.seq for e in p.entries_for("b2", 10)] == [1, 2, 3, 4, 5]  # b2 no ha contestado
+
+
+def test_lost_batch_is_resent_until_the_backup_catches_up() -> None:
+    p = PrimaryLog("p", quorum=2, peers=["b1", "b2"])
+    b = BackupLog()
+    for i in range(1, 4):
+        p.append(_op(i))
+    p.entries_for("b2", 10)  # este lote se pierde: b2 nunca lo recibe
+    p.on_reply("b1", [1, 2, 3], contiguous=3)  # b1 sí: todo confirmado con W = 2
+    assert p.commit_seq == 3
+    batch = p.entries_for("b2", 10)  # el siguiente intento reenvía desde lo que b2 tiene
+    assert [e.seq for e in batch] == [1, 2, 3]
+    held = b.receive(batch, p.commit_seq)
+    b.ready_to_apply()
+    p.on_reply("b2", held, b.contiguous)
+    assert b.applied_seq == 3 and p.entries_for("b2", 10) == []
+
+
+def test_backup_with_a_gap_reports_contiguous_prefix() -> None:
+    p = PrimaryLog("p", quorum=2, peers=["b1"])
+    b = BackupLog()
+    entries = [p.append(_op(i)) for i in range(1, 5)]
+    b.receive([entries[0], entries[2], entries[3]])  # falta el 2
+    assert b.contiguous == 1
+    p.on_reply("b1", [1, 3, 4], b.contiguous)
+    assert [e.seq for e in p.entries_for("b1", 10)] == [2, 3, 4]  # reenvía desde el hueco
+
+
+def test_log_is_freed_once_every_backup_holds_it() -> None:
+    p = PrimaryLog("p", quorum=2, peers=["b1", "b2"])
+    for i in range(1, 4):
+        p.append(_op(i))
+    p.on_reply("b1", [1, 2, 3], 3)
+    assert len(p._log) == 3  # b2 todavía no tiene nada
+    p.on_reply("b2", [1, 2], 2)
+    assert sorted(p._log) == [3]
+
+
+def test_match_never_goes_backwards() -> None:
+    p = PrimaryLog("p", quorum=2, peers=["b1"])
+    for i in range(1, 4):
+        p.append(_op(i))
+    p.on_reply("b1", [1, 2, 3], 3)
+    p.on_reply("b1", [], 0)  # una réplica reconstruida (vacía) contesta
+    assert p.match["b1"] == 3
+
+
+def test_backup_too_far_behind_is_detached_and_memory_stays_bounded() -> None:
+    p = PrimaryLog("p", quorum=2, peers=["b1", "b2"], max_lag=3)
+    for i in range(1, 6):
+        p.append(_op(i))
+        p.on_reply("b1", [i], i)
+    assert "b2" in p.detached and p.entries_for("b2", 10) == []
+    assert p.commit_seq == 5 and p._log == {}
+
+
+@settings(max_examples=60, deadline=None)
+@given(seed=st.integers(0, 10_000), n=st.integers(1, 30), loss=st.floats(0.0, 0.6))
+def test_backups_converge_despite_lost_messages(seed: int, n: int, loss: float) -> None:
+    """Con pérdidas, cada backup aplica siempre un prefijo y acaba igual que el primario."""
+    rng = random.Random(seed)
+    peers = ("b1", "b2")
+    plog = PrimaryLog("p", quorum=2, peers=peers)
+    backups = {name: (BackupLog(), ShardCore(0, [SPEC])) for name in peers}
+    for i in range(1, n + 1):
+        plog.append(_op(i))
+    for _ in range(400):  # rondas de "bombeo": lote + commit_seq; ida o vuelta pueden perderse
+        name = rng.choice(peers)
+        batch = plog.entries_for(name, rng.randint(1, 5))
+        if rng.random() < loss:
+            continue
+        blog, core = backups[name]
+        held = blog.receive(batch, plog.commit_seq)
+        for e in blog.ready_to_apply():
+            core.apply(e)
+        assert blog.applied_seq <= plog.commit_seq
+        if rng.random() < loss:
+            continue
+        plog.on_reply(name, held, blog.contiguous)
+    for name in peers:  # al final sin pérdidas, dos rondas por backup bastan
+        for _ in range(2 * n + 2):
+            blog, core = backups[name]
+            held = blog.receive(plog.entries_for(name, 5), plog.commit_seq)
+            for e in blog.ready_to_apply():
+                core.apply(e)
+            plog.on_reply(name, held, blog.contiguous)
+    assert plog.commit_seq == n
+    for blog, _ in backups.values():
+        blog.receive([], plog.commit_seq)
+    for blog, core in backups.values():
+        for e in blog.ready_to_apply():
+            core.apply(e)
+        assert core.applied_seq == n

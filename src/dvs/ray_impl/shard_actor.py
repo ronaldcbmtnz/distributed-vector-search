@@ -5,7 +5,10 @@ two `await`s is atomic, so a search never observes a half-applied write (decisio
 
 Roles (fixed in phase 1, no failover):
 - primary: validates dedup, assigns `seq`, replicates to backups, commits with W copies
-  (itself included), applies, then answers. Publishes `commit_seq` to the backups.
+  (itself included), applies, then answers. One replication pump per backup sends it the
+  entries after the prefix it holds plus the current `commit_seq`, one call at a time and
+  with a timeout; lost or rejected batches are resent (catch-up), and every remote call is
+  inside a try, so a slow or saturated backup never blocks the others.
 - backup: buffers entries by `seq` (Ray does not order calls to async actors) and applies only
   contiguous, committed entries.
 
@@ -17,6 +20,7 @@ Expected conditions are returned as explicit statuses, never raised (Ray wraps e
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
 import time
@@ -40,12 +44,26 @@ from dvs.core.model import (
     WriteResult,
 )
 from dvs.core.replication import BackupLog, PrimaryLog
-from dvs.core.shard_core import ShardCore
+from dvs.core.shard_core import DedupKey, ShardCore, dedup_key
 from dvs.obs import setup_logging
 
 log = logging.getLogger("dvs.replica")
 
 WriteOutcome = WriteResult | DVSError
+
+
+REPLICATION_BATCH = 256  # entries per replicate call
+SYNC_INTERVAL_S = 0.5  # idle pumps re-check their backup this often (catch-up without writes)
+RETRY_BACKOFF_S = (0.05, 1.0)  # after a failed replicate call: initial, maximum
+
+
+@dataclass(frozen=True, slots=True)
+class ReplicateReply:
+    """A backup's answer: the seqs it holds from this batch and its contiguous prefix."""
+
+    held: list[int]
+    contiguous: int
+    ready: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,13 +100,15 @@ class ShardReplica:
         self.plog: PrimaryLog | None = None
         self.blog = BackupLog()
         self._waiters: dict[int, asyncio.Future[WriteResult]] = {}
-        self._inflight: dict[str, tuple[bytes, asyncio.Future[WriteResult]]] = {}
+        self._inflight: dict[DedupKey, tuple[bytes, asyncio.Future[WriteResult]]] = {}
         self._delay_s = 0.0
         self._delay_mode: Literal["block", "async"] = "block"
         self._delay_ops: frozenset[str] = frozenset()
-        # asyncio keeps only weak references to tasks: hold background replication tasks
-        # until they finish, or they could be garbage-collected mid-flight.
-        self._bg: set[asyncio.Task[None]] = set()
+        # Replication pumps (primary only). asyncio keeps only weak references to tasks, so
+        # they are held here for the actor's lifetime.
+        self._pumps: dict[str, asyncio.Task[None]] = {}
+        self._wake: dict[str, asyncio.Event] = {}
+        self._sent_commit: dict[str, int] = {}
         self.out_of_order = 0  # entries received ahead of a gap (evidence for the dependency map)
         log.info(
             "replica started",
@@ -122,9 +142,14 @@ class ShardReplica:
     async def configure(self, role: Role, quorum: int, peers: dict[str, Any]) -> ReplicaStatus:
         """Set the (fixed) role. Primary receives its backups' handles."""
         self.role = role
-        if role == "primary":
-            self.plog = PrimaryLog(self.replica_id, quorum, start_seq=self.core.applied_seq)
+        if role == "primary" and self.plog is None:
+            start = self.core.applied_seq
+            self.plog = PrimaryLog(self.replica_id, quorum, start_seq=start, peers=list(peers))
             self.peers = dict(peers)
+            for peer_id, handle in self.peers.items():
+                self._wake[peer_id] = asyncio.Event()
+                self._sent_commit[peer_id] = start
+                self._pumps[peer_id] = asyncio.ensure_future(self._pump(peer_id, handle))
         return await self.status()
 
     async def status(self) -> ReplicaStatus:
@@ -157,7 +182,7 @@ class ShardReplica:
         # No `await` from here to the end of the loop: dedup check + seq assignment are atomic.
         for op in ops:
             try:
-                prev = self.core.lookup_dedup(op.request_id, op.fingerprint)
+                prev = self.core.lookup_dedup(op)
             except IdempotencyConflict as e:
                 pending.append(e)
                 continue
@@ -170,7 +195,7 @@ class ShardReplica:
                 )
                 pending.append(prev)
                 continue
-            inflight = self._inflight.get(op.request_id)
+            inflight = self._inflight.get(dedup_key(op))
             if inflight is not None:
                 fp, fut = inflight
                 pending.append(fut if fp == op.fingerprint else IdempotencyConflict("reused"))
@@ -178,16 +203,13 @@ class ShardReplica:
             entry = self.plog.append(op)
             fut = loop.create_future()
             self._waiters[entry.seq] = fut
-            self._inflight[op.request_id] = (op.fingerprint, fut)
+            self._inflight[dedup_key(op)] = (op.fingerprint, fut)
             new_entries.append(entry)
             pending.append(fut)
 
         if new_entries:
-            for peer_id, handle in self.peers.items():
-                task = asyncio.ensure_future(self._replicate_to(peer_id, handle, new_entries))
-                self._bg.add(task)
-                task.add_done_callback(self._bg.discard)
             self._on_commit(self.plog.advance())  # quorum == 1
+            self._wake_pumps()
 
         futures = [p for p in pending if isinstance(p, asyncio.Future)]
         if futures:
@@ -207,22 +229,57 @@ class ShardReplica:
                 outcomes.append(p)
         return WriteBatchReply("ok", outcomes)
 
-    async def _replicate_to(self, peer_id: str, handle: Any, entries: list[LogEntry]) -> None:
+    def _wake_pumps(self) -> None:
+        for event in self._wake.values():
+            event.set()
+
+    async def _pump(self, peer_id: str, handle: Any) -> None:
+        """Keep one backup up to date: entries after its prefix + `commit_seq`, one call at a
+        time, with a timeout. Failures (timeout, dead or restarting actor, saturated handle)
+        only delay this backup; the next round resends from what it is known to hold."""
         assert self.plog is not None
-        try:
-            held: list[int] = await handle.replicate.remote(entries, self.plog.commit_seq)
-        except Exception as e:
-            log.warning(
-                "replicate failed",
-                extra={
-                    "event": "write.replicate_failed",
-                    "peer": peer_id,
-                    "error": type(e).__name__,
-                },
-            )
-            return
-        for seq in held:
-            self._on_commit(self.plog.ack(seq, peer_id))
+        plog = self.plog
+        backoff = RETRY_BACKOFF_S[0]
+        failing = False
+        while True:
+            batch = plog.entries_for(peer_id, REPLICATION_BATCH)
+            commit = plog.commit_seq
+            if not batch and self._sent_commit[peer_id] >= commit:
+                # Nothing to send: this backup holds everything and knows the commit point.
+                # Wait for a new write or commit (or a periodic re-check), then recompute.
+                self._wake[peer_id].clear()
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(self._wake[peer_id].wait(), timeout=SYNC_INTERVAL_S)
+                continue
+            try:
+                ref = handle.replicate.remote(batch, commit)
+                reply: ReplicateReply = await asyncio.wait_for(
+                    _await_ref(ref), timeout=self.write_timeout_s
+                )
+            except Exception as e:  # any failure only delays this backup
+                if not failing:
+                    log.warning(
+                        "replicate failed",
+                        extra=self._ctx(
+                            event="write.replicate_failed", peer=peer_id, error=type(e).__name__
+                        ),
+                    )
+                failing = True
+                await asyncio.sleep(backoff)
+                backoff = min(backoff * 2, RETRY_BACKOFF_S[1])
+                continue
+            if failing:
+                log.info(
+                    "replicate recovered",
+                    extra=self._ctx(event="write.replicate_recovered", peer=peer_id),
+                )
+            failing = False
+            backoff = RETRY_BACKOFF_S[0]
+            if not reply.ready:  # rebuilt, empty backup: does not count as a copy
+                await asyncio.sleep(RETRY_BACKOFF_S[1])
+                continue
+            self._sent_commit[peer_id] = max(self._sent_commit[peer_id], commit)
+            self._on_commit(plog.on_reply(peer_id, reply.held, reply.contiguous))
 
     def _on_commit(self, entries: list[LogEntry]) -> None:
         if not entries:
@@ -239,30 +296,22 @@ class ShardReplica:
                     status=result.status,
                 ),
             )
-            self._inflight.pop(e.op.request_id, None)
+            self._inflight.pop(dedup_key(e.op), None)
             fut = self._waiters.pop(e.seq, None)
             if fut is not None and not fut.done():
                 fut.set_result(result)
-        assert self.plog is not None
-        for handle in self.peers.values():  # fire-and-forget commit notice
-            handle.advance_commit.remote(self.plog.commit_seq)
+        self._wake_pumps()  # the new commit_seq travels with each pump's next call
 
     # ───────────────────────────── write path (backup) ─────────────────────────────
 
-    async def replicate(self, entries: list[LogEntry], commit_seq: int) -> list[int]:
+    async def replicate(self, entries: list[LogEntry], commit_seq: int) -> ReplicateReply:
         await self._maybe_delay("replicate")
         if self.role != "backup" or not self.ready:
-            return []  # a broken/empty replica does not count as a copy
+            return ReplicateReply([], 0, ready=False)  # a broken/empty replica is not a copy
         self.out_of_order += sum(1 for e in entries if e.seq > 1 and not self.blog.holds(e.seq - 1))
         held = self.blog.receive(entries, commit_seq)
         self._apply_ready()
-        return held
-
-    async def advance_commit(self, commit_seq: int) -> None:
-        await self._maybe_delay("replicate")
-        if self.role == "backup" and self.ready:
-            self.blog.advance_commit(commit_seq)
-            self._apply_ready()
+        return ReplicateReply(held, self.blog.contiguous)
 
     def _apply_ready(self) -> None:
         for e in self.blog.ready_to_apply():
@@ -350,3 +399,7 @@ class ShardReplica:
             time.sleep(self._delay_s)  # simulates a CPU-bound slow node: blocks the actor
         else:
             await asyncio.sleep(self._delay_s)
+
+
+async def _await_ref(ref: Any) -> Any:
+    return await ref

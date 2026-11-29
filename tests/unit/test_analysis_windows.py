@@ -104,3 +104,41 @@ def test_report_includes_fault_window_table() -> None:
     assert "## Before / during / after the fault" in report
     assert "| during | 2 | 1 | 1 | 1 | 1 |" in report
     assert "fault_windows" not in build_report({**run, "fault_windows": None}, ROWS, 1.0, None)
+
+
+def test_deadline_check_counts_searches_over_deadline_plus_margin() -> None:
+    from experiments.analysis import deadline_check
+
+    rows = [
+        {**_row(1.0), "latency_ms": 320.0},
+        {**_row(2.0), "latency_ms": 401.0},
+        {**_row(3.0, op="upsert"), "latency_ms": 2000.0},  # las escrituras no cuentan
+    ]
+    check = deadline_check(rows, deadline_ms=300, margin_ms=100)
+    assert check["searches"] == 2 and check["violations"] == 1 and not check["ok"]
+    assert check["max_overshoot_ms"] == 101.0
+
+
+def test_durability_check_crosses_confirmed_tokens_with_survivors() -> None:
+    from experiments.analysis import durability_check
+
+    histories = [
+        {"outcome": "ok", "token": {"shard": 0, "seq": 5}},
+        {"outcome": "ok", "token": {"shard": 0, "seq": 9}},
+        {"outcome": "timeout", "token": None},  # desconocida: no es una escritura confirmada
+        {"outcome": "ok", "token": {"shard": 1, "seq": 3}},
+        {"outcome": "ok", "token": {"shard": 2, "seq": 1}},
+    ]
+    status = {
+        "replicas": [
+            {"shard": 0, "ready": True, "applied_seq": 8},  # le falta la 9 → perdida
+            {"shard": 0, "error": "ReplicaUnreachable"},
+            {"shard": 1, "ready": True, "applied_seq": 3},
+            {"shard": 1, "ready": False, "applied_seq": 0},  # reconstruida: no cuenta
+            {"shard": 2, "error": "ReplicaUnreachable"},  # sin superviviente
+        ]
+    }
+    check = durability_check(histories, status)
+    assert check["confirmed_writes"] == 4
+    assert check["lost"] == 1 and check["unverifiable_no_survivor"] == 1 and not check["ok"]
+    assert check["per_shard"]["0"]["max_surviving_applied_seq"] == 8

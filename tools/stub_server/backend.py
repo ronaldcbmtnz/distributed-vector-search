@@ -44,7 +44,7 @@ class StubBackend:
         outcomes: list[WriteOutcome] = []
         for op in ops:
             try:
-                previous = self._core.lookup_dedup(op.request_id, op.fingerprint)
+                previous = self._core.lookup_dedup(op)
             except IdempotencyConflict as exc:
                 outcomes.append(exc)
                 continue

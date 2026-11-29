@@ -7,6 +7,7 @@ top of any ShardTransport. The API never sees replicas, actors or RPCs.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import time
 from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass
@@ -74,16 +75,22 @@ class CoordinatorBackend:
         return await self._writes.write(ops)
 
     async def search(self, req: SearchRequest) -> SearchResponse:
-        return await self._search.search(await self.maps.get(), req)
+        # The deadline covers the whole search, the shard map lookup included (G8).
+        loop = asyncio.get_running_loop()
+        start = loop.time()
+        smap = await self.maps.get()
+        remaining = max(0.0, req.deadline_s - (loop.time() - start))
+        return await self._search.search(smap, dataclasses.replace(req, deadline_s=remaining))
 
     async def get(
         self, collection: str, vid: str, consistency: Consistency, min_seq: int, deadline_s: float
     ) -> GetResult:
         """Read one id. Returns status ok / not_found; raises Unavailable if no replica answers."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + deadline_s  # includes the shard map lookup
         smap = await self.maps.get()
         info = smap.shard(shard_for(collection, vid, smap.num_shards))
         need = min_seq if consistency == "read_your_writes" else 0
-        loop = asyncio.get_running_loop()
 
         def call(rid: str, timeout_s: float) -> Awaitable[GetResult]:
             return self.transport.get(rid, info.shard, collection, vid, need, timeout_s)
@@ -91,7 +98,7 @@ class CoordinatorBackend:
         read = await read_one_shard(
             info,
             consistency,
-            loop.time() + deadline_s,
+            deadline,
             call,
             self.router,
             self.attempt_s,

@@ -4,8 +4,12 @@
 on any replica yields the same state and the same results. That is why conditional writes
 (insert-if-absent, update-if-present) are decided here, at apply time, and not at the gateway.
 
-The deduplication table (request_id → fingerprint, result) is part of this replicated state, so
-it survives restarts and leader changes in phase 2 without extra mechanisms (decision D07).
+The deduplication table ((collection, id, request_id) → fingerprint, result) is part of this
+replicated state, so it survives restarts and leader changes in phase 2 without extra mechanisms
+(decision D07). Its scope is one vector: a `request_id` identifies one write ON ONE id. Reusing
+it on the same id with other content is a conflict; on another id it is another operation. That
+scope is the same whatever shard the id lives in, which a global table could not guarantee
+without coordinating shards.
 
 Not thread-safe by design: one replica = one execution thread (decision D12).
 """
@@ -16,8 +20,22 @@ from collections.abc import Iterable
 
 from dvs.core.errors import IdempotencyConflict, NotFound
 from dvs.core.filters import Filter, compile_filter
-from dvs.core.model import CollectionSpec, Hit, LogEntry, StoredVector, Vector, WriteResult
+from dvs.core.model import (
+    CollectionSpec,
+    Hit,
+    LogEntry,
+    StoredVector,
+    Vector,
+    WriteOp,
+    WriteResult,
+)
 from dvs.core.vector_store import VectorStore
+
+DedupKey = tuple[str, str, str]  # (collection, id, request_id)
+
+
+def dedup_key(op: WriteOp) -> DedupKey:
+    return (op.collection, op.id, op.request_id)
 
 
 class ShardCore:
@@ -27,16 +45,17 @@ class ShardCore:
         self._stores: dict[str, VectorStore] = {
             c.name: VectorStore(c.dim, c.metric) for c in collections
         }
-        self._dedup: dict[str, tuple[bytes, WriteResult]] = {}
+        self._dedup: dict[DedupKey, tuple[bytes, WriteResult]] = {}
 
     # ───────────────────────────── writes ─────────────────────────────
 
-    def lookup_dedup(self, request_id: str, fingerprint: bytes) -> WriteResult | None:
-        """Previous result of an applied request, or None. Same id + other payload → error."""
-        prev = self._dedup.get(request_id)
+    def lookup_dedup(self, op: WriteOp) -> WriteResult | None:
+        """Previous result of this write (same collection, id and request_id), or None.
+        Same key with another payload → IdempotencyConflict."""
+        prev = self._dedup.get(dedup_key(op))
         if prev is None:
             return None
-        if prev[0] != fingerprint:
+        if prev[0] != op.fingerprint:
             raise IdempotencyConflict("request_id reused with a different payload")
         return prev[1]
 
@@ -46,7 +65,7 @@ class ShardCore:
                 f"out-of-order apply: got seq {entry.seq}, expected {self.applied_seq + 1}"
             )
         op = entry.op
-        prev = self._dedup.get(op.request_id)
+        prev = self._dedup.get(dedup_key(op))
         if prev is not None:
             # A duplicate reached the log (e.g. two concurrent retries). Deterministic no-op.
             result = (
@@ -79,7 +98,7 @@ class ShardCore:
             existed = store.remove(op.id)
             result = WriteResult("ok", self.shard, seq, op.id, existed=existed)
 
-        self._dedup[op.request_id] = (op.fingerprint, result)
+        self._dedup[dedup_key(op)] = (op.fingerprint, result)
         self.applied_seq = seq
         return result
 

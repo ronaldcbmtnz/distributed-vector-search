@@ -293,6 +293,47 @@ async def test_admission_rejects_immediately_when_full() -> None:
         assert (await first).status_code == 200
 
 
+async def test_get_by_id_is_admitted_like_searches() -> None:
+    cfg = make_config(admission={"search_concurrency": 1})
+    slow: list[SlowSearch] = []
+    app, _ = build(cfg, backend_wrapper=lambda b: slow.append(SlowSearch(b)) or slow[0])
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://t") as c:
+        first = asyncio.create_task(
+            c.post(f"{URL}/search", json={"vector": [0, 0, 0, 0]}, headers=RW)
+        )
+        await asyncio.sleep(0.05)
+        second = await c.get(f"{URL}/vectors/x", headers=RW)
+        assert second.status_code == 429 and second.json()["error"]["code"] == "overloaded"
+        slow[0].release.set()
+        assert (await first).status_code == 200
+
+
+class RecordingSearch(SlowSearch):
+    def __init__(self, inner: CoordinatorBackend) -> None:
+        super().__init__(inner)
+        self.release.set()
+        self.seen: list[Any] = []
+
+    async def search(self, req: Any) -> Any:
+        self.seen.append(req)
+        return await self.inner.search(req)
+
+
+async def test_search_tokens_keep_highest_seq_per_shard_and_reject_unknown_shards() -> None:
+    rec: list[RecordingSearch] = []
+    app, _ = build(backend_wrapper=lambda b: rec.append(RecordingSearch(b)) or rec[0])
+    body = {"vector": [0, 0, 0, 0], "consistency": "read_your_writes"}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://t") as c:
+        tokens = [{"shard": 1, "seq": 7}, {"shard": 1, "seq": 3}, {"shard": 0, "seq": 2}]
+        r = await c.post(f"{URL}/search", json={**body, "tokens": tokens}, headers=RW)
+        assert r.status_code == 200
+        assert dict(rec[0].seen[-1].tokens) == {0: 2, 1: 7}  # el mayor, no el último
+        bad = await c.post(
+            f"{URL}/search", json={**body, "tokens": [{"shard": 2, "seq": 1}]}, headers=RW
+        )  # el despliegue de prueba tiene 2 shards
+        assert bad.status_code == 400 and bad.json()["error"]["code"] == "invalid_argument"
+
+
 async def test_rate_limit_per_key() -> None:
     app, _ = build(make_config(admission={"rate_per_key": 0.001, "burst_per_key": 2}))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://t") as c:

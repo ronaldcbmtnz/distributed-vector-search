@@ -405,6 +405,27 @@ async def test_concurrent_duplicate_request_id_returns_original_result(
     _assert_token(first.json()["token"])
 
 
+async def test_idempotency_scope_is_one_vector(
+    client: httpx.AsyncClient, vector_ids: Callable[[str], str]
+) -> None:
+    """The same request_id on other ids is another write, wherever those ids live (contract
+    §4 / G2). Eight ids make it near certain that several shards are involved."""
+    request_id = _request_id()
+    for index in range(8):
+        item_id = vector_ids()
+        response = await client.put(
+            f"{_DEMO}/vectors/{item_id}",
+            json={"vector": _vector(index + 1), "metadata": {"n": index}, "request_id": request_id},
+            headers=_RW,
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["created"] is True
+        fetched = await client.get(
+            f"{_DEMO}/vectors/{item_id}", params={"consistency": "strong"}, headers=_RW
+        )
+        assert fetched.status_code == 200 and fetched.json()["metadata"] == {"n": index}
+
+
 @pytest.mark.faults
 async def test_partial_search_is_explicit_when_faults_are_prepared(
     client: httpx.AsyncClient,

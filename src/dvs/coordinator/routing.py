@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable
 
 from dvs.coordinator.transport import ShardTransport
+from dvs.core.errors import Unavailable
 from dvs.core.model import Consistency, ShardInfo, ShardMap
 
 Clock = Callable[[], float]
@@ -64,16 +65,24 @@ class ReplicaRouter:
 class ShardMapCache:
     """Shard map with a TTL. Refreshed on expiry or explicit invalidation (e.g. NotPrimary).
 
-    If a refresh fails (the map's owner is unreachable) the last known map keeps being served
-    and the refresh is retried after another TTL: losing the map's owner must not take down a
-    gateway that already knows the shards (T121b: the Catalog died with its node and every
-    request, health included, returned 500). Only the very first fetch propagates the error.
+    Every fetch has a timeout (`fetch_timeout_s`). If a refresh fails or times out (the map's
+    owner is dead or hung), the last known map keeps being served and the refresh is retried
+    after another TTL: losing the map's owner must not take down a gateway that already knows
+    the shards. While one request refreshes, the others keep using the last map instead of
+    queueing behind it. Only the very first fetch can fail, and it fails as `Unavailable`.
     """
 
-    def __init__(self, transport: ShardTransport, ttl_s: float, clock: Clock = time.monotonic):
+    def __init__(
+        self,
+        transport: ShardTransport,
+        ttl_s: float,
+        clock: Clock = time.monotonic,
+        fetch_timeout_s: float = 1.0,
+    ):
         self._transport = transport
         self._ttl_s = ttl_s
         self._clock = clock
+        self._fetch_timeout_s = fetch_timeout_s
         self._map: ShardMap | None = None
         self._fetched_at = 0.0
         self._fresh = False
@@ -88,16 +97,18 @@ class ShardMapCache:
         )
 
     async def get(self) -> ShardMap:
-        if self._valid():
+        if self._valid() or (self._map is not None and self._lock.locked()):
             assert self._map is not None
             return self._map
         async with self._lock:  # one refresh at a time (no stampede)
             if not self._valid():
                 try:
-                    self._map = await self._transport.shard_map()
+                    self._map = await asyncio.wait_for(
+                        self._transport.shard_map(), timeout=self._fetch_timeout_s
+                    )
                 except Exception as e:
                     if self._map is None:
-                        raise
+                        raise Unavailable("shard map not available", error=type(e).__name__) from e
                     log.warning(
                         "shard map refresh failed; serving the last known map",
                         extra={

@@ -557,7 +557,7 @@ El **contrato observable** es igual en las dos fases. Cambia quién hace cada co
 | Estado del shard | Actor `ShardReplica` en memoria | Réplica dentro del proceso del nodo: log persistente + snapshot |
 | Directorio (dónde está cada réplica) | Named actors (GCS de Ray) | Configuración estática |
 | Quién manda en cada shard | Primario fijo por shard, publicado por el actor `Catalog` | Elección de Raft por grupo |
-| Replicación | El primario asigna `seq`, reenvía a los backups y confirma con W acks; el resto se pone al día de forma asíncrona (todo en memoria) | Log de Raft persistente, mayoría 3/5 |
+| Replicación | El primario asigna `seq`, reenvía a los backups y confirma con W acks; un bombeo por backup reenvía desde su prefijo, así que el que se atrasa se pone al día (todo en memoria) | Log de Raft persistente, mayoría 3/5 |
 | Placement | Placement groups de Ray (`STRICT_SPREAD` por shard) | Placement estático en la configuración |
 | Esperar con timeout | `asyncio.wait_for` sobre `ObjectRef` + `ray.cancel` | Deadlines de gRPC + `asyncio.wait` |
 | Supervisión y reinicio | `max_restarts` (**reinicia con el estado vacío**) | Reinicio del contenedor + recuperación desde disco + puesta al día |

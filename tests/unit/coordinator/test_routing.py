@@ -1,8 +1,11 @@
 """T112a — orden de réplicas por nivel, sospecha local con TTL y caché del mapa."""
 
+import asyncio
+
 import pytest
 
 from dvs.coordinator.routing import ReplicaRouter, ShardMapCache, SuspicionTracker
+from dvs.core.errors import Unavailable
 from dvs.core.model import ShardInfo
 
 from .fakes import FakeTransport, build_map
@@ -95,5 +98,29 @@ async def test_map_cache_first_fetch_failure_propagates() -> None:
     t = _FailingMap(build_map())
     t.fail = True
     cache = ShardMapCache(t, ttl_s=2.0, clock=FakeClock())  # type: ignore[arg-type]
-    with pytest.raises(RuntimeError):
+    with pytest.raises(Unavailable):
         await cache.get()
+
+
+class _HungMap(_FailingMap):
+    """The map's owner is alive but never answers."""
+
+    async def shard_map(self) -> object:
+        self.calls += 1
+        if self.fail:
+            await asyncio.sleep(3600)
+        return self.smap
+
+
+async def test_map_cache_hung_owner_times_out_and_does_not_block_others() -> None:
+    clock = FakeClock()
+    smap = build_map()
+    t = _HungMap(smap)
+    cache = ShardMapCache(t, ttl_s=2.0, clock=clock, fetch_timeout_s=0.1)  # type: ignore[arg-type]
+    assert await cache.get() is smap
+    t.fail = True
+    clock.t += 2.0
+    refresh = asyncio.ensure_future(cache.get())  # this one waits for the hung owner...
+    await asyncio.sleep(0)
+    assert await asyncio.wait_for(cache.get(), 0.05) is smap  # ...the others do not queue
+    assert await asyncio.wait_for(refresh, 1.0) is smap  # and it gives up after the timeout

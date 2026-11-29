@@ -47,7 +47,7 @@ class LocalTransport:
         out: list[WriteOutcome] = []
         for op in ops:
             try:
-                prev = core.lookup_dedup(op.request_id, op.fingerprint)
+                prev = core.lookup_dedup(op)
             except IdempotencyConflict as e:
                 out.append(e)
                 continue

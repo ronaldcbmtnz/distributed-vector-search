@@ -22,7 +22,14 @@ import numpy as np
 
 from dvs.client import DVSClient
 from dvs.client.errors import ClientError
-from experiments.analysis import analyze_run, build_report, write_latencies
+from experiments.analysis import (
+    analyze_run,
+    build_report,
+    deadline_check,
+    durability_check,
+    load_histories,
+    write_latencies,
+)
 from experiments.data_gen import DatasetParams, generate_and_write
 from experiments.e3_checker import check_observations
 from experiments.faults import FAULT_KINDS, FaultController
@@ -320,6 +327,8 @@ def run_scenario(args: argparse.Namespace) -> Path:
         recall = float(np.mean([row["recall"] for row in searches])) if searches else None
         write_latencies(client_dir / "latencies.csv", rows)
         run["fault_windows"] = analyze_run(run_dir)
+        if any(row["op"] == "search" for row in rows):
+            run["deadline_check"] = deadline_check(rows)
         if fault_errors:
             run["fault_status"] = "failed"
             run["fault_error"] = f"{type(fault_errors[0]).__name__}: {fault_errors[0]}"
@@ -334,9 +343,12 @@ def run_scenario(args: argparse.Namespace) -> Path:
         run["completed_searches"] = sum(row["op"] == "search" for row in rows)
         run["completed_writes"] = sum(row["op"] == "upsert" for row in rows)
         run["recall_at_k"] = recall
-        _write_json(
-            run_dir / "status_after.json", _admin_snapshot(args.base_url, admin_key, "admin/status")
-        )
+        status_after = _admin_snapshot(args.base_url, admin_key, "admin/status")
+        _write_json(run_dir / "status_after.json", status_after)
+        if run["completed_writes"] and isinstance(status_after.get("body"), dict):
+            run["durability_check"] = durability_check(
+                load_histories(client_dir), status_after["body"]
+            )
         _write_json(
             run_dir / "metrics_after.json", _admin_snapshot(args.base_url, admin_key, "metrics")
         )

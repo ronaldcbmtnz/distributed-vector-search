@@ -29,7 +29,7 @@ DIM = 4
 S = 2
 
 
-def config(max_restarts: int = 0) -> Config:
+def config(max_restarts: int = 0, max_pending_calls: int = 1000) -> Config:
     return Config.model_validate(
         {
             "cluster": {
@@ -39,7 +39,11 @@ def config(max_restarts: int = 0) -> Config:
                 "placement": "pack",
             },
             "timeouts_ms": {"write": 1500, "attempt": 120},
-            "actors": {"num_cpus": 0.1, "max_restarts": max_restarts},
+            "actors": {
+                "num_cpus": 0.1,
+                "max_restarts": max_restarts,
+                "max_pending_calls": max_pending_calls,
+            },
             "collections": [{"name": "demo", "dim": DIM, "metric": "l2"}],
             "fault_injection": {"enabled": True},
         }
@@ -50,6 +54,15 @@ def config(max_restarts: int = 0) -> Config:
 async def dep(request: pytest.FixtureRequest) -> AsyncIterator[RayDeployment]:
     restarts = getattr(request, "param", 0)
     d = await start(config(restarts), cluster=f"t{uuid.uuid4().hex[:8]}", detached=False)
+    yield d
+    await stop(d)
+
+
+@pytest.fixture
+async def tight_dep() -> AsyncIterator[RayDeployment]:
+    """Handles with a very small `max_pending_calls`, to saturate a slow backup's handle."""
+    cfg = config(max_pending_calls=4)
+    d = await start(cfg, cluster=f"t{uuid.uuid4().hex[:8]}", detached=False)
     yield d
     await stop(d)
 
@@ -182,6 +195,46 @@ async def test_lagging_backup_shows_stale_window_and_ryw_hides_it(dep: RayDeploy
         await asyncio.sleep(0.05)
     caught = await dep.transport.search(lagging, req, 1.0)
     assert caught.status == "ok" and vid in [h.id for h in caught.hits]
+
+
+async def test_slow_saturated_backup_neither_blocks_writes_nor_stays_behind(
+    tight_dep: RayDeployment,
+) -> None:
+    """Un backup lento con su handle saturado no impide confirmar con W = 2 (primario + el otro
+    backup) y, al quitar el retraso, se pone al día solo, sin escrituras nuevas (catch-up)."""
+    dep = tight_dep
+    info = (await dep.backend.shard_map()).shard(0)
+    slow = info.replicas[2]
+    await handle(dep, slow).debug_set_delay.remote(3000, "async", ["replicate"])
+    results = []
+    for vid in ids_in_shard(0, 20, prefix="sat"):
+        (res,) = await dep.backend.write([upsert(vid, [1, 0, 0, 0])])
+        results.append(res)
+    assert all(isinstance(r, WriteResult) for r in results), results
+    last = max(r.seq for r in results if isinstance(r, WriteResult))
+
+    await handle(dep, slow).debug_clear.remote()
+    deadline = time.monotonic() + 20
+    while (st := await dep.transport.status(slow, 1.0)).applied_seq < last:
+        assert time.monotonic() < deadline, f"el backup lento no se puso al día: {st}"
+        await asyncio.sleep(0.2)
+    assert st.commit_seq >= last
+
+
+async def test_concurrent_bootstraps_create_each_placement_group_once() -> None:
+    from dvs.ray_impl.catalog_actor import Catalog
+
+    def live_pgs() -> int:
+        table = ray.util.placement_group_table()
+        return sum(1 for pg in table.values() if pg["state"] != "REMOVED")
+
+    before = live_pgs()
+    catalog = Catalog.remote(config().model_dump(), f"t{uuid.uuid4().hex[:8]}", False)
+    first, second = await asyncio.gather(catalog.bootstrap.remote(), catalog.bootstrap.remote())
+    assert first == second
+    assert live_pgs() - before == S  # uno por shard, no dos
+    await catalog.shutdown.remote()
+    ray.kill(catalog)
 
 
 # ───────────────────────────── fallos (sin tolerancia: F1) ─────────────────────────────

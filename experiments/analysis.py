@@ -9,6 +9,10 @@ from typing import Any
 import numpy as np
 
 CSV_FIELDS = ("op", "t_inv", "t_resp", "latency_ms", "status", "partial", "coverage")
+#: Contract G8: a search answers within `deadline_ms` + this margin, measured by the client
+#: (server-side grace to collect shard tasks + HTTP and JSON on the same host).
+G8_MARGIN_MS = 100.0
+DEFAULT_DEADLINE_MS = 300.0
 
 
 def percentile(values: list[float], p: float) -> float | None:
@@ -101,6 +105,20 @@ def build_report(
         ],
         f"| Recall@{run['k']} vs exact ground truth | {ms(recall)} |",
     ]
+    g8 = run.get("deadline_check")
+    if g8:
+        lines.append(
+            f"| Searches over deadline + margin (G8: {g8['deadline_ms']:g} + "
+            f"{g8['margin_ms']:g} ms) | {g8['violations']} (max overshoot "
+            f"{ms(g8['max_overshoot_ms'])} ms) |"
+        )
+    dur = run.get("durability_check")
+    if dur:
+        lines.append(
+            f"| Confirmed writes lost (vs surviving replicas) | {dur['lost']} of "
+            f"{dur['confirmed_writes']} (unverifiable, shard without survivor: "
+            f"{dur['unverifiable_no_survivor']}) |"
+        )
     if e3_check is not None:
         lines.extend(
             [
@@ -270,3 +288,75 @@ if __name__ == "__main__":
 
     for argument in sys.argv[1:]:
         print(argument, json.dumps(analyze_run(Path(argument)), indent=1))
+
+
+def deadline_check(
+    rows: list[dict[str, Any]],
+    deadline_ms: float = DEFAULT_DEADLINE_MS,
+    margin_ms: float = G8_MARGIN_MS,
+) -> dict[str, Any]:
+    """G8 made refutable: searches slower than deadline + margin, and the worst overshoot."""
+    latencies = [float(row["latency_ms"]) for row in rows if row["op"] == "search"]
+    bound = deadline_ms + margin_ms
+    over = [lat for lat in latencies if lat > bound]
+    return {
+        "deadline_ms": deadline_ms,
+        "margin_ms": margin_ms,
+        "searches": len(latencies),
+        "violations": len(over),
+        "max_latency_ms": max(latencies) if latencies else None,
+        "max_overshoot_ms": (max(latencies) - deadline_ms) if latencies else None,
+        "ok": not over,
+    }
+
+
+def durability_check(histories: list[dict[str, Any]], status: dict[str, Any]) -> dict[str, Any]:
+    """Confirmed writes (2xx with a token) against the replicas alive at the end.
+
+    Every replica applies a prefix of its shard's committed history, so a confirmed write
+    `{shard, seq}` survives iff some live, ready replica of that shard has `applied_seq >= seq`.
+    Shards with no live replica cannot be checked and are reported apart.
+    """
+    confirmed: dict[int, list[int]] = {}
+    for record in histories:
+        token = record.get("token")
+        if record.get("outcome") == "ok" and isinstance(token, dict) and "seq" in token:
+            confirmed.setdefault(int(token["shard"]), []).append(int(token["seq"]))
+    survivors: dict[int, int] = {}
+    for replica in status.get("replicas", []):
+        if replica.get("ready") is True and "applied_seq" in replica:
+            shard = int(replica["shard"])
+            survivors[shard] = max(survivors.get(shard, 0), int(replica["applied_seq"]))
+    per_shard = {}
+    lost = unverifiable = 0
+    for shard, seqs in sorted(confirmed.items()):
+        alive = survivors.get(shard)
+        missing = len(seqs) if alive is None else sum(seq > alive for seq in seqs)
+        if alive is None:
+            unverifiable += missing
+        else:
+            lost += missing
+        per_shard[str(shard)] = {
+            "confirmed": len(seqs),
+            "max_confirmed_seq": max(seqs),
+            "max_surviving_applied_seq": alive,
+            "lost": 0 if alive is None else missing,
+        }
+    return {
+        "confirmed_writes": sum(len(v) for v in confirmed.values()),
+        "lost": lost,
+        "unverifiable_no_survivor": unverifiable,
+        "per_shard": per_shard,
+        "ok": lost == 0,
+    }
+
+
+def load_histories(client_dir: Path) -> list[dict[str, Any]]:
+    import json
+
+    out: list[dict[str, Any]] = []
+    for path in sorted(client_dir.glob("history-*.jsonl")):
+        out.extend(
+            json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line
+        )
+    return out

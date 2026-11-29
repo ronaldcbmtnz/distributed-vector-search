@@ -4,6 +4,9 @@ El archivo `docker-compose.yml` levanta un clúster Ray local con un head, tres 
 gateway HTTP. La imagen usa `rayproject/ray:2.60.1-py312-cpu`, la misma versión de Ray y Python
 que declara `pyproject.toml`; la imagen instala `.[ray]` y un SDK OpenTelemetry compatible con
 FastAPI, y ejecuta `pip check` durante el build para rechazar dependencias inconsistentes.
+Todas las versiones quedan fijadas por `constraints-image.txt`, capturado de la imagen
+verificada: reconstruir da exactamente las mismas versiones (el entorno de desarrollo hace lo
+mismo con `constraints/dev.txt` en `make install`).
 
 ## Arranque y apagado
 
@@ -22,8 +25,15 @@ quinto nodo.
 Por eso el clúster tiene cuatro nodos Ray (head + tres workers), que es lo que comprueba `make up-ray`.
 
 Los servicios publican el gateway en `http://127.0.0.1:8080` por defecto, y el dashboard del head en
-`http://127.0.0.1:8265`. Los puertos GCS `6379` y Ray Client `10001` quedan disponibles solo dentro
+`http://127.0.0.1:8265`, **solo en la interfaz de loopback**. El dashboard acepta envíos de jobs
+sin autenticación: publicado en todas las interfaces, cualquiera en la red local podría ejecutar
+código en el clúster. Los puertos GCS `6379` y Ray Client `10001` quedan disponibles solo dentro
 de la red Docker.
+
+`fault_injection.enabled: true` en `config.ray.yaml` habilita los ganchos `delay` y `clear`, que
+usan los experimentos. Solo son accesibles a quien ya tiene acceso al clúster Ray, y ese acceso
+ya permite ejecutar código arbitrario, así que no añaden superficie de ataque. Fuera de los
+experimentos puede ponerse a `false`.
 Los cuatro procesos Ray usan `shm_size: 2gb`; los tres workers reciben `NET_ADMIN` para los
 escenarios de red que usan `tc netem`.
 
@@ -56,6 +66,7 @@ máquina limpia sigue siendo `Dockerfile`.
 |---|---|---|
 | `DVS_RUN_ID` | `compose` | Subdirectorio de `runs/` donde escriben los logs JSON de todos los procesos |
 | `DVS_GATEWAY_PORT` | `8080` | Puerto del gateway en el anfitrión |
+| `DVS_GATEWAY_BIND` | `127.0.0.1` | Interfaz del anfitrión donde se publica el gateway (`0.0.0.0` para exponerlo) |
 | `DVS_DOCKERFILE` | `deploy/ray/Dockerfile` | `deploy/ray/Dockerfile.offline` en redes lentas |
 | `DVS_ACTORS_MAX_RESTARTS` | (la del YAML, `0`) | E1 con reinicios de actores, p. ej. `3`, sin tocar la configuración |
 

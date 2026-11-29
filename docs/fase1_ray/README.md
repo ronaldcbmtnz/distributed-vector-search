@@ -28,7 +28,7 @@ o máquinas?"*.
 - [x] Los logs y `/v1/admin/status` muestran réplicas en **procesos y nodos distintos**.
 - [x] El experimento inicial tiene evidencia legible por máquina (logs/CSV), no solo capturas.
 - [x] Están `ai_use.yaml` y el aviso de terceros en el README.
-- [ ] Tag `v1-ray`.
+- [x] Tag `v1-ray`.
 - [ ] Issue en GitHub con tema, nombres completos + grupos y enlace.
 
 ## Puerta de salida (respondida el 2026-11-28)
