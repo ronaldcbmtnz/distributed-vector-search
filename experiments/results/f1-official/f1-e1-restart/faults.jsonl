@@ -1,3 +1,0 @@
-{"event": "fault_requested", "ts": "2026-11-29T03:56:57.691Z", "mono": 932.61143833, "kind": "kill-pid", "target": "s0/r0"}
-{"event": "fault_applied", "ts": "2026-11-29T03:57:01.187Z", "mono": 936.107379607, "kind": "kill-pid", "target": "s0/r0", "container_id": "d983b83a6b802fe6254e2d9fa352e7478c6c02128b5df17366e1293e9517c109", "replica_id": "s0/r0", "pid": 251}
-{"event": "fault_recovered", "ts": "2026-11-29T03:57:07.335Z", "mono": 942.255934173, "kind": "kill-pid", "target": "s0/r0", "container_id": "d983b83a6b802fe6254e2d9fa352e7478c6c02128b5df17366e1293e9517c109", "replica_id": "s0/r0", "pid": 251}

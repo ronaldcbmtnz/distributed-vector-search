@@ -140,7 +140,8 @@ Una réplica que no responde aparece como `{"replica_id": ..., "shard": ..., "er
 
 ```
 runs/<run_id>/                  # no se versiona; la evidencia citada se archiva en experiments/results/
-  run.json                      # escenario, parámetros, semilla, commit, resultados, ventanas del fallo
+  run.json                      # escenario, parámetros, semilla, commit, resultados, ventanas del fallo,
+                                # deadline_check (G8) y durability_check (escrituras confirmadas)
   report.md                     # tablas generadas por el análisis
   fault_windows.json            # operaciones antes / durante / después del fallo
   faults.jsonl                  # qué fallo, a quién, cuándo (mono + pared)

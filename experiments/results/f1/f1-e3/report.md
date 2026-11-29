@@ -6,10 +6,10 @@
 - Fault: `none (baseline)`; status: `not requested`.
 - Target kind: `ray` (declared by the operator).
 - Target URL: `http://127.0.0.1:8080`.
-- Commit: `3fa150a3d467f2fc3d2e202b967ae34d0d005dff-dirty`; seed: `20261125`.
+- Commit: `050ed9f4cf2f41b9a3d06b44f39895b91e13568e`; seed: `20261125`.
 - Workload: 4 writers + 4 readers over shared IDs; 2000 operations per role; clients=8, top-k=10; dataset=5000 vectors × 128 dimensions.
 
-The target kind is an operator declaration. The T119b stub is a single in-memory process and cannot demonstrate shard failures or partial-result resilience.
+The target kind is an operator declaration. The contract stub is a single in-memory process and cannot demonstrate shard failures or partial-result resilience.
 
 ## Results
 
@@ -19,13 +19,14 @@ The target kind is an operator declaration. The T119b stub is a single in-memory
 | Successful operations | 4000 |
 | Errors | 0 (0.00%) |
 | Partial search responses | n/a (no searches) |
-| get latency p50 (ms) | 12.756 |
-| get latency p95 (ms) | 15.942 |
-| get latency p99 (ms) | 19.666 |
-| upsert latency p50 (ms) | 13.735 |
-| upsert latency p95 (ms) | 19.056 |
-| upsert latency p99 (ms) | 24.142 |
+| get latency p50 (ms) | 11.300 |
+| get latency p95 (ms) | 14.584 |
+| get latency p99 (ms) | 22.378 |
+| upsert latency p50 (ms) | 12.227 |
+| upsert latency p95 (ms) | 19.134 |
+| upsert latency p99 (ms) | 23.372 |
 | Recall@10 vs exact ground truth | n/a |
+| Confirmed writes lost (vs surviving replicas) | 0 of 7016 (unverifiable, shard without survivor: 0) |
 | E3 snapshots checked | 2000 |
 | E3 mixed versions | 0 |
 | E3 invalid snapshots | 0 |

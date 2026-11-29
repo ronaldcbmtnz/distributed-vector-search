@@ -1,3 +1,3 @@
-{"event": "fault_requested", "ts": "2026-11-27T23:44:09.726Z", "mono": 5403.893564524, "kind": "ray-delay", "target": "s1/r0", "delay_ms": 500.0}
-{"event": "fault_applied", "ts": "2026-11-27T23:44:16.517Z", "mono": 5410.685134775, "kind": "ray-delay", "target": "s1/r0", "delay_ms": 500.0}
-{"event": "fault_recovered", "ts": "2026-11-27T23:44:24.963Z", "mono": 5419.131158364, "kind": "ray-delay", "target": "s1/r0", "delay_ms": 500.0}
+{"event": "fault_requested", "ts": "2026-11-29T05:38:24.003Z", "mono": 7018.923839605, "kind": "ray-delay", "target": "s1/r0", "delay_ms": 500.0}
+{"event": "fault_applied", "ts": "2026-11-29T05:38:30.635Z", "mono": 7025.555624145, "kind": "ray-delay", "target": "s1/r0", "delay_ms": 500.0, "replicas": ["s1/r0"]}
+{"event": "fault_recovered", "ts": "2026-11-29T05:38:37.211Z", "mono": 7032.131912365, "kind": "ray-delay", "target": "s1/r0", "delay_ms": 500.0, "replicas": ["s1/r0"]}

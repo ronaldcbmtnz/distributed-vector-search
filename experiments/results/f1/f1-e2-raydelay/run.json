@@ -12,9 +12,9 @@
   "k": 10,
   "clients": 8,
   "batch_size": 500,
-  "git_commit": "3fa150a3d467f2fc3d2e202b967ae34d0d005dff-dirty",
-  "started_at": "2026-11-27T23:44:03.557Z",
-  "started_mono": 5397.72059784,
+  "git_commit": "050ed9f4cf2f41b9a3d06b44f39895b91e13568e",
+  "started_at": "2026-11-29T05:38:18.517Z",
+  "started_mono": 7013.428166273,
   "status": "completed",
   "fault_status": "recovered",
   "fault": {
@@ -24,25 +24,25 @@
   },
   "server_run_id": "f1-e2-raydelay",
   "fault_windows": {
-    "fault_applied_mono": 5410.685134775,
-    "fault_recovered_mono": 5419.131158364,
+    "fault_applied_mono": 7025.555624145,
+    "fault_recovered_mono": 7032.131912365,
     "before": {
-      "ops": 1257,
+      "ops": 1490,
       "errors": 0,
       "partial": 0,
-      "searches": 1257,
+      "searches": 1490,
       "writes": 0,
-      "p50_ms": 49.964133,
-      "p99_ms": 120.3552208400001
+      "p50_ms": 43.910705,
+      "p99_ms": 95.56108549999999
     },
     "during": {
-      "ops": 743,
+      "ops": 510,
       "errors": 0,
       "partial": 0,
-      "searches": 743,
+      "searches": 510,
       "writes": 0,
-      "p50_ms": 44.193102,
-      "p99_ms": 153.14496712000005
+      "p50_ms": 37.911009,
+      "p99_ms": 129.93989416999884
     },
     "after": {
       "ops": 0,
@@ -53,20 +53,29 @@
       "p50_ms": null,
       "p99_ms": null
     },
-    "fault_applied_s": 8.792,
-    "fault_recovered_s": 17.238
+    "fault_applied_s": 8.633,
+    "fault_recovered_s": 15.209
+  },
+  "deadline_check": {
+    "deadline_ms": 300.0,
+    "margin_ms": 100.0,
+    "searches": 2000,
+    "violations": 0,
+    "max_latency_ms": 173.568587999398,
+    "max_overshoot_ms": -126.431412000602,
+    "ok": true
   },
   "loaded_vectors": 5000,
   "completed_operations": 2000,
   "completed_searches": 2000,
   "completed_writes": 0,
   "recall_at_k": 1.0,
-  "finished_at": "2026-11-27T23:44:25.054Z",
-  "finished_mono": 5419.221702387,
-  "duration_seconds": 21.501104547000068,
+  "finished_at": "2026-11-29T05:38:37.275Z",
+  "finished_mono": 7032.19539405,
+  "duration_seconds": 18.76722777699979,
   "server_logs": {
     "source": "/home/ronald/Proyecto SD/distributed-vector-search/runs/f1-e2-raydelay/logs",
     "copied": 0,
-    "collected_at": "2026-11-27T23:44:25.054Z"
+    "collected_at": "2026-11-29T05:38:37.275Z"
   }
 }

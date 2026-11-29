@@ -13,11 +13,11 @@
         "shard": 0,
         "role": "backup",
         "ready": true,
-        "node_id": "f27971382ef25ba4a99ed3dd09e0c4dc8b0c6d4b0e48b24ec8f18392",
-        "pid": 248,
-        "incarnation": "7d278f21a055",
-        "applied_seq": 1304,
-        "commit_seq": 1304
+        "node_id": "ad519c4582d0cfef9b157bc30278ec9fa50e9316d9a6de43a34a88ab",
+        "pid": 254,
+        "incarnation": "2eb77c611fb0",
+        "applied_seq": 1313,
+        "commit_seq": 1313
       },
       {
         "replica_id": "s0/r2",
@@ -27,7 +27,13 @@
       {
         "replica_id": "s1/r0",
         "shard": 1,
-        "error": "ReplicaUnreachable"
+        "role": "primary",
+        "ready": true,
+        "node_id": "ad519c4582d0cfef9b157bc30278ec9fa50e9316d9a6de43a34a88ab",
+        "pid": 249,
+        "incarnation": "4af5fbf3243b",
+        "applied_seq": 1341,
+        "commit_seq": 1341
       },
       {
         "replica_id": "s1/r1",
@@ -37,29 +43,23 @@
       {
         "replica_id": "s1/r2",
         "shard": 1,
-        "role": "backup",
-        "ready": true,
-        "node_id": "f27971382ef25ba4a99ed3dd09e0c4dc8b0c6d4b0e48b24ec8f18392",
-        "pid": 249,
-        "incarnation": "ddf7f2bbd9fc",
-        "applied_seq": 1328,
-        "commit_seq": 1328
-      },
-      {
-        "replica_id": "s2/r0",
-        "shard": 2,
-        "role": "primary",
-        "ready": true,
-        "node_id": "f27971382ef25ba4a99ed3dd09e0c4dc8b0c6d4b0e48b24ec8f18392",
-        "pid": 254,
-        "incarnation": "8ef55aefeb44",
-        "applied_seq": 1318,
-        "commit_seq": 1318
+        "error": "ReplicaUnreachable"
       },
       {
         "replica_id": "s2/r1",
         "shard": 2,
         "error": "ReplicaUnreachable"
+      },
+      {
+        "replica_id": "s2/r0",
+        "shard": 2,
+        "role": "backup",
+        "ready": true,
+        "node_id": "ad519c4582d0cfef9b157bc30278ec9fa50e9316d9a6de43a34a88ab",
+        "pid": 248,
+        "incarnation": "fec071641dcd",
+        "applied_seq": 1327,
+        "commit_seq": 1327
       },
       {
         "replica_id": "s2/r2",
@@ -69,7 +69,13 @@
       {
         "replica_id": "s3/r0",
         "shard": 3,
-        "error": "ReplicaUnreachable"
+        "role": "primary",
+        "ready": true,
+        "node_id": "ad519c4582d0cfef9b157bc30278ec9fa50e9316d9a6de43a34a88ab",
+        "pid": 252,
+        "incarnation": "3b056fec6a87",
+        "applied_seq": 1356,
+        "commit_seq": 1356
       },
       {
         "replica_id": "s3/r1",
@@ -79,13 +85,7 @@
       {
         "replica_id": "s3/r2",
         "shard": 3,
-        "role": "backup",
-        "ready": true,
-        "node_id": "f27971382ef25ba4a99ed3dd09e0c4dc8b0c6d4b0e48b24ec8f18392",
-        "pid": 250,
-        "incarnation": "55f3b52fbe26",
-        "applied_seq": 1346,
-        "commit_seq": 1346
+        "error": "ReplicaUnreachable"
       }
     ]
   }

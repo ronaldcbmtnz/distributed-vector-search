@@ -1,3 +1,3 @@
-{"event": "fault_requested", "ts": "2026-11-27T23:49:19.267Z", "mono": 5713.434727562, "kind": "kill-pid", "target": "s0/r0"}
-{"event": "fault_applied", "ts": "2026-11-27T23:49:23.043Z", "mono": 5717.211285298, "kind": "kill-pid", "target": "s0/r0", "container_id": "003081c2f5b3a67d0354608a19df75d3088b0d1514e785767b1b474a169ee807", "replica_id": "s0/r0", "pid": 251}
-{"event": "fault_recovered", "ts": "2026-11-27T23:49:29.195Z", "mono": 5723.363104354, "kind": "kill-pid", "target": "s0/r0", "container_id": "003081c2f5b3a67d0354608a19df75d3088b0d1514e785767b1b474a169ee807", "replica_id": "s0/r0", "pid": 251}
+{"event": "fault_requested", "ts": "2026-11-29T05:44:27.062Z", "mono": 7381.98238943, "kind": "kill-pid", "target": "s0/r0"}
+{"event": "fault_applied", "ts": "2026-11-29T05:44:30.559Z", "mono": 7385.47969515, "kind": "kill-pid", "target": "s0/r0", "container_id": "11f66f37293f9b64567d0ab49a3ff4152bf7f6a60a991751708954c50184a244", "replica_id": "s0/r0", "pid": 247}
+{"event": "fault_recovered", "ts": "2026-11-29T05:44:36.758Z", "mono": 7391.679203839, "kind": "kill-pid", "target": "s0/r0", "container_id": "11f66f37293f9b64567d0ab49a3ff4152bf7f6a60a991751708954c50184a244", "replica_id": "s0/r0", "pid": 247}

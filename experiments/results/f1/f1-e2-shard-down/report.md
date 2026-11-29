@@ -6,10 +6,10 @@
 - Fault: `{'kind': 'ray-kill-shard', 'target': 's0', 'delay_ms': None}`; status: `recovered`.
 - Target kind: `ray` (declared by the operator).
 - Target URL: `http://127.0.0.1:8080`.
-- Commit: `3fa150a3d467f2fc3d2e202b967ae34d0d005dff-dirty`; seed: `20261125`.
+- Commit: `050ed9f4cf2f41b9a3d06b44f39895b91e13568e`; seed: `20261125`.
 - Workload: 2000 searches over 5000 vectors; clients=8, top-k=10; dataset=5000 vectors × 128 dimensions.
 
-The target kind is an operator declaration. The T119b stub is a single in-memory process and cannot demonstrate shard failures or partial-result resilience.
+The target kind is an operator declaration. The contract stub is a single in-memory process and cannot demonstrate shard failures or partial-result resilience.
 
 ## Results
 
@@ -18,21 +18,22 @@ The target kind is an operator declaration. The T119b stub is a single in-memory
 | Requests | 2000 |
 | Successful operations | 2000 |
 | Errors | 0 (0.00%) |
-| Partial search responses | 851 (42.55%) |
-| search latency p50 (ms) | 48.645 |
-| search latency p95 (ms) | 85.399 |
-| search latency p99 (ms) | 120.778 |
-| Recall@10 vs exact ground truth | 0.893 |
+| Partial search responses | 811 (40.55%) |
+| search latency p50 (ms) | 42.580 |
+| search latency p95 (ms) | 75.866 |
+| search latency p99 (ms) | 99.073 |
+| Recall@10 vs exact ground truth | 0.898 |
+| Searches over deadline + margin (G8: 300 + 100 ms) | 0 (slowest search 166.446 ms) |
 
 ## Before / during / after the fault
 
-Fault applied at t=8.557 s and recovered at t=10.494 s (from the first operation; by invocation time). An operation invoked just before `fault_applied` may already be affected: the event is written when the injection command returns.
+Fault applied at t=7.546 s and recovered at t=9.472 s (from the first operation; by invocation time). An operation invoked just before `fault_applied` may already be affected: the event is written when the injection command returns.
 
 | Window | Ops | Searches | Writes | Errors | Partial | p50 (ms) | p99 (ms) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| before | 1235 | 1235 | 0 | 0 | 86 | 48.916 | 125.145 |
-| during | 309 | 309 | 0 | 0 | 309 | 49.048 | 78.977 |
-| after | 456 | 456 | 0 | 0 | 456 | 47.886 | 79.389 |
+| before | 1274 | 1274 | 0 | 0 | 85 | 42.502 | 107.617 |
+| during | 343 | 343 | 0 | 0 | 343 | 44.123 | 91.845 |
+| after | 383 | 383 | 0 | 0 | 383 | 40.851 | 79.526 |
 
 Per-second series: `client/timeline.csv`.
 

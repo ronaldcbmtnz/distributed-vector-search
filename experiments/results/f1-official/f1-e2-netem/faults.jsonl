@@ -1,3 +1,0 @@
-{"event": "fault_requested", "ts": "2026-11-29T03:54:02.013Z", "mono": 756.933414907, "kind": "netem", "target": "ray-worker-2", "delay_ms": 200.0}
-{"event": "fault_applied", "ts": "2026-11-29T03:54:02.183Z", "mono": 757.104030937, "kind": "netem", "target": "ray-worker-2", "delay_ms": 200.0, "container_id": "29eb5951ceb459912b253d2cd8d4d8303da6b7c2258aa0e5bb6675cd805869dd"}
-{"event": "fault_recovered", "ts": "2026-11-29T03:54:11.197Z", "mono": 766.117879508, "kind": "netem", "target": "ray-worker-2", "delay_ms": 200.0, "container_id": "29eb5951ceb459912b253d2cd8d4d8303da6b7c2258aa0e5bb6675cd805869dd"}

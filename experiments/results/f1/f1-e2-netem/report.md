@@ -6,10 +6,10 @@
 - Fault: `{'kind': 'netem', 'target': 'ray-worker-2', 'delay_ms': 200.0}`; status: `recovered`.
 - Target kind: `ray` (declared by the operator).
 - Target URL: `http://127.0.0.1:8080`.
-- Commit: `3fa150a3d467f2fc3d2e202b967ae34d0d005dff-dirty`; seed: `20261125`.
+- Commit: `050ed9f4cf2f41b9a3d06b44f39895b91e13568e`; seed: `20261125`.
 - Workload: 2000 searches over 5000 vectors; clients=8, top-k=10; dataset=5000 vectors × 128 dimensions.
 
-The target kind is an operator declaration. The T119b stub is a single in-memory process and cannot demonstrate shard failures or partial-result resilience.
+The target kind is an operator declaration. The contract stub is a single in-memory process and cannot demonstrate shard failures or partial-result resilience.
 
 ## Results
 
@@ -19,20 +19,21 @@ The target kind is an operator declaration. The T119b stub is a single in-memory
 | Successful operations | 2000 |
 | Errors | 0 (0.00%) |
 | Partial search responses | 0 (0.00%) |
-| search latency p50 (ms) | 45.558 |
-| search latency p95 (ms) | 84.992 |
-| search latency p99 (ms) | 164.470 |
+| search latency p50 (ms) | 38.800 |
+| search latency p95 (ms) | 73.939 |
+| search latency p99 (ms) | 141.787 |
 | Recall@10 vs exact ground truth | 1.000 |
+| Searches over deadline + margin (G8: 300 + 100 ms) | 0 (slowest search 181.809 ms) |
 
 ## Before / during / after the fault
 
-Fault applied at t=2.166 s and recovered at t=11.199 s (from the first operation; by invocation time). An operation invoked just before `fault_applied` may already be affected: the event is written when the injection command returns.
+Fault applied at t=2.169 s and recovered at t=11.213 s (from the first operation; by invocation time). An operation invoked just before `fault_applied` may already be affected: the event is written when the injection command returns.
 
 | Window | Ops | Searches | Writes | Errors | Partial | p50 (ms) | p99 (ms) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| before | 343 | 343 | 0 | 0 | 0 | 45.491 | 108.362 |
-| during | 1326 | 1326 | 0 | 0 | 0 | 46.772 | 169.086 |
-| after | 331 | 331 | 0 | 0 | 0 | 44.432 | 86.334 |
+| before | 406 | 406 | 0 | 0 | 0 | 37.611 | 101.684 |
+| during | 1563 | 1563 | 0 | 0 | 0 | 39.399 | 143.553 |
+| after | 31 | 31 | 0 | 0 | 0 | 23.263 | 47.777 |
 
 Per-second series: `client/timeline.csv`.
 

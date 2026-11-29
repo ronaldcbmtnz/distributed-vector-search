@@ -114,28 +114,36 @@ Detalle, con la pregunta de rediseño para cada punto, en
 Medido en [`04_experimento_inicial.md`](04_experimento_inicial.md) y en la sonda de semántica de Ray:
 
 - **Orden de llamadas:** Ray **no** respeta el orden de llamada de un mismo cliente a un actor
-  async (inversiones en 2000 llamadas).
+  async (entre 71 y 83 inversiones en 2000 llamadas).
 - **Reinicio de un actor:**
-  - Un actor reiniciado vuelve en 0,2 s con PID nuevo, el estado **vacío** y **sin su rol**.
+  - Un actor reiniciado vuelve en 0,15 s con PID nuevo, el estado **vacío** y **sin su rol**.
   - Durante el hueco, el llamador recibe `ActorUnavailableError`; sin reinicio, `ActorDiedError`
     al instante.
-- **Cancelación:** un timeout local **no** detiene la llamada remota, y `ray.cancel` sí lo hace.
+- **Cancelación:** un timeout local **no** detiene la llamada remota, y `ray.cancel` sí lo hace,
+  pero con Ray Client es una llamada bloqueante al head.
+- **Backpressure y pérdidas:** Ray no reenvía un mensaje rechazado o perdido. Un backup cuyo
+  handle se saturaba perdía entradas para siempre, hasta que el primario pasó a reenviar desde
+  su prefijo.
+- **Escrituras confirmadas:** 0 perdidas en todos los crashes (cruce de tokens confirmados con
+  las réplicas supervivientes).
 - **Sin failover:** un shard cuyo primario cae deja de aceptar escrituras para siempre, aunque
   Ray vuelva a tener los nodos. Las réplicas muertas no se recrean.
 - **Dos nodos caídos** con RF = 3 / W = 2: búsquedas completas (queda una réplica por shard),
   escrituras imposibles (`503`/`504`).
-- **Lentitud:** una réplica lenta la tapa el hedge (p99 +30–60 ms). Un shard entero lento o
-  caído da parciales con cobertura 0,75 y recall ≈ 0,75; los lentos, en 302–362 ms con un plazo
+- **Lentitud:** una réplica lenta la tapa el hedge (p99 +35–45 ms). Un shard entero lento o
+  caído da parciales con cobertura 0,75 y recall ≈ 0,75; los lentos, en 301,5–344,9 ms con un plazo
   de 300 ms.
 - **Costes ocultos del middleware** que solo aparecieron en el despliegue de varios nodos:
   - `ray.get_actor` bloqueante congeló el gateway;
   - Ray colocó el `Catalog` en un worker y se convirtió en punto único de fallo;
   - el proxy de Ray Client colgaba ~1 de cada 4 conexiones cortas con la versión de gRPC de la
-    imagen offline (bug de `fork()` con gRPC; con la imagen oficial no se reprodujo).
+    imagen offline (bug de `fork()` con gRPC; con la imagen oficial no se reprodujo);
+  - `ray.cancel` bloqueaba el bucle del gateway (detectado en una revisión externa; con él
+    fuera del bucle, el peor exceso sobre el plazo bajó de 106 a 45 ms).
 
 Estas observaciones fijan el rediseño de la Fase 2:
 
-- persistencia y puesta al día antes de declararse lista;
+- persistencia y puesta al día antes de declararse lista, y retransmisión con `nextIndex`;
 - elección de líder con términos;
 - RF = 5 con mayoría 3;
 - membresía y mapa estáticos en cada nodo;

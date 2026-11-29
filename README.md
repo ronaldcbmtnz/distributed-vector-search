@@ -209,7 +209,10 @@ parciales solo búsquedas y recall@k es `|resultados ∩ ground_truth| / min(k, 
 Una búsqueda fallida aporta recall cero. Las ejecuciones se guardan bajo `runs/`, directorio
 ignorado por Git.
 
-Con un fallo, el runner divide además las operaciones en antes / durante / después del fallo
+Cada ejecución comprueba además G8 (ninguna búsqueda por encima del plazo + 100 ms,
+`deadline_check`) y, si hubo escrituras, que ninguna escritura confirmada falte en las réplicas
+supervivientes (`durability_check`). Con un fallo, el runner divide además las operaciones en
+antes / durante / después del fallo
 (`fault_windows.json` y una tabla en `report.md`) y escribe una serie por segundo
 (`client/timeline.csv`). `python -m experiments.analysis runs/<run_id>` lo recalcula para una
 ejecución existente. La evidencia que cita el informe se copia a `experiments/results/` con

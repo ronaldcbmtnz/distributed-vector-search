@@ -12,9 +12,9 @@
   "k": 10,
   "clients": 8,
   "batch_size": 500,
-  "git_commit": "3d1578c255260c1024bc3a3e4848bcbd0b38b6d8-dirty",
-  "started_at": "2026-11-28T18:21:51.456Z",
-  "started_mono": 868.135541528,
+  "git_commit": "050ed9f4cf2f41b9a3d06b44f39895b91e13568e",
+  "started_at": "2026-11-29T05:39:19.700Z",
+  "started_mono": 7074.610985128,
   "status": "completed",
   "fault_status": "recovered",
   "fault": {
@@ -24,49 +24,58 @@
   },
   "server_run_id": "f1-e2-slow-shard",
   "fault_windows": {
-    "fault_applied_mono": 881.194592779,
-    "fault_recovered_mono": 893.325239063,
+    "fault_applied_mono": 7086.199407887,
+    "fault_recovered_mono": 7098.043064159,
     "before": {
-      "ops": 1185,
+      "ops": 1315,
       "errors": 0,
       "partial": 16,
-      "searches": 1185,
+      "searches": 1315,
       "writes": 0,
-      "p50_ms": 49.62237,
-      "p99_ms": 305.5873628400001
+      "p50_ms": 40.339759,
+      "p99_ms": 303.9521924799999
     },
     "during": {
-      "ops": 512,
+      "ops": 530,
       "errors": 0,
-      "partial": 271,
-      "searches": 512,
+      "partial": 264,
+      "searches": 530,
       "writes": 0,
-      "p50_ms": 303.31608200000005,
-      "p99_ms": 322.48984323999997
+      "p50_ms": 162.41683799999998,
+      "p99_ms": 331.65723019000006
     },
     "after": {
-      "ops": 303,
+      "ops": 155,
       "errors": 0,
       "partial": 0,
-      "searches": 303,
+      "searches": 155,
       "writes": 0,
-      "p50_ms": 44.402525,
-      "p99_ms": 81.49269572
+      "p50_ms": 31.679591,
+      "p99_ms": 65.78503654000004
     },
-    "fault_applied_s": 8.728,
-    "fault_recovered_s": 20.859
+    "fault_applied_s": 8.092,
+    "fault_recovered_s": 19.936
+  },
+  "deadline_check": {
+    "deadline_ms": 300.0,
+    "margin_ms": 100.0,
+    "searches": 2000,
+    "violations": 0,
+    "max_latency_ms": 344.91142600018065,
+    "max_overshoot_ms": 44.911426000180654,
+    "ok": true
   },
   "loaded_vectors": 5000,
   "completed_operations": 2000,
   "completed_searches": 2000,
   "completed_writes": 0,
-  "recall_at_k": 0.9628499999999999,
-  "finished_at": "2026-11-28T18:22:18.627Z",
-  "finished_mono": 895.316110807,
-  "duration_seconds": 27.180569278999997,
+  "recall_at_k": 0.9643999999999999,
+  "finished_at": "2026-11-29T05:39:44.031Z",
+  "finished_mono": 7098.951545105,
+  "duration_seconds": 24.34055997700034,
   "server_logs": {
     "source": "/home/ronald/Proyecto SD/distributed-vector-search/runs/f1-e2-slow-shard/logs",
     "copied": 0,
-    "collected_at": "2026-11-28T18:22:18.627Z"
+    "collected_at": "2026-11-29T05:39:44.031Z"
   }
 }

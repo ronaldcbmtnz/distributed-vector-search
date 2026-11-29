@@ -12,9 +12,9 @@
   "k": 10,
   "clients": 8,
   "batch_size": 500,
-  "git_commit": "3fa150a3d467f2fc3d2e202b967ae34d0d005dff-dirty",
-  "started_at": "2026-11-27T23:45:12.875Z",
-  "started_mono": 5467.032532525,
+  "git_commit": "050ed9f4cf2f41b9a3d06b44f39895b91e13568e",
+  "started_at": "2026-11-29T05:40:31.626Z",
+  "started_mono": 7146.539248778,
   "status": "completed",
   "fault_status": "recovered",
   "fault": {
@@ -24,49 +24,58 @@
   },
   "server_run_id": "f1-e2-netem",
   "fault_windows": {
-    "fault_applied_mono": 5473.500949669,
-    "fault_recovered_mono": 5482.534855829,
+    "fault_applied_mono": 7152.258543052,
+    "fault_recovered_mono": 7161.302892973,
     "before": {
-      "ops": 343,
+      "ops": 406,
       "errors": 0,
       "partial": 0,
-      "searches": 343,
+      "searches": 406,
       "writes": 0,
-      "p50_ms": 45.490708,
-      "p99_ms": 108.36205425999938
+      "p50_ms": 37.610794,
+      "p99_ms": 101.68418669999998
     },
     "during": {
-      "ops": 1326,
+      "ops": 1563,
       "errors": 0,
       "partial": 0,
-      "searches": 1326,
+      "searches": 1563,
       "writes": 0,
-      "p50_ms": 46.7724245,
-      "p99_ms": 169.085558
+      "p50_ms": 39.398955,
+      "p99_ms": 143.55316283999946
     },
     "after": {
-      "ops": 331,
+      "ops": 31,
       "errors": 0,
       "partial": 0,
-      "searches": 331,
+      "searches": 31,
       "writes": 0,
-      "p50_ms": 44.431612,
-      "p99_ms": 86.33405159999998
+      "p50_ms": 23.263299,
+      "p99_ms": 47.776540999999995
     },
-    "fault_applied_s": 2.166,
-    "fault_recovered_s": 11.199
+    "fault_applied_s": 2.169,
+    "fault_recovered_s": 11.213
+  },
+  "deadline_check": {
+    "deadline_ms": 300.0,
+    "margin_ms": 100.0,
+    "searches": 2000,
+    "violations": 0,
+    "max_latency_ms": 181.8092740004431,
+    "max_overshoot_ms": -118.19072599955689,
+    "ok": true
   },
   "loaded_vectors": 5000,
   "completed_operations": 2000,
   "completed_searches": 2000,
   "completed_writes": 0,
   "recall_at_k": 1.0,
-  "finished_at": "2026-11-27T23:45:30.587Z",
-  "finished_mono": 5484.755224899,
-  "duration_seconds": 17.722692373999962,
+  "finished_at": "2026-11-29T05:40:46.629Z",
+  "finished_mono": 7161.550281221,
+  "duration_seconds": 15.011032442999749,
   "server_logs": {
     "source": "/home/ronald/Proyecto SD/distributed-vector-search/runs/f1-e2-netem/logs",
     "copied": 0,
-    "collected_at": "2026-11-27T23:45:30.588Z"
+    "collected_at": "2026-11-29T05:40:46.630Z"
   }
 }

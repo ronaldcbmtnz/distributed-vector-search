@@ -6,36 +6,38 @@
 - Fault: `{'kind': 'kill-pid', 'target': 's0/r0', 'delay_ms': None}`; status: `recovered`.
 - Target kind: `ray` (declared by the operator).
 - Target URL: `http://127.0.0.1:8080`.
-- Commit: `3fa150a3d467f2fc3d2e202b967ae34d0d005dff-dirty`; seed: `20261125`.
+- Commit: `050ed9f4cf2f41b9a3d06b44f39895b91e13568e`; seed: `20261125`.
 - Workload: 2000 searches + 2000 upserts; clients=8, top-k=10; dataset=5000 vectors × 128 dimensions.
 
-The target kind is an operator declaration. The T119b stub is a single in-memory process and cannot demonstrate shard failures or partial-result resilience.
+The target kind is an operator declaration. The contract stub is a single in-memory process and cannot demonstrate shard failures or partial-result resilience.
 
 ## Results
 
 | Metric | Result |
 |---|---:|
 | Requests | 4000 |
-| Successful operations | 3689 |
-| Errors | 311 (7.78%) |
+| Successful operations | 3707 |
+| Errors | 293 (7.33%) |
 | Partial search responses | 0 (0.00%) |
-| search latency p50 (ms) | 29.997 |
-| search latency p95 (ms) | 55.213 |
-| search latency p99 (ms) | 76.413 |
-| upsert latency p50 (ms) | 26.508 |
-| upsert latency p95 (ms) | 34.381 |
-| upsert latency p99 (ms) | 55.180 |
+| search latency p50 (ms) | 27.735 |
+| search latency p95 (ms) | 50.046 |
+| search latency p99 (ms) | 67.257 |
+| upsert latency p50 (ms) | 25.565 |
+| upsert latency p95 (ms) | 34.271 |
+| upsert latency p99 (ms) | 59.772 |
 | Recall@10 vs exact ground truth | 1.000 |
+| Searches over deadline + margin (G8: 300 + 100 ms) | 0 (slowest search 110.286 ms) |
+| Confirmed writes lost (vs surviving replicas) | 0 of 6707 (unverifiable, shard without survivor: 0) |
 
 ## Before / during / after the fault
 
-Fault applied at t=5.774 s and recovered at t=12.015 s (from the first operation; by invocation time). An operation invoked just before `fault_applied` may already be affected: the event is written when the injection command returns.
+Fault applied at t=5.954 s and recovered at t=12.095 s (from the first operation; by invocation time). An operation invoked just before `fault_applied` may already be affected: the event is written when the injection command returns.
 
 | Window | Ops | Searches | Writes | Errors | Partial | p50 (ms) | p99 (ms) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| before | 1375 | 602 | 773 | 0 | 0 | 29.393 | 87.782 |
-| during | 1651 | 714 | 937 | 242 | 0 | 27.009 | 57.751 |
-| after | 974 | 684 | 290 | 69 | 0 | 25.040 | 52.011 |
+| before | 1561 | 722 | 839 | 1 | 0 | 27.675 | 73.894 |
+| during | 1769 | 802 | 967 | 244 | 0 | 25.907 | 58.137 |
+| after | 670 | 476 | 194 | 48 | 0 | 23.815 | 56.756 |
 
 Per-second series: `client/timeline.csv`.
 

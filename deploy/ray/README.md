@@ -87,7 +87,7 @@ conexiones; el ajuste se mantiene porque es inocuo y protege las dos imágenes.
 | gRPC / NumPy / FastAPI | 1.75.0 / 2.5.5 / 0.165.0 | 1.85.4 / 2.5.5 / 0.165.0 |
 | `make up-ray` (4 nodos, 12 réplicas listas, 3 nodos por shard) | ✅ | ✅ |
 | Tests de contrato (7) y de fallos (2) | ✅ | ✅ |
-| Campaña F1 | 6 ejecuciones (`experiments/results/f1-official/`) | 9 ejecuciones (`experiments/results/f1/`) |
+| Campaña F1 | 9 ejecuciones, commit limpio `050ed9f` (`experiments/results/f1/`, la evidencia del informe) | 9 ejecuciones antes de las correcciones de la revisión externa (no archivadas) |
 | Funciona en | Cualquier máquina con Docker | Solo Linux x86-64 con el `.venv` instalado (`make install`) |
 
 La oficial es la de referencia; la offline solo evita descargar la base con una red lenta.

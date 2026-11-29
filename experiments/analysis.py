@@ -86,8 +86,8 @@ def build_report(
         f"- Workload: {workload}; clients={run['clients']}, top-k={run['k']}; "
         f"dataset={run['vectors']} vectors × {run['dim']} dimensions.",
         "",
-        "The target kind is an operator declaration. The T119b stub is a single in-memory process "
-        "and cannot demonstrate shard failures or partial-result resilience.",
+        "The target kind is an operator declaration. The contract stub is a single in-memory "
+        "process and cannot demonstrate shard failures or partial-result resilience.",
         "",
         "## Results",
         "",
@@ -109,8 +109,8 @@ def build_report(
     if g8:
         lines.append(
             f"| Searches over deadline + margin (G8: {g8['deadline_ms']:g} + "
-            f"{g8['margin_ms']:g} ms) | {g8['violations']} (max overshoot "
-            f"{ms(g8['max_overshoot_ms'])} ms) |"
+            f"{g8['margin_ms']:g} ms) | {g8['violations']} (slowest search "
+            f"{ms(g8['max_latency_ms'])} ms) |"
         )
     dur = run.get("durability_check")
     if dur:
