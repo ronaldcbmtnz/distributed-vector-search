@@ -1,5 +1,5 @@
-# Configuración de la Fase 1 (Ray). La entrega A (T109); B la monta en el compose (DVS_CONFIG).
-# Claves de API: se guarda sha256(clave). Solo claves de DESARROLLO/TEST (docs/REPARTO_TAREAS.md §3.1).
+# Configuración de la Fase 1 (Ray). El Compose la monta en todos los servicios (DVS_CONFIG).
+# Claves de API: se guarda sha256(clave). Solo claves de DESARROLLO/TEST (docs/interfaces_internas.md §1).
 
 cluster:
   num_shards: 4            # S. Cada réplica es un proceso Ray: 4 × 3 = 12 procesos.

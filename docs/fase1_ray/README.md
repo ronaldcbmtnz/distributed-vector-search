@@ -15,7 +15,7 @@ o máquinas?"*.
 
 | # | Artefacto | Documento / ubicación | Estado |
 |---|---|---|---|
-| 1 | Prototipo Ray funcional con ejecución distribuida real (varios workers/procesos) | código en `src/`; despliegue en `deploy/` | ✅ (J1–J3: contrato verde contra el Compose de 4 nodos) |
+| 1 | Prototipo Ray funcional con ejecución distribuida real (varios workers/procesos) | código en `src/`; despliegue en `deploy/` | ✅ contrato verde contra el Compose de 4 nodos |
 | 2 | Diagrama de arquitectura: componentes lógicos + runtime Ray del que dependen | [`02_arquitectura_ray.md`](02_arquitectura_ray.md) | ✅ |
 | 3 | Contrato de comportamiento/API **sin** detalles de Ray | [`01_contrato_api.md`](01_contrato_api.md) | ✅ congelado (v1, 2026-11-28) |
 | 4 | Mapa de dependencias del middleware | [`03_mapa_dependencias_middleware.md`](03_mapa_dependencias_middleware.md) | ✅ |
@@ -67,7 +67,7 @@ El contrato congelado:
   - el orden total por shard.
 
 G1 (ninguna escritura confirmada se pierde, ni con dos fallos) solo se **promete** en F2. Los
-tests de contrato son el instrumento: deben pasar sin cambios contra la versión nativa (T224).
+tests de contrato son el instrumento: deben pasar sin cambios contra la versión nativa (en la Fase 2).
 
 ### 3. ¿Qué comportamiento viene de mi código?
 
@@ -111,7 +111,7 @@ Detalle, con la pregunta de rediseño para cada punto, en
 
 ### 5. ¿Qué semántica de fallo observé en vez de asumir?
 
-Medido en [`04_experimento_inicial.md`](04_experimento_inicial.md) y en la sonda T110a:
+Medido en [`04_experimento_inicial.md`](04_experimento_inicial.md) y en la sonda de semántica de Ray:
 
 - **Orden de llamadas:** Ray **no** respeta el orden de llamada de un mismo cliente a un actor
   async (inversiones en 2000 llamadas).

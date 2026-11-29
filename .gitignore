@@ -49,6 +49,9 @@ orientacion_proyecto/
 # Guías locales de trabajo (spec-driven development, no se versionan)
 .sdd/
 CLAUDE.md
+# Organización interna del equipo (plan de tareas y reparto): uso propio, no es entregable
+docs/PLAN_DE_TRABAJO.md
+docs/REPARTO_TAREAS.md
 
 # Datos generados y resultados de experimentos (se regeneran con make data / make exp)
 data/

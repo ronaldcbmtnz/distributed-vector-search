@@ -1,7 +1,7 @@
 # Mapa de dependencias del middleware
 
-> ✅ **Completo** (T124): tablas corregidas con lo **observado** en la sonda T110a, en el
-> Compose (J2) y en el experimento inicial (T121b).
+> ✅ **Completo:** tablas corregidas con lo **observado** en la sonda de semántica de Ray
+> (`tests/integration/test_ray_semantics.py`), en el Compose y en el experimento inicial.
 > **Qué pide la metodología:** para cada requisito distribuido, qué lo proporciona en la Fase 1
 > y qué pregunta abre para el rediseño nativo. La última columna anticipa nuestra respuesta.
 
@@ -17,7 +17,7 @@
 | Fallo de un worker | `RayActorError`; reinicio **con estado vacío** | ¿Cómo se detecta y qué estado sobrevive? | Timeouts + elección; recuperación desde disco; estado "lista" |
 | Esperas acotadas | `asyncio.wait_for` sobre el `ObjectRef` + `ray.cancel` explícito (un timeout local no detiene la llamada remota) | ¿Cómo se implementan plazos y cancelación? | Deadlines de gRPC + `asyncio.wait` + cancelación |
 | Serialización | Pickle/Arrow, transparente | ¿Qué formato y cómo se versiona? | Protobuf; vectores `<f4` en bytes; campo de versión |
-| Concurrencia en el estado | Actor **async** (`max_concurrency` 64): las llamadas se intercalan en los `await`; aplicar una entrada no tiene `await`, así que es atómico en el bucle de eventos del actor. Ray **no** ordena las llamadas (T110a): el orden lo pone nuestro `seq` | ¿Cómo se serializa el acceso? | Cola de comandos acotada de la réplica, un hilo |
+| Concurrencia en el estado | Actor **async** (`max_concurrency` 64): las llamadas se intercalan en los `await`; aplicar una entrada no tiene `await`, así que es atómico en el bucle de eventos del actor. Ray **no** ordena las llamadas (sonda de semántica): el orden lo pone nuestro `seq` | ¿Cómo se serializa el acceso? | Cola de comandos acotada de la réplica, un hilo |
 | Recursos | Recursos lógicos de Ray (`num_cpus`) | ¿Qué restricciones importan realmente? | Límites del contenedor + colas y semáforos acotados |
 | Observabilidad | Dashboard y logs de workers de Ray | ¿Qué evidencia debe exponer la versión nativa? | Logs JSON con term/index/IDs, métricas p50/p95/p99, historias + checker |
 
@@ -30,7 +30,7 @@
 - **Política de degradación:** plazos, parciales y formato de respuesta.
 - **Merge determinista** y semántica de visibilidad.
 
-## Semántica de Ray observada (sonda T110a)
+## Semántica de Ray observada (sonda de semántica)
 
 Medido con Ray 2.60.1 en una sola máquina. Reproducible con `make test-integration`
 (`tests/integration/test_ray_semantics.py`).
@@ -62,11 +62,11 @@ Lo que hizo Ray en el despliegue de 4 nodos durante el experimento inicial
 | `kill -9` del primario, `max_restarts = 0` (E1a) | `ActorDiedError` y fuera | Así fue. Ray no hizo nada más: el shard se quedó sin primario hasta el final | La disponibilidad de escrituras tras un crash es responsabilidad nuestra: elección de líder (Raft) |
 | Ídem con `max_restarts = 3` (E1b) | Vuelve vacío | Vuelve en **0,2 s** con PID nuevo, `applied_seq = 0` y **sin su rol** (el constructor no sabe que era primario). Nuestra marca "no lista" evitó servirlo | Recuperar = persistencia + puesta al día + volver a saber su papel, no solo reiniciar el proceso |
 | Mientras el actor se reinicia | Error rápido y failover | Error rápido, pero nuestra llamada **síncrona** a `ray.get_actor` (directorio en el GCS, a través del proxy) congeló el gateway más de 1 s: búsquedas con cobertura 0 | Ninguna llamada de directorio en el camino crítico; en F2 el directorio es la configuración local |
-| `docker kill` de un worker (T120b, E1c) | Los actores de ese nodo mueren | Así fue, y además **el `Catalog`**, que Ray había puesto en un worker aunque tenía 0 CPU. Sin él, el gateway daba 500 | Los actores de control también necesitan placement explícito. En F2 no hay coordinador central: cada nodo conoce el mapa |
+| `docker kill` de un worker (prueba de fallos, E1c) | Los actores de ese nodo mueren | Así fue, y además **el `Catalog`**, que Ray había puesto en un worker aunque tenía 0 CPU. Sin él, el gateway daba 500 | Los actores de control también necesitan placement explícito. En F2 no hay coordinador central: cada nodo conoce el mapa |
 | Dos workers caídos a la vez (E1c) | Cobertura completa (queda 1 réplica por shard) y escrituras sin quórum | Así fue: 3000 búsquedas bien; escrituras `503`/`504`. Los nodos volvieron a unirse (4 vivos), pero Ray **no recreó** las réplicas | RF = 5 con mayoría 3 para tolerar 2 fallos; y reincorporar réplicas con su estado (Raft + snapshot) |
 | Una réplica lenta, 500 ms (E2a) o red lenta, 200 ms (E2c) | El hedge la esquiva | 0 parciales; p99 +30–60 ms; pocos hedges porque la sospecha local la aparta | Sin cambios: plazo, hedge y sospecha son nuestros y pasan a F2 |
 | Shard entero lento (E2b) o caído (E2d) | Parciales marcados | Parciales con cobertura 0,75 y recall ≈ 0,75; los lentos tardan 302–362 ms (plazo 300 ms), los caídos no esperan | Ídem: la política de parciales es nuestra |
-| Concurrencia sobre los mismos ids (E3) | "El buzón del actor serializa" | 0 mezclas, pero **no** por el buzón: el actor es async y Ray no ordena las llamadas (T110a). Lo garantizan el `seq` y el apply sin `await` | En F2, cola de comandos de un hilo por réplica + orden del log de Raft |
+| Concurrencia sobre los mismos ids (E3) | "El buzón del actor serializa" | 0 mezclas, pero **no** por el buzón: el actor es async y Ray no ordena las llamadas (sonda de semántica). Lo garantizan el `seq` y el apply sin `await` | En F2, cola de comandos de un hilo por réplica + orden del log de Raft |
 | Conexiones cortas de Ray Client (CLI de fallos) | Transparentes | Con la imagen offline (gRPC 1.85.4), ~1 de cada 4 colgada 30 s por el `fork()` del proxy con hilos gRPC, hasta fijar `GRPC_POLL_STRATEGY=poll`. Con la oficial (gRPC 1.75.0) no se reprodujo | Un proxy de middleware es una dependencia operativa más: F2 usa canales gRPC directos y sin `fork()` |
 
 **Lo que difirió de lo esperado:**

@@ -1,4 +1,4 @@
-"""Fault hooks inside Ray for experiments (agreed interface: docs/REPARTO_TAREAS.md §3.4).
+"""Fault hooks inside Ray for experiments (agreed interface: docs/interfaces_internas.md §4).
 
     python -m dvs.ray_impl.faults info
     python -m dvs.ray_impl.faults delay --replica s1/r2 [s1/r0 ...] --ms 200 --mode block

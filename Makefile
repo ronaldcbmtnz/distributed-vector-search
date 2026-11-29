@@ -1,5 +1,4 @@
 # Makefile del proyecto. Rutas relativas a propósito: la carpeta del repo puede contener espacios.
-# Cada sección tiene dueño (ver docs/REPARTO_TAREAS.md §2). Un target pendiente falla avisando su tarea.
 
 VENV   ?= .venv
 PY     := $(VENV)/bin/python
@@ -48,32 +47,32 @@ clean: ## Borra cachés
 	rm -rf .pytest_cache .ruff_cache .mypy_cache
 	find . -name __pycache__ -type d -prune -exec rm -rf {} +
 
-# ───────────────────────── A · sistema ─────────────────────────
-test-integration: ## [A] Tests de integración con Ray local
+# ───────────────────────── sistema ─────────────────────────
+test-integration: ## Tests de integración con Ray local
 	$(PY) -m pytest tests/integration -m integration
 
-run-ray-local: ## [A] Gateway + Ray local (en proceso) en :8080; logs en runs/local
+run-ray-local: ## Gateway + Ray local (en proceso) en :8080; logs en runs/local
 	DVS_CONFIG=deploy/ray/config.local.yaml DVS_RAY_ADDRESS=local DVS_RUN_DIR=runs/local \
 		$(PY) -m uvicorn dvs.api.main_ray:app --host 127.0.0.1 --port 8080
 
-# ───────────────────────── B · plataforma y verificación ─────────────────────────
-data: ## [B] Genera el dataset sintético con semilla (T010)
+# ───────────────────────── plataforma y verificación ─────────────────────────
+data: ## Genera el dataset sintético con semilla
 	"$(PY)" -m experiments.data_gen --name demo --metric L2 --seed $(DATA_SEED) --n $(DATA_N) --dim $(DATA_DIM) --n-clusters $(DATA_CLUSTERS) --n-queries $(DATA_QUERIES) --k-gt $(DATA_K) --output-dir "$(DATA_DIR)"
 	"$(PY)" -m experiments.data_gen --name demo_cos --metric cosine --seed $(DATA_SEED) --n $(DATA_N) --dim $(DATA_DIM) --n-clusters $(DATA_CLUSTERS) --n-queries $(DATA_QUERIES) --k-gt $(DATA_K) --output-dir "$(DATA_DIR)"
 
-stub: ## [B] Levanta el servidor simulado del contrato en :8080 (T119b)
+stub: ## Levanta el servidor simulado del contrato en :8080
 	$(PY) -m tools.stub_server
 
-test-contract: ## [B] Tests de contrato contra DVS_BASE_URL (T119)
+test-contract: ## Tests de contrato contra DVS_BASE_URL
 	$(PY) -m pytest tests/contract
 
-up-ray: ## [B] Levanta el clúster Ray con Docker Compose (T118)
+up-ray: ## Levanta el clúster Ray con Docker Compose
 	$(COMPOSE) up --build --detach --wait --wait-timeout 300
 	$(COMPOSE) exec -T ray-head ray status --address=127.0.0.1:6379
 	$(COMPOSE) exec -T ray-head python /workspace/deploy/ray/check_cluster.py --expected-nodes 4
 
-down-ray: ## [B] Para el clúster Ray (T118)
+down-ray: ## Para el clúster Ray
 	$(COMPOSE) down --remove-orphans
 
-exp: ## [B] Ejecuta un escenario: make exp SCENARIO=e2 (T121a)
+exp: ## Ejecuta un escenario: make exp SCENARIO=e2
 	"$(PY)" -m experiments.runner --scenario $(or $(SCENARIO),e2) $(EXP_ARGS)

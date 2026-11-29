@@ -1,7 +1,7 @@
 """Observability: structured JSON logs and in-memory latency metrics (HU-10, decision D17).
 
 Logs: one JSON object per line, to stdout and to `${DVS_RUN_DIR}/logs/<component>-<pid>.jsonl`
-when DVS_RUN_DIR is set (field list agreed in docs/REPARTO_TAREAS.md §3.7). `ts` (wall clock) is
+when DVS_RUN_DIR is set (field list agreed in docs/interfaces_internas.md §7). `ts` (wall clock) is
 only for humans; ordering evidence comes from `mono`, `seq`, `query_id` and `request_id`.
 Secrets (API keys) and full vectors are never logged: callers must not pass them, and the
 formatter drops any field whose name looks like a secret as a safety net.
@@ -100,7 +100,7 @@ class Reservoir:
 
 
 class Metrics:
-    """Gateway metrics. Shape of `snapshot()` agreed in docs/REPARTO_TAREAS.md §3.8."""
+    """Gateway metrics. Shape of `snapshot()` agreed in docs/interfaces_internas.md §8."""
 
     COUNTERS = ("partial", "admission_rejected", "hedges", "stale_redirects", "rate_limited")
 

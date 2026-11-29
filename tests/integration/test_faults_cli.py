@@ -1,4 +1,4 @@
-"""T120a — CLI de ganchos de fallos: info / delay / clear / kill (REPARTO §3.4)."""
+"""CLI de ganchos de fallos: info / delay / clear / kill (docs/interfaces_internas.md §4)."""
 
 import json
 import time

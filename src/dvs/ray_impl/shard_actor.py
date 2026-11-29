@@ -107,7 +107,7 @@ class ShardReplica:
             )
 
     def _ctx(self, **fields: Any) -> dict[str, Any]:
-        """Common log fields (docs/REPARTO_TAREAS.md §3.7)."""
+        """Common log fields (docs/interfaces_internas.md §7)."""
         return {
             "replica_id": self.replica_id,
             "shard": self.shard,

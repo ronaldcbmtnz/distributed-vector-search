@@ -1,6 +1,6 @@
 # Experimento inicial (Fase 1)
 
-> ✅ **Ejecutado y registrado** (T121b). Peso: 3 %. **Qué pide la metodología:** al menos un
+> ✅ **Ejecutado y registrado.** Peso: 3 %. **Qué pide la metodología:** al menos un
 > fallo, concurrencia o workload controlado que revele el comportamiento del runtime **antes** de
 > retirarlo. Evidencia preferente: logs, métricas o CSV legibles por máquina.
 
@@ -167,7 +167,7 @@ Hechos concretos:
 | Trigger del fallo | Ninguno: es un experimento de concurrencia. |
 | Evidencia recogida | `experiments/results/f1/f1-e3/`: `run.json` (`e3_check`), `client/histories.tar.gz` (incluye `e3_observations.jsonl`), logs de réplicas. |
 | Resultado observado | 2000 upserts y 2000 lecturas sin errores. Checker: **2000 lecturas comprobadas, 0 mezclas, 0 inválidas**. p50 13 ms, p99 23 ms. |
-| Conclusión | Confirmada, pero **no por el "buzón" de Ray**. El actor es async (hasta 64 llamadas a la vez) y la sonda T110a mostró que Ray **no** respeta el orden de llamada. La atomicidad viene de que aplicar una entrada no tiene `await`; el orden, del `seq` del primario y del buffer por `seq` de los backups (`BackupLog`). En F2 lo mismo se consigue con la cola de comandos de un hilo de la réplica. |
+| Conclusión | Confirmada, pero **no por el "buzón" de Ray**. El actor es async (hasta 64 llamadas a la vez) y la sonda de semántica de Ray mostró que Ray **no** respeta el orden de llamada. La atomicidad viene de que aplicar una entrada no tiene `await`; el orden, del `seq` del primario y del buffer por `seq` de los backups (`BackupLog`). En F2 lo mismo se consigue con la cola de comandos de un hilo de la réplica. |
 | Incertidumbre restante | Lecturas por id, no búsquedas: no se midió cómo crece la latencia de búsqueda con la tasa de escrituras. 16 ids y 8 clientes son poca contención. El checker detecta mezclas dentro de una respuesta, no lecturas que retroceden en el tiempo (monotonía), que en `eventual` no se garantiza. |
 
 ## Conclusiones para el rediseño

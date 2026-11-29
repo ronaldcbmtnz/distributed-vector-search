@@ -1,6 +1,6 @@
 """T010 - Synthetic dataset generator with deterministic seed and exact ground truth.
 
-Output contract (docs/REPARTO_TAREAS.md, section 3.5):
+Output contract (docs/interfaces_internas.md, section 5):
 
     data/<name>/
       manifest.json

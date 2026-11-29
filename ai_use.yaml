@@ -5,8 +5,8 @@
 ai_use:
   used: true
   tools:
-    - Claude Code (Anthropic, Claude Opus 5.5)   # integrante A: sistema (core, coordinador, Ray, API)
-    - Codex (OpenAI, GPT-6)                      # integrante B: cliente, stub, datos, despliegue, experimentos
+    - Claude Code (Anthropic, Claude Opus 5.5)
+    - Codex (OpenAI, GPT-6)
   activities:
     - requirements analysis and planning (spec-driven development)
     - architecture discussion

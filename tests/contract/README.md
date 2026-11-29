@@ -1,9 +1,9 @@
-# Tests de contrato HTTP (T119)
+# Tests de contrato HTTP
 
 `test_http_contract.py` habla HTTP con `httpx` y verifica únicamente respuestas observables del
 contrato (`docs/fase1_ray/01_contrato_api.md`). Genera IDs únicos por prueba, limpia lo que crea
 y no asume cantidad ni nombres de shards. La misma suite se ejecuta sin cambios contra el stub
-(T119b), el gateway Ray de la Fase 1 y, más adelante, el sistema nativo de la Fase 2.
+(`tools/stub_server`), el gateway Ray de la Fase 1 y, más adelante, el sistema nativo de la Fase 2.
 
 ## Destino de las pruebas
 
@@ -23,7 +23,7 @@ make test-contract
 ```
 
 Claves: `DVS_API_KEY` (por defecto `dev-key-rw`), `DVS_READONLY_API_KEY` (`dev-key-ro`) y
-`DVS_ADMIN_API_KEY` (`dev-admin`), las acordadas en `docs/REPARTO_TAREAS.md` §3.1.
+`DVS_ADMIN_API_KEY` (`dev-admin`), las acordadas en `docs/interfaces_internas.md` §1.
 
 ## Pruebas con fallos
 

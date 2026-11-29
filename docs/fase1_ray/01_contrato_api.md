@@ -1,6 +1,6 @@
 # Contrato de comportamiento y API
 
-> ✅ **Congelado: versión 1, 2026-11-28** (T122, T125). Es el contrato observable que debe
+> ✅ **Congelado: versión 1, 2026-11-28.** Es el contrato observable que debe
 > sobrevivir al rediseño: la Fase 2 lo implementa **sin cambios** y los tests de contrato
 > (`tests/contract/`) se ejecutan igual contra las dos versiones. Un cambio posterior solo entra
 > con justificación escrita en este historial y en el registro de decisiones. Es **idéntico**
@@ -203,4 +203,4 @@ Una búsqueda en la que no responde **ningún** shard a tiempo devuelve, con `al
 | 2026-11-23 | Borrador inicial | — |
 | 2026-11-23 | `GET` admite `read_your_writes` con `min_seq`; `PATCH` reemplaza los metadatos completos; `distance` definida por métrica; detalle por shard en la búsqueda; `/v1/metrics` y `/v1/admin/status` | Aprobados con el plan técnico de F1, antes de implementar |
 | 2026-11-27 | La colección inexistente da 404 antes de comprobar permisos | Error más útil para el cliente; no revela nada que la configuración no publique ya |
-| 2026-11-28 | Límites (§1.1), orden de comprobaciones, campos de `/v1/health` y autenticación de `/v1/metrics` documentados tal como están implementados | Congelado de la versión 1 tras verificarla en el Compose (J2/J3) |
+| 2026-11-28 | Límites (§1.1), orden de comprobaciones, campos de `/v1/health` y autenticación de `/v1/metrics` documentados tal como están implementados | Congelado de la versión 1 tras verificarla en el Compose |

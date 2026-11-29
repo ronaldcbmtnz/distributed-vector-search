@@ -1,6 +1,6 @@
 # Arquitectura de la Fase 1 (sobre Ray)
 
-> ✅ **Completo** (T123). **Qué pide la metodología:** un diagrama con los **componentes
+> ✅ **Completo.** **Qué pide la metodología:** un diagrama con los **componentes
 > lógicos de la aplicación** y los **componentes relevantes del runtime Ray** de los que
 > dependen.
 

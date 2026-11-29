@@ -1,6 +1,6 @@
 """Phase-1 gateway entrypoint: `uvicorn dvs.api.main_ray:app`.
 
-Environment (docs/REPARTO_TAREAS.md §3.3):
+Environment (docs/interfaces_internas.md §3):
   DVS_CONFIG       path of the YAML configuration (required)
   DVS_RAY_ADDRESS  Ray address (for example "ray://ray-head:10001"), "auto", or "local"
   DVS_NAMESPACE    Ray namespace (default "dvs")

@@ -32,11 +32,11 @@ shards y no simula fallos ni respuestas parciales.
 | `src/dvs/api/`, `src/dvs/coordinator/` | API HTTP y coordinación |
 | `src/dvs/ray_impl/` | Actores y transporte de la Fase 1 |
 | `src/dvs/client/` | SDK Python y CLI `dvs` |
-| `tools/stub_server/` | Servidor simulado T119b |
+| `tools/stub_server/` | Servidor simulado del contrato |
 | `experiments/` | Datos, workloads, análisis y fault injection |
 | `deploy/ray/` | Dockerfile, Compose y configuraciones Ray |
 | `tests/unit/`, `tests/contract/`, `tests/integration/` | Pruebas unitarias, HTTP y de integración |
-| `docs/`, `.sdd/` | Documentación de tareas, Fase 1 y especificaciones locales |
+| `docs/` | Documentación: introducción, Fase 1, informe de arquitectura y Fase 3 |
 | `runs/` | Evidencia de experimentos; los resultados locales no se añaden a Git |
 
 ## Requisitos e instalación
@@ -221,7 +221,7 @@ reproduce con `experiments/campaign_f1.sh` (o `experiments/campaign_f1.sh <run_i
 algunas). La evidencia citada en `docs/fase1_ray/04_experimento_inicial.md` está en
 `experiments/results/f1/`.
 
-## Inyección de fallos (T120b)
+## Inyección de fallos
 
 Los fallos Docker/SO solo apuntan a contenedores etiquetados del proyecto Compose `dvs-f1`. La
 herramienta verifica esas etiquetas antes de actuar y registra solicitud, aplicación y recuperación
@@ -248,7 +248,7 @@ python -m experiments.faults --run-dir runs/fault-pause run --kind docker-pause 
 
 `netem` está limitado a los workers y necesita `NET_ADMIN`, concedido por el Compose. Solo añade
 una regla cuando la interfaz parte del qdisc por defecto y elimina únicamente la regla que creó.
-El modo `ray-delay` llama al gancho T120a ya implementado; es un retraso dentro del actor, no una
+El modo `ray-delay` llama al gancho de fallos interno de Ray (`dvs.ray_impl.faults`); es un retraso dentro del actor, no una
 degradación real de la red. No uses el stub para afirmar resultados de fallo Ray.
 
 Para una carga con retraso de shard en Ray, elige un `replica_id` mostrado por `info` y úsalo en
@@ -272,11 +272,12 @@ ejecutaron en el clúster real.
 
 ## Documentación del proyecto
 
-- [Plan de trabajo](docs/PLAN_DE_TRABAJO.md) y [reparto de tareas](docs/REPARTO_TAREAS.md).
+- [Introducción: el problema y las decisiones de diseño](docs/00_introduccion.md) e
+  [interfaces internas](docs/interfaces_internas.md).
 - [Contrato HTTP](docs/fase1_ray/01_contrato_api.md), [arquitectura Ray](docs/fase1_ray/02_arquitectura_ray.md)
   y [registro del experimento inicial](docs/fase1_ray/04_experimento_inicial.md).
 - [Despliegue Ray](deploy/ray/README.md), el [SDK y CLI](src/dvs/client/) y
-  [stub de T119b](tools/stub_server/README.md).
+  [stub del contrato](tools/stub_server/README.md).
 - [Declaración de uso de IA](ai_use.yaml).
 
 ## Uso de IA, terceros y licencias

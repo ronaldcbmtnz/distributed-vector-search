@@ -19,7 +19,7 @@ HTTP del gateway y muestra `ray status`. Además, una consulta al estado de Ray 
 exactamente cuatro nodos vivos antes de terminar correctamente. El gateway se conecta al servidor
 Ray Client del head (`DVS_RAY_ADDRESS=ray://ray-head:10001`); no ejecuta `ray start` ni agrega un
 quinto nodo.
-Este detalle mantiene la aceptación de T118 de cuatro nodos Ray (head + tres workers).
+Por eso el clúster tiene cuatro nodos Ray (head + tres workers), que es lo que comprueba `make up-ray`.
 
 Los servicios publican el gateway en `http://127.0.0.1:8080` por defecto, y el dashboard del head en
 `http://127.0.0.1:8265`. Los puertos GCS `6379` y Ray Client `10001` quedan disponibles solo dentro
