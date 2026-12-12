@@ -567,7 +567,7 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
   Cubre: REQ-7.3, REQ-7.6, D05 · hecho cuando: tests guionizados de seguidores atrasados, con
   huecos y con entradas divergentes (dep: R-04).
-- [ ] **R-06** ★ — **Red simulada determinista** (semilla): retraso, pérdida, duplicado,
+- [x] **R-06** ★ — **Red simulada determinista** (semilla): retraso, pérdida, duplicado,
   reordenamiento, partición y crash/restart que conserva solo lo persistido. Escenarios
   guionizados:
   - cae el líder → nuevo líder;
