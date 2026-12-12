@@ -580,7 +580,7 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
   Completeness, State Machine Safety) en cada paso de la simulación, más un fuzz con N semillas
   (rápido en `make test`; ≥ 500 semillas en un modo largo) · hecho cuando: 0 violaciones, y una
   mutación deliberada (p. ej. quitar la regla de la Figura 8) se detecta (dep: R-06).
-- [ ] **R-08** ★ — **API de propuesta y aplicación:**
+- [x] **R-08** ★ — **API de propuesta y aplicación:**
   - `propose(command)` → futuro con `(índice, término)`, que se resuelve al **aplicarse** la
     entrada;
   - si se pierde el liderazgo antes, falla con "resultado desconocido";
