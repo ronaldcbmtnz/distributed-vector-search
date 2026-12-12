@@ -127,10 +127,14 @@ nodes:
   - { node_id: n5, storage: "n5:7000", gateway: "n5:8080" }
 
 raft:
-  heartbeat_ms: 100
-  election_timeout_ms: [1000, 2000]   # aleatorio en el rango; se calibra en RJ-04
+  tick_ms: 50                  # el núcleo Raft cuenta el tiempo en ticks (feature 003)
+  heartbeat_ms: 100            # = 2 ticks
+  election_timeout_ms: [1000, 2000]   # = [20, 40) ticks, aleatorio; se calibra en RJ-04
   rpc_timeout_ms: 500
   max_entries_per_append: 256
+  max_uncommitted: 1000        # propuestas sin comprometer por grupo; más → overloaded
+  pre_vote: true               # una réplica aislada no sube su término (spec 003, REQ-1.8)
+  check_quorum: true           # un líder sin mayoría renuncia solo (spec 003, REQ-7.5)
 
 storage:
   data_dir: /data
@@ -286,7 +290,7 @@ message StatusRequest {
 message ReplicaState {
   string replica_id = 1;
   uint32 shard = 2;
-  string role = 3;                   // leader | follower | candidate
+  string role = 3;                   // leader | follower | pre_candidate | candidate
   bool ready = 4;
   uint64 term = 5;
   string leader_hint = 6;
@@ -318,12 +322,14 @@ message VoteRequest {
   string candidate_id = 4;
   uint64 last_log_index = 5;
   uint64 last_log_term = 6;
+  bool pre_vote = 7;                 // ronda de pre-voto: no cambia término ni voto de quien responde
 }
 
 message VoteReply {
   uint32 version = 1;
   uint64 term = 2;
   bool vote_granted = 3;
+  bool pre_vote = 4;
 }
 
 message AppendRequest {
@@ -335,6 +341,7 @@ message AppendRequest {
   uint64 prev_log_term = 6;
   repeated Entry entries = 7;        // vacío = heartbeat
   uint64 leader_commit = 8;
+  uint64 read_ctx = 9;               // ronda de ReadIndex (0 = ninguna); el seguidor la devuelve
 }
 
 message AppendReply {
@@ -344,6 +351,7 @@ message AppendReply {
   uint64 match_index = 4;            // success: último índice que coincide
   uint64 conflict_index = 5;         // !success: para retroceder nextIndex rápido
   uint64 conflict_term = 6;
+  uint64 read_ctx = 7;               // eco del read_ctx recibido
 }
 
 message DelayRequest {
@@ -465,14 +473,14 @@ F1 siguen funcionando.
 ```json
 {"map_version": 7,
  "nodes": [{"node_id": "n1", "pid": 0, "incarnation": "...", "reachable": true}],
- "replicas": [{"replica_id": "s0/n1", "shard": 0, "role": "leader|follower|candidate",
+ "replicas": [{"replica_id": "s0/n1", "shard": 0, "role": "leader|follower|pre_candidate|candidate",
                "ready": true, "term": 3, "leader_hint": "n1", "node_id": "n1", "pid": 0,
                "incarnation": "...", "last_index": 0, "commit_seq": 0, "applied_seq": 0,
                "elections": 0}]}
 ```
 
 Cambios en `core/model.py` y `coordinator/` (los hace Josué en J-03 y J-10, sin romper F1):
-- `ReplicaStatus.role` admite además `leader | follower | candidate`.
+- `ReplicaStatus.role` admite además `leader | follower | pre_candidate | candidate`.
 - `ReplicaStatus` gana `term`, `leader_hint`, `last_index` y `elections`, con valores por
   defecto.
 - `ShardSearchRequest` gana `consistency` (por defecto `eventual`).
@@ -491,7 +499,7 @@ Cambios en `core/model.py` y `coordinator/` (los hace Josué en J-03 y J-10, sin
 
 | Proceso | Eventos |
 |---|---|
-| storage (Ronald) | `storage.started` (con `recovered_entries` y `recovery_ms`), `raft.election_started`, `raft.vote_granted`, `raft.leader_elected`, `raft.stepped_down`, `raft.append_rejected`, `raft.truncated` (desde qué índice: **evidencia de reconciliación**), `replica.ready`, `replica.not_ready`, `write.committed`, `write.dedup_hit`, `write.timeout`, `write.leadership_lost`, `fault.set`, `fault.cleared` |
+| storage (Ronald) | `storage.started` (con `recovered_entries` y `recovery_ms`), `raft.pre_vote_started`, `raft.election_started`, `raft.vote_granted`, `raft.leader_elected`, `raft.stepped_down` (con `reason`: `check_quorum` = líder sin mayoría, `higher_term` = vio un término mayor), `raft.append_rejected`, `raft.truncated` (con `from_index`: **evidencia de reconciliación**), `replica.ready`, `replica.not_ready`, `write.committed`, `write.dedup_hit`, `write.timeout`, `write.leadership_lost`, `fault.set`, `fault.cleared` |
 | gateway (Josué) | `gateway.ready`, `leader.changed` (shard, viejo, nuevo, término), `write.done`, `write.not_leader_retry`, `search.done`, `search.hedge`, `search.stale_redirect`, `map.refresh_failed` |
 
 Nunca se registran claves de API ni vectores completos (REQ-9.3).
@@ -513,7 +521,7 @@ Nunca se registran claves de API ni vectores completos (REQ-9.3).
 |---|---|
 | **Ronald** | `src/dvs/native/raft/`, `src/dvs/native/replica.py`, `src/dvs/native/node/`, `tests/unit/native/raft/`, `tests/integration/native/` |
 | **Josué** | `proto/`, `src/dvs/native/proto/` (generado), `src/dvs/native/codec.py`, `src/dvs/native/persistence/` (salvo `api.py`, que es acuerdo), `src/dvs/native/transport.py`, `src/dvs/native/leaders.py`, `src/dvs/native/faults.py`, `src/dvs/native/probe.py`, `src/dvs/api/main_native.py`, `tools/fake_cluster/`, `deploy/native/`, `experiments/`, `src/dvs/client/`, `tests/contract/`, `tests/unit/native/{persistence,codec,transport,leaders}/` |
-| **Compartidos** (cambio avisado en el PR) | `src/dvs/core/model.py`, `src/dvs/coordinator/` (en F2 los cambia Josué y Ronald revisa), `src/dvs/config.py` (Josué), `src/dvs/api/app.py` (Josué), `pyproject.toml`, `Makefile` (una sección por persona), `docs/interfaces_internas.md` (Josué), `docs/00_introduccion.md` (Ronald), `src/dvs/native/persistence/api.py` (acuerdo A5) |
+| **Compartidos** (cambio avisado en el PR) | `src/dvs/core/model.py`, `src/dvs/coordinator/` (en F2 los cambia Josué y Ronald revisa), `src/dvs/config.py` (Josué), `src/dvs/api/app.py` (Josué), `pyproject.toml`, `Makefile` (una sección por persona), `docs/interfaces_internas.md` (Josué), `docs/00_introduccion.md` (Ronald), `src/dvs/native/persistence/api.py` y `tests/unit/native/log_store_contract.py` (acuerdo A5 y sus tests de contrato), `src/dvs/native/raft/messages.py` (mensajes Raft que traduce el codec de Josué) |
 
 **Ramas:** cada uno en la suya (`ronald_fs2`, `josue_fs2`), con PR pequeños a `main` que revisa el
 otro.
@@ -537,11 +545,11 @@ otro.
 
 Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
-- [ ] **R-03** ★ — Tipos y estado del nodo Raft + `MemoryLogStore` (implementa A5 en memoria y
+- [x] **R-03** ★ — Tipos y estado del nodo Raft + `MemoryLogStore` (implementa A5 en memoria y
   sobrevive al "reinicio" simulado conservando solo lo persistido). Materializar
   `persistence/api.py` literalmente desde A5 si aún no existe · hecho cuando: tests de la tienda
   en memoria (append contiguo, truncado, recarga).
-- [ ] **R-04** ★ — **Elección:**
+- [x] **R-04** ★ — **Elección:**
   - timeout aleatorio en el rango de la configuración (RNG y reloj inyectados);
   - `RequestVote` con la regla de "log al menos tan actualizado";
   - un voto por término, **persistido antes de responder**;
@@ -549,7 +557,7 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
   Cubre: REQ-7.5 · hecho cuando: tests de elección con votos divididos, candidato con log viejo
   rechazado y no doble voto tras un reinicio (P7) (dep: R-03).
-- [ ] **R-05** ★ — **Replicación y commit:**
+- [x] **R-05** ★ — **Replicación y commit:**
   - `AppendEntries` con `prev_log_index`/`prev_log_term`;
   - truncado de entradas en conflicto (reconciliación, evento `raft.truncated`);
   - `nextIndex`/`matchIndex` con retroceso rápido (`conflict_index`/`conflict_term`);
@@ -667,27 +675,40 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
     `dev`;
   - código generado **versionado** en `src/dvs/native/proto/` (así nadie necesita
     `grpcio-tools` con la red lenta), excluido de ruff y mypy;
-  - `src/dvs/native` añadido a mypy.
+  - mypy estricto: `pyproject.toml` ya incluye `src/dvs/native/raft` y
+    `src/dvs/native/persistence`; ampliar esa línea a todo `src/dvs/native` (sin reescribirla)
+    y excluir `src/dvs/native/proto`.
 
   Cubre: D14.
 - [ ] **J-03** ★ — **Codec** (`native/codec.py`): `WriteOp`, `ShardSearchRequest/Result`,
-  `GetResult` y `ReplicaStatus` ↔ protobuf.
+  `GetResult` y `ReplicaStatus` ↔ protobuf, y también los **mensajes Raft** que ya existen en
+  `src/dvs/native/raft/messages.py` (`VoteRequest`/`VoteReply` con `pre_vote`,
+  `AppendRequest`/`AppendReply` con `read_ctx`, `RaftEntry`) ↔ `Vote*`/`Append*`/`Entry` de A3.
+  Así el nodo de Ronald (R-11) solo tiene que llamar al codec.
+  - El comando de una entrada Raft es el `WriteOp` de A3 serializado: `encode_command(op) ->
+    bytes` y `decode_command(bytes) -> WriteOp`; `b""` es la no-op del líder.
   - Vectores `<f4` en bytes y metadatos en JSON canónico.
   - Filtro parseado ↔ JSON (añadir `filters.to_json`).
   - `DVSError` ↔ `Error`.
   - Los cambios del modelo de A7, sin romper F1: `RayShardTransport` y los fakes de tests se
     adaptan.
 
-  Hecho cuando: tests de ida y vuelta con hypothesis y vectores idénticos bit a bit (dep: J-02).
+  Hecho cuando: tests de ida y vuelta con hypothesis (también de los mensajes Raft) y vectores
+  idénticos bit a bit (dep: J-02).
 - [ ] **J-04** ★ — **Configuración F2:** secciones `nodes`, `raft`, `storage`, `node` y `gateway`
   de A2 en `config.py` (opcionales) + `deploy/native/config.native.yaml`. Validaciones:
   - ids de nodo únicos;
   - RF ≤ número de nodos;
-  - `heartbeat_ms` muy por debajo del mínimo de elección;
-  - rango de elección válido.
+  - las mismas reglas que `RaftConfig` (`src/dvs/native/raft/config.py`), pero en ms:
+    `tick_ms ≥ 1`, latido ≥ 1 tick y por debajo del mínimo de elección, mínimo < máximo,
+    `max_entries_per_append ≥ 1`, `max_uncommitted ≥ 1`;
+  - un método `raft_ticks()` que devuelva `(heartbeat_ticks, (min, max))` redondeando hacia
+    arriba, para que el nodo construya su `RaftConfig` sin repetir la conversión.
 
   Hecho cuando: el YAML de F1 sigue validando y los incoherentes se rechazan.
-- [ ] **J-05** ★ — **Log durable** (`native/persistence/`), con `FileLogStore` que implementa A5:
+- [ ] **J-05** ★ — **Log durable** (`native/persistence/`), con `FileLogStore` que implementa A5.
+  La interfaz ya está en el repo (`persistence/api.py`, no se toca) y `MemoryLogStore`
+  (`native/raft/memory_store.py`) es el comportamiento de referencia:
   - registro `[longitud | crc32 | índice | término | comando]`;
   - `append` con **un `fsync` por llamada**;
   - `truncate_from` durable;
@@ -695,12 +716,17 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
   - `hardstate.json` atómico (tmp + `fsync` + `rename` + `fsync` del directorio).
 
   Cubre: D10, REQ-7.3 · hecho cuando:
+  - pasa los tests de contrato de `tests/unit/native/log_store_contract.py`: una clase de test
+    que hereda `LogStoreContract` e implementa `make_store()` (directorio temporal) y
+    `reopen()` (instancia nueva sobre el mismo directorio);
   - test que corta el fichero en **cada byte** de la última entrada y recupera el prefijo válido;
   - test con un subproceso matado con `kill -9` en mitad de appends;
   - test de que el `fsync` se llama antes de volver.
-- [ ] **J-06** — **Coste del `fsync`:** medir su latencia en el contenedor sobre el volumen y,
-  si hace falta, *group commit* (varias entradas por `fsync`). Resultado anotado para RJ-04
-  (P1) (dep: J-05).
+- [ ] **J-06** — **Coste del `fsync`:** medir su latencia en el contenedor sobre el volumen. La
+  unidad que importa es un `Ready` del núcleo: hasta tres llamadas durables seguidas
+  (`truncate_from`, `append` de un lote y `save_hard_state`), aunque lo normal en el líder es un
+  solo `append` con todas las propuestas acumuladas. Si hace falta, *group commit* (varias
+  entradas por `fsync`). Resultado anotado para RJ-04 (P1) (dep: J-05).
 - [ ] **J-07** — **Snapshot local** (P1):
   - `export_state`/`import_state` de `ShardCore` y `VectorStore` (vectores, metadatos, tabla de
     dedup, `applied_seq`);
@@ -796,7 +822,9 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
   - `durability_check` con el formato de A7;
   - **tiempo de failover por shard** (fallo → primera escritura aceptada) y **tiempo hasta
     `replica.ready`**;
-  - elecciones contadas desde logs y `Status`;
+  - elecciones contadas desde logs y `Status` (`raft.election_started`), renuncias de líderes
+    sin mayoría (`raft.stepped_down` con `reason = check_quorum`) y truncados
+    (`raft.truncated`): son la evidencia de RJ-07;
   - esqueleto de `experiments/campaign_f2.sh`.
 
   Cubre: REQ-7.4, REQ-10.3 · hecho cuando: una ejecución completa contra el Compose con nodos
@@ -839,8 +867,8 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
 | Tarea | Usa | Por qué no bloquea |
 |---|---|---|
-| R-11 (proceso nodo) | J-02 (proto generado), J-03 (codec), J-04 (config) | Son las primeras tareas de Josué y R-11 llega tras ocho tareas de Raft puro. Si aun así faltaran, Ronald genera el proto en local desde A3 sin versionarlo |
-| R-03 y J-05 | `persistence/api.py` | Texto literal en A5: el primero que lo necesite lo crea; si los dos lo hacen, git fusiona sin conflicto |
+| R-11 (proceso nodo) | J-02 (proto generado), J-03 (codec, incluidos los mensajes Raft), J-04 (config y `raft_ticks()`) | Son las primeras tareas de Josué y R-11 llega tras ocho tareas de Raft puro. Si aun así faltaran, Ronald genera el proto en local desde A3 sin versionarlo |
+| J-03 y J-05 | `raft/messages.py`, `persistence/api.py` y `log_store_contract.py` (de Ronald) | **Ya están en el repo** (R-03 a R-05 hechas): Josué parte de ellos |
 | — | Gateway, Compose, inyector, checker y harness de Josué | No usan nada de Ronald: trabajan contra el clúster falso |
 | — | Raft, réplica y nodo de Ronald | No usan nada de Josué salvo lo de la primera fila: se prueban con la red simulada y la tienda en memoria |
 
@@ -880,8 +908,10 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
 - [ ] **RJ-06** ★ — **Recuperación:** el nodo caído vuelve, se pone al día solo y queda listo; se
   mide el tiempo hasta `replica.ready` con el dataset grande · cubre: REQ-7.4 (dep: RJ-05).
 - [ ] **RJ-07** ★ — **Partición 2|3 + heal y líder zombi:** la minoría no confirma y sigue
-  sirviendo `eventual`; tras el heal, sus entradas no confirmadas se truncan (`raft.truncated`) ·
-  cubre: REQ-7.5, REQ-7.6 (dep: RJ-05).
+  sirviendo `eventual`; el líder aislado renuncia solo (`raft.stepped_down` con
+  `check_quorum`); tras el heal, sus entradas no confirmadas se truncan (`raft.truncated`) y
+  ninguna réplica aislada provoca una elección al volver (pre-voto: 0 `raft.election_started`
+  en el lado sano tras el heal) · cubre: REQ-7.5, REQ-7.6 (dep: RJ-05).
 
 ### 7.3 Informe y Entrega 2
 
