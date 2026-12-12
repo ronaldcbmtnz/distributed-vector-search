@@ -15,6 +15,7 @@ from dvs.native.raft.config import RaftConfig
 from dvs.native.raft.memory_store import MemoryLogStore
 from dvs.native.raft.messages import Message, VoteReply
 from dvs.native.raft.node import RaftEvent, RaftNode, ReadState, Ready
+from dvs.native.raft.proposals import ProposalTracker, Resolution
 
 MEMBERS = ("n1", "n2", "n3", "n4", "n5")
 
@@ -47,6 +48,8 @@ class Net:
         self.reads: dict[str, list[ReadState]] = {m: [] for m in self.members}
         self.dropped: dict[str, list[object]] = {m: [] for m in self.members}
         self.events: list[RaftEvent] = []
+        self.trackers: dict[str, ProposalTracker] = {}
+        self.outcomes: dict[str, list[Resolution]] = {m: [] for m in self.members}
         self.down: set[str] = set()
         self.blocked: set[frozenset[str]] = set()  # pairs that cannot talk
         for m in self.members:
@@ -64,6 +67,7 @@ class Net:
         rng = random.Random(f"{self.seed}-{m}-{len(self.events)}")
         self.nodes[m] = RaftNode(cfg(m, self.members, **self.config), rng, hard, entries)
         self.applied[m] = []
+        self.trackers[m] = ProposalTracker()  # in-flight proposals die with the process
         self.down.discard(m)
         return self.nodes[m]
 
@@ -104,6 +108,7 @@ class Net:
         if rd.hard_state is not None:
             store.save_hard_state(rd.hard_state)
         self.applied[m].extend(rd.committed)
+        self.outcomes[m].extend(self.trackers[m].resolve(rd))
         self.reads[m].extend(rd.read_states)
         self.dropped[m].extend(rd.dropped_reads)
         self.events.extend(rd.events)
@@ -138,6 +143,16 @@ class Net:
                 return
             self.deliver(msgs, keep)
         raise AssertionError("network did not settle")
+
+    def propose(self, m: str, command: bytes) -> tuple[int, int]:
+        """Propose on `m` and track its outcome, as the real driver will (REQ-4.2, 4.3)."""
+        index, term = self.nodes[m].propose(command)
+        self.trackers[m].add(index, term)
+        return index, term
+
+    def outcome(self, m: str, index: int) -> str | None:
+        found = [r.outcome for r in self.outcomes[m] if r.index == index]
+        return found[-1] if found else None
 
     def tick(self, m: str, n: int = 1) -> None:
         for _ in range(n):
