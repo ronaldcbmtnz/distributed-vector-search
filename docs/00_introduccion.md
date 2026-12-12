@@ -250,6 +250,11 @@ lo comprobamos**.
   - 5 copias. Unos 51 MB por copia con 100 000 × 128 floats: asumible.
   - Si un nodo muere para siempre, el shard queda con 4 réplicas hasta que vuelva. El
     reemplazo dinámico (cambio de membresía de Raft) es una extensión.
+  - **Ventana de failover (C1, cerrada el 2026-12-12):** mientras un shard elige líder, sus
+    escrituras devuelven `unavailable` (503, reintentable) y el SDK reintenta con el mismo
+    `request_id`. La ventana solo afecta a ese shard, está acotada por `T_FAILOVER` ≤ 10 s y
+    no interrumpe las búsquedas. Cero interrupción no es alcanzable con un único líder por
+    shard: un líder caído no se distingue de uno lento sin esperar un timeout.
   - Hay que justificar en el informe la diferencia con el esquema de las conferencias. Se
     compara con B en el registro de decisiones.
 - **Detalles que se derivan:**
