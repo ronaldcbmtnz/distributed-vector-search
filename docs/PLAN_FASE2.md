@@ -587,7 +587,7 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
   - callback de aplicación en orden estricto y `applied ≤ commit` siempre.
 
   Hecho cuando: tests de propuesta con cambio de líder a mitad (dep: R-05).
-- [ ] **R-09** ★ — **ReadIndex** para `strong`: el líder registra `commitIndex`, confirma que sigue
+- [x] **R-09** ★ — **ReadIndex** para `strong`: el líder registra `commitIndex`, confirma que sigue
   siéndolo con una ronda de heartbeats a la mayoría y espera `applied ≥ readIndex` (requiere la
   no-op del término comprometida) · cubre: REQ-4.3, G7 · hecho cuando: test de que un líder
   aislado no sirve una lectura `strong` obsoleta (dep: R-08).
