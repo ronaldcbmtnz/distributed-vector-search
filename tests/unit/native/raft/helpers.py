@@ -52,6 +52,7 @@ class Net:
         self.outcomes: dict[str, list[Resolution]] = {m: [] for m in self.members}
         self.down: set[str] = set()
         self.blocked: set[frozenset[str]] = set()  # pairs that cannot talk
+        self.observers: list[Callable[[Net], None]] = []  # e.g. the invariant checker
         for m in self.members:
             store = MemoryLogStore()
             entries = (logs or {}).get(m, [])
@@ -113,6 +114,8 @@ class Net:
         self.dropped[m].extend(rd.dropped_reads)
         self.events.extend(rd.events)
         node.advance(rd)
+        for observe in self.observers:
+            observe(self)
         return rd
 
     def flush(self, m: str) -> list[Message]:

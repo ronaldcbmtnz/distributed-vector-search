@@ -436,11 +436,11 @@ class RaftNode:
         self._reset_election_timer()
         self._ticks_since_leader = 0
 
-        if req.prev_log_index > self.log.last_index:
-            self._reject(src, req, self.log.last_index + 1, 0)
-            return
-        prev_term = self.log.term_at(req.prev_log_index)
-        if prev_term != req.prev_log_term:
+        if not self._matches_prev(req.prev_log_index, req.prev_log_term):
+            if req.prev_log_index > self.log.last_index:
+                self._reject(src, req, self.log.last_index + 1, 0)
+                return
+            prev_term = self.log.term_at(req.prev_log_index)
             first = self.log.first_index_of_term(prev_term)
             self._reject(src, req, first if first is not None else req.prev_log_index, prev_term)
             return
@@ -456,6 +456,10 @@ class RaftNode:
         # An old, reordered message can carry a smaller match: commit never moves back.
         self.commit_index = max(self.commit_index, min(req.leader_commit, match))
         self._send(src, AppendReply(self.term, True, match, read_ctx=req.read_ctx))
+
+    def _matches_prev(self, index: int, term: int) -> bool:
+        """AppendEntries consistency check: this log holds (index, term) (REQ-3.1)."""
+        return index <= self.log.last_index and self.log.term_at(index) == term
 
     def _reject(
         self, src: str, req: AppendRequest, conflict_index: int, conflict_term: int

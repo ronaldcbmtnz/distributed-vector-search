@@ -576,7 +576,7 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
   - líder zombi (P4).
 
   Hecho cuando: todos verdes en `make test` sin sleeps (dep: R-05).
-- [ ] **R-07** ★ — **Checker de invariantes** (Election Safety, Log Matching, Leader
+- [x] **R-07** ★ — **Checker de invariantes** (Election Safety, Log Matching, Leader
   Completeness, State Machine Safety) en cada paso de la simulación, más un fuzz con N semillas
   (rápido en `make test`; ≥ 500 semillas en un modo largo) · hecho cuando: 0 violaciones, y una
   mutación deliberada (p. ej. quitar la regla de la Figura 8) se detecta (dep: R-06).

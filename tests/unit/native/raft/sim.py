@@ -30,6 +30,7 @@ from dvs.native.raft.messages import Message
 from dvs.native.raft.node import NotLeader, RaftEvent, RaftNode, Ready, TooManyPending
 from dvs.native.raft.proposals import ProposalTracker, Resolution
 from tests.unit.native.raft.helpers import MEMBERS, cfg
+from tests.unit.native.raft.invariants import InvariantChecker
 
 Observer = Callable[["Sim"], None]
 
@@ -56,6 +57,7 @@ class Sim:
         delay: tuple[int, int] = (1, 3),
         loss: float = 0.0,
         duplicate: float = 0.0,
+        check: bool = True,
         **raft: object,
     ) -> None:
         self.members = tuple(members)
@@ -83,6 +85,10 @@ class Sim:
         self.dropped = 0
         for m in self.members:
             self._start(m)
+        # Every simulated run checks the Raft invariants after every tick (R-07a).
+        self.checker = InvariantChecker() if check else None
+        if self.checker is not None:
+            self.observers.append(self.checker)
 
     # ───────────────────────────── lifecycle ─────────────────────────────
 

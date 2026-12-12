@@ -14,7 +14,7 @@ COMPOSE ?= docker compose -f deploy/ray/docker-compose.yml
 
 .DEFAULT_GOAL := help
 .PHONY: help venv install test lint format typecheck check clean \
-        test-integration run-ray-local \
+        test-integration test-raft-long run-ray-local \
         data stub test-contract up-ray down-ray exp
 
 help: ## Lista los targets
@@ -50,6 +50,9 @@ clean: ## Borra cachés
 # ───────────────────────── sistema ─────────────────────────
 test-integration: ## Tests de integración con Ray local
 	$(PY) -m pytest tests/integration -m integration
+
+test-raft-long: ## Fuzz del núcleo Raft con 500 semillas (checker de invariantes en cada tick)
+	DVS_RAFT_SEEDS=500 $(PY) -m pytest tests/unit/native/raft/test_fuzz.py -q
 
 run-ray-local: ## Gateway + Ray local (en proceso) en :8080; logs en runs/local
 	DVS_CONFIG=deploy/ray/config.local.yaml DVS_RAY_ADDRESS=local DVS_RUN_DIR=runs/local \
