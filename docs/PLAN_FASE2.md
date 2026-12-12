@@ -528,7 +528,7 @@ otro.
   por nivel)** en `.sdd/`: spec, plan y tasks, con el Constitution Check. Persistencia y gateway
   quedan fuera de estas features (son de Josué) · hecho cuando: los dos planes están aprobados y
   citan los acuerdos A3, A4 y A5.
-- [ ] **R-02** — Cerrar **C1** (ventana de failover): las escrituras del shard afectado fallan
+- [x] **R-02** — Cerrar **C1** (ventana de failover): las escrituras del shard afectado fallan
   con 503 reintentable durante la elección, acotada por `T_FAILOVER` ≤ 10 s. Preguntar al
   profesor si hace falta (antiguo T007). Registrarlo en la spec 001 (REQ-7.2) y en
   `00_introduccion.md` · cubre: REQ-7.2.
