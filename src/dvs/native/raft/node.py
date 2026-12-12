@@ -131,6 +131,9 @@ class RaftNode:
         self.commit_index = applied
         self.applied = applied
         self.elections = 0
+        # Highest commit index announced by a valid leader to this incarnation (feature 004 uses it
+        # to decide when a restarted replica has caught up and may serve reads).
+        self.known_commit = 0
 
         # Durability bookkeeping (what the driver has already persisted).
         self._persisted_hard = hard_state
@@ -166,6 +169,11 @@ class RaftNode:
         self._read_seq = 0
 
     # ───────────────────────────── public API ─────────────────────────────
+
+    @property
+    def noop_index(self) -> int:
+        """Index of the no-op this member appended when it last became leader (0: never)."""
+        return self._noop_index
 
     @property
     def status(self) -> RaftStatus:
@@ -435,6 +443,7 @@ class RaftNode:
             self._become_follower(req.term, src)
         self._reset_election_timer()
         self._ticks_since_leader = 0
+        self.known_commit = max(self.known_commit, req.leader_commit)
 
         if not self._matches_prev(req.prev_log_index, req.prev_log_term):
             if req.prev_log_index > self.log.last_index:

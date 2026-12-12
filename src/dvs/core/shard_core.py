@@ -102,6 +102,16 @@ class ShardCore:
         self.applied_seq = seq
         return result
 
+    def apply_noop(self, seq: int) -> None:
+        """Consume position `seq` without changing any state (phase 2: a Raft leader's no-op).
+
+        The write token is the position in the shard's history, so empty entries must advance
+        `applied_seq` too, in the same strict order as `apply`.
+        """
+        if seq != self.applied_seq + 1:
+            raise ValueError(f"out-of-order apply: got seq {seq}, expected {self.applied_seq + 1}")
+        self.applied_seq = seq
+
     # ───────────────────────────── reads ─────────────────────────────
 
     def search(self, collection: str, query: Vector, k: int, flt: Filter | None) -> list[Hit]:

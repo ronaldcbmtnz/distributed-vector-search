@@ -594,7 +594,7 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
 ### 3.3 Bloque R-B — Réplica y proceso nodo
 
-- [ ] **R-10** ★ — **Réplica de shard** (`native/replica.py`): Raft + `ShardCore` + dedup en el
+- [x] **R-10** ★ — **Réplica de shard** (`native/replica.py`): Raft + `ShardCore` + dedup en el
   líder (tabla aplicada + tabla en vuelo, como en F1) + timeout de escritura + niveles de
   lectura:
   - `eventual`: réplica lista con su prefijo aplicado;
@@ -619,13 +619,13 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
   Cubre: D10, D12, D13, D14 · (usa: J-02, J-03, J-04; si aún no están, `make proto` local desde
   A3) (dep: R-10).
-- [ ] **R-12** ★ — **Respuestas según A4:** `not_leader` + pista, `stale`, `unserved`,
+- [x] **R-12** ★ — **Respuestas según A4** (a nivel de réplica; su traducción a gRPC entra en R-11): `not_leader` + pista, `stale`, `unserved`,
   `not_ready`, errores por operación y `deadline_exceeded` cuando el resultado es desconocido ·
   hecho cuando: un test por fila de A4 contra un nodo local (dep: R-11).
-- [ ] **R-13** — **Observabilidad del nodo:** eventos de A8 con `term`, `seq`, `incarnation` y
+- [x] **R-13** — **Observabilidad del nodo** (a nivel de réplica; el `Status` por gRPC entra en R-11): eventos de A8 con `term`, `seq`, `incarnation` y
   `role`; `Status` con el estado de A3 (incluido el contador `elections` y `queue_depth`) ·
   cubre: REQ-10.1, 10.2, 10.5, D17 (dep: R-11).
-- [ ] **R-14** — **Ganchos de fallo del lado servidor:** `Admin.InjectDelay` por shard y por
+- [x] **R-14** — **Ganchos de fallo del lado servidor** (estado y efecto en la réplica; el servicio `Admin` por gRPC entra en R-11): `Admin.InjectDelay` por shard y por
   operación (`block`/`async`), `DropPeers` y `ClearFaults`, solo con `fault_injection.enabled` ·
   hecho cuando: tests locales de cada gancho (dep: R-11).
 - [ ] **R-15** ★ — **Integración nativa local** (`make test-native`, marca `native`): 5 procesos
