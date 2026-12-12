@@ -63,5 +63,5 @@ known-first-party = ["dvs", "tools", "experiments"]
 # ───────────────────────── mypy ─────────────────────────
 [tool.mypy]
 python_version = "3.12"
-files = ["src/dvs/core", "src/dvs/coordinator"]
+files = ["src/dvs/core", "src/dvs/coordinator", "src/dvs/native/raft", "src/dvs/native/persistence"]
 strict = true
