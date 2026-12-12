@@ -1,0 +1,975 @@
+# Plan de trabajo — Fase 2 (sistema nativo sin Ray + informe)
+
+> Reparto de **toda la Fase 2** entre los dos integrantes, en dos líneas de trabajo que avanzan
+> **sin esperar la una a la otra**. Lo que necesita las piezas de ambos va al final (§7).
+>
+> - **Línea R — Ronald:** consenso y nodo de almacenamiento. Todo lo que hay **debajo** del
+>   transporte: Raft por shard, réplica, lecturas por nivel y proceso nodo.
+> - **Línea J — Josué:** todo lo que hay **encima y alrededor**: contrato gRPC y codec,
+>   persistencia en disco, gateway nativo, SDK, despliegue de 5 nodos, inyección de fallos y
+>   verificación.
+>
+> Cada tarea se marca `[x]` al terminarla, en el mismo PR que la cierra. Calendario oficial en
+> [`README.md`](README.md): **Entrega 2 (informe) el 1 ene 2027**; defensa según el calendario.
+
+## 0. Cómo usar este plan
+
+**Leyenda:**
+- `★` = imprescindible para la defensa. Lo que no lleva ★ es lo primero que se recorta.
+- `(dep: X)` = depende de otra tarea **de la misma línea**.
+- `(usa: X)` = usa algo de la otra línea. Solo pasa en los casos de la §6, y está ordenado para
+  que no bloquee.
+- `cubre:` = requisito de la spec (`REQ-x.y`) o decisión (`Dnn`) de
+  [`00_introduccion.md`](00_introduccion.md).
+
+**Definición de "hecho"** (la de la constitución del proyecto):
+1. Pasan sus tests y los que ya existían (`make check`).
+2. Si cambió un comportamiento, se actualiza la spec o el documento correspondiente.
+3. `ruff` no da avisos.
+4. Los logs del camino nuevo llevan los IDs acordados (§2, A8).
+5. Está marcada aquí.
+6. El PR lo revisó **el otro** integrante.
+
+**Reglas de la fase:**
+- **Ray prohibido en runtime.** Nada en `src/dvs/native/` ni en `api/main_native.py` importa
+  `ray`, y un test lo comprueba (J-11). Tampoco etcd, ZooKeeper ni brokers.
+- **No romper la Fase 1.** `make check` y `make test-integration` (Ray) siguen verdes: hacen
+  falta para la comparación Ray/nativo de la Fase 3.
+- **Contrato congelado.** [`fase1_ray/01_contrato_api.md`](fase1_ray/01_contrato_api.md) no se
+  toca. Los tests de contrato pasan **sin cambios** contra la Fase 2.
+- **Nunca confirmar una escritura antes de persistirla en la mayoría (3 de 5). Nunca un parcial
+  sin marcar. Toda espera con timeout.**
+- **Cada PR lo revisa el otro.** Los dos defienden el sistema completo, así que leer el código
+  del otro también es parte del trabajo.
+- **Cambiar un acuerdo (§2):** PR que toque solo ese acuerdo; se implementa cuando el otro lo
+  aprueba.
+
+### Pendientes heredados de la Fase 1
+
+- [ ] **F1-a** — Comprobar que el issue de la Entrega 1 está abierto (tema, nombres y grupos,
+  enlace) y marcar la casilla que falta en [`fase1_ray/README.md`](fase1_ray/README.md).
+
+---
+
+## 1. Reparto en una página
+
+| | **Línea R — Ronald** | **Línea J — Josué** |
+|---|---|---|
+| Qué construye | Raft por shard (elección, replicación, commit, ReadIndex), réplica de shard (Raft + `ShardCore` + dedup + lecturas por nivel), proceso nodo gRPC | Proto y codec, configuración F2, log durable con `fsync`, clúster falso, transporte gRPC, seguimiento de líderes, gateway nativo, SDK con failover, Compose de 5 nodos, inyector de fallos, checker de historias, harness F2 |
+| Contra qué prueba (sin el otro) | Red simulada determinista + tienda de log en memoria + 5 nodos locales | Clúster falso (nodos gRPC en memoria, como el stub de F1) + Compose con nodos falsos |
+| Hito propio | **HR**: Raft probado (invariantes verdes con muchas semillas) y 5 nodos locales que sobreviven a la caída del líder | **HJ**: contrato verde contra gateway + clúster falso, y Compose de 5 nodos con fallos dobles inyectables |
+| Informe (secciones propias) | §3.3–3.5 (fichas de nodo, Raft y máquina de estados), §5.1–5.2, §6 | §1, §2, §3.1, §3.2, §3.6, §3.7 |
+| Carpetas | `native/raft/`, `native/replica.py`, `native/node/`, sus tests | `proto/`, `native/{proto,codec,persistence,transport,leaders,faults}`, `api/main_native.py`, `tools/fake_cluster/`, `deploy/native/`, `experiments/`, `client/`, `tests/contract/` |
+
+**Por qué este corte.** El coordinador de F1 (`coordinator/`) ya habla con "un shard remoto" a
+través de una interfaz (`ShardTransport`). En F2 solo cambia lo que hay detrás. La frontera entre
+las dos líneas es el **contrato gRPC** (A3) y la **interfaz de persistencia** (A5). Los dos están
+escritos aquí, en el plan, así que ninguno espera a que el otro los defina:
+- Ronald prueba su nodo sin gateway real (red simulada y llamadas gRPC directas).
+- Josué prueba su gateway sin Raft (clúster falso).
+- La persistencia real de Josué se enchufa al Raft de Ronald al final, porque los dos programan
+  contra la misma interfaz.
+
+**Hitos de la fase:**
+
+| Hito | Criterio de salida | Línea |
+|---|---|---|
+| HR — Raft probado | R-03 a R-09 verdes; checker de invariantes sin violaciones con ≥ 500 semillas | R |
+| HJ — Plataforma lista | J-11 (contrato verde contra el clúster falso) y J-14 (fallos dobles en el Compose) | J |
+| H4 — Sistema nativo funcional | Contrato **sin cambios** verde contra F2 real en 5 nodos (RJ-03) | R + J |
+| H5 — **Entrega 2** | Informe completo + issue en GitHub (RJ-11), **1 ene 2027** | R + J |
+| H6 — Dos fallos verificados | Clases de pares con evidencia y 0 escrituras confirmadas perdidas (RJ-05 a RJ-07) | R + J |
+
+---
+
+## 2. Acuerdos de interfaz de la Fase 2
+
+Son la **única** superficie de contacto entre las dos líneas. Lo que está aquí no se cambia sin
+avisar (regla de §0).
+
+**Regla de materialización.** Los bloques de código de A3 y A5 se copian **literalmente** al
+repositorio. Si los dos lo hacen por su cuenta, git fusiona sin conflicto (el contenido es
+idéntico), así que nadie espera al otro para empezar.
+
+### A1. Topología, nombres y puertos
+
+| Pieza | Acuerdo |
+|---|---|
+| Nodos | 5: `n1`..`n5`. Un contenedor por nodo con **dos procesos**: `storage` y `gateway` (D19) |
+| Shards | `S = 8` por defecto (configurable; se calibra en RJ-04). RF = 5: cada nodo aloja **una réplica de cada shard** |
+| Identificadores | `replica_id = "s{shard}/{node_id}"` (p. ej. `s3/n2`). `node_id` estable; `incarnation` nueva (UUID) en cada arranque de proceso |
+| Posición de historia | `seq` del contrato = **índice del log de Raft**. `commit_seq` = commitIndex, `applied_seq` = lastApplied |
+| Puertos (dentro del contenedor) | storage gRPC `7000`; gateway HTTP `8080` |
+| Puertos publicados | gateways en `127.0.0.1:8081`..`8085`; storage no se publica |
+| Datos | Volumen por nodo en `/data`: `/data/s{shard}/raft.log`, `hardstate.json` y `snapshot.bin` (este último, P1) |
+| Evidencia | `./runs` montado en `/runs`; `DVS_RUN_DIR=/runs/<run_id>`, como en F1 |
+| PIDs | El supervisor del contenedor escribe `/run/dvs/storage.pid` y `/run/dvs/gateway.pid` (para `kill -9` de un proceso) |
+| Proyecto Compose | `dvs-f2` (el inyector solo actúa sobre contenedores con esa etiqueta) |
+
+### A2. Configuración F2 (YAML)
+
+Mismo fichero para todos los nodos (`deploy/native/config.native.yaml`). Las secciones de F1
+(`timeouts_ms`, `limits`, `admission`, `collections`, `api_keys`, `fault_injection`) se
+mantienen **iguales**. Las nuevas son opcionales en el modelo, así que el YAML de F1 sigue
+validando.
+
+```yaml
+cluster:
+  num_shards: 8
+  replication_factor: 5        # = número de nodos
+  write_quorum: null           # null = mayoría (3)
+
+nodes:
+  - { node_id: n1, storage: "n1:7000", gateway: "n1:8080" }
+  - { node_id: n2, storage: "n2:7000", gateway: "n2:8080" }
+  - { node_id: n3, storage: "n3:7000", gateway: "n3:8080" }
+  - { node_id: n4, storage: "n4:7000", gateway: "n4:8080" }
+  - { node_id: n5, storage: "n5:7000", gateway: "n5:8080" }
+
+raft:
+  heartbeat_ms: 100
+  election_timeout_ms: [1000, 2000]   # aleatorio en el rango; se calibra en RJ-04
+  rpc_timeout_ms: 500
+  max_entries_per_append: 256
+
+storage:
+  data_dir: /data
+  fsync: true                  # false SOLO en tests unitarios
+  snapshot_every: 0            # 0 = sin snapshots (J-07 es P1)
+
+node:
+  command_queue: 1000          # por réplica; llena → overloaded
+
+gateway:
+  status_poll_ms: 1000         # sondeo de Status para conocer líderes
+  leader_retry: 1              # reintentos con la pista not_leader dentro del plazo
+```
+
+### A3. Contrato gRPC interno (`proto/dvs/v1/internal.proto`)
+
+```proto
+// Contrato interno de la Fase 2: gateway → storage y storage ↔ storage.
+// Reglas: no se reutilizan ni se borran números de campo; todo mensaje lleva `version` (= 1).
+syntax = "proto3";
+
+package dvs.v1;
+
+// ── gateway → storage ──────────────────────────────────────────────
+service ShardNode {
+  rpc Write(WriteRequest) returns (WriteReply);
+  rpc Search(SearchRequest) returns (SearchReply);
+  rpc Get(GetRequest) returns (GetReply);
+  rpc Status(StatusRequest) returns (StatusReply);
+}
+
+// ── storage ↔ storage: un grupo Raft por shard ─────────────────────
+service Raft {
+  rpc RequestVote(VoteRequest) returns (VoteReply);
+  rpc AppendEntries(AppendRequest) returns (AppendReply);
+}
+
+// ── ganchos de fallos: solo si fault_injection.enabled ─────────────
+service Admin {
+  rpc InjectDelay(DelayRequest) returns (AdminReply);
+  rpc DropPeers(DropRequest) returns (AdminReply);   // solo tests locales; en Docker, iptables
+  rpc ClearFaults(ClearRequest) returns (AdminReply);
+}
+
+message Vector {
+  uint32 dim = 1;
+  bytes data = 2;                    // float32 little-endian ('<f4'), dim * 4 bytes
+}
+
+message WriteOp {
+  string kind = 1;                   // upsert | insert | update | delete
+  string collection = 2;
+  string id = 3;
+  string request_id = 4;
+  Vector vector = 5;                 // ausente: delete, o update sin vector
+  optional bytes metadata_json = 6;  // JSON canónico; ausente: delete, o update sin metadatos
+  bytes fingerprint = 7;
+}
+
+message Error {
+  string code = 1;                   // código del contrato: invalid_argument, idempotency_conflict, ...
+  string message = 2;
+}
+
+message WriteResult {
+  string status = 1;                 // ok | already_exists | not_found | idempotency_conflict
+  uint32 shard = 2;
+  uint64 seq = 3;                    // índice del log de Raft = token
+  string id = 4;
+  optional bool created = 5;
+  optional bool existed = 6;
+}
+
+message OpOutcome {
+  oneof outcome {
+    WriteResult result = 1;
+    Error error = 2;
+  }
+}
+
+message WriteRequest {
+  uint32 version = 1;
+  uint32 shard = 2;
+  repeated WriteOp ops = 3;          // todas del mismo shard
+  uint32 timeout_ms = 4;             // plazo del líder para confirmar
+}
+
+message WriteReply {
+  uint32 version = 1;
+  string status = 2;                 // ok | not_leader | not_ready
+  string leader_hint = 3;            // node_id del líder, si se conoce (status = not_leader)
+  uint64 term = 4;
+  repeated OpOutcome outcomes = 5;   // mismo orden que ops (solo con status = ok)
+}
+
+message SearchRequest {
+  uint32 version = 1;
+  string query_id = 2;
+  uint32 shard = 3;
+  string collection = 4;
+  Vector vector = 5;
+  uint32 k = 6;
+  bytes filter_json = 7;             // filtro ya validado, en la sintaxis del contrato; vacío = sin filtro
+  string consistency = 8;            // eventual | read_your_writes | strong
+  uint64 min_seq = 9;                // read_your_writes: token de ese shard
+}
+
+message Hit {
+  string id = 1;
+  double dist = 2;
+  bytes metadata_json = 3;
+  uint64 version = 4;
+}
+
+message SearchReply {
+  uint32 version = 1;
+  string status = 2;                 // ok | stale | unserved | not_leader
+  uint32 shard = 3;
+  string replica_id = 4;             // "s{shard}/{node_id}"
+  uint64 applied_seq = 5;
+  repeated Hit hits = 6;
+  double latency_ms = 7;
+  string leader_hint = 8;
+  uint64 term = 9;
+}
+
+message GetRequest {
+  uint32 version = 1;
+  uint32 shard = 2;
+  string collection = 3;
+  string id = 4;
+  string consistency = 5;
+  uint64 min_seq = 6;
+}
+
+message GetReply {
+  uint32 version = 1;
+  string status = 2;                 // ok | not_found | stale | unserved | not_leader
+  uint32 shard = 3;
+  string replica_id = 4;
+  uint64 applied_seq = 5;
+  string id = 6;
+  Vector vector = 7;
+  bytes metadata_json = 8;
+  uint64 seq = 9;                    // versión: índice de la escritura vigente
+  string leader_hint = 10;
+}
+
+message StatusRequest {
+  uint32 version = 1;
+}
+
+message ReplicaState {
+  string replica_id = 1;
+  uint32 shard = 2;
+  string role = 3;                   // leader | follower | candidate
+  bool ready = 4;
+  uint64 term = 5;
+  string leader_hint = 6;
+  uint64 last_index = 7;
+  uint64 commit_seq = 8;             // commitIndex
+  uint64 applied_seq = 9;            // lastApplied
+  uint64 elections = 10;             // elecciones iniciadas por esta réplica
+  uint32 queue_depth = 11;
+}
+
+message StatusReply {
+  uint32 version = 1;
+  string node_id = 2;
+  uint32 pid = 3;
+  string incarnation = 4;
+  repeated ReplicaState replicas = 5;
+}
+
+message Entry {
+  uint64 index = 1;
+  uint64 term = 2;
+  bytes command = 3;                 // WriteOp serializado; vacío = no-op del líder recién elegido
+}
+
+message VoteRequest {
+  uint32 version = 1;
+  uint32 shard = 2;
+  uint64 term = 3;
+  string candidate_id = 4;
+  uint64 last_log_index = 5;
+  uint64 last_log_term = 6;
+}
+
+message VoteReply {
+  uint32 version = 1;
+  uint64 term = 2;
+  bool vote_granted = 3;
+}
+
+message AppendRequest {
+  uint32 version = 1;
+  uint32 shard = 2;
+  uint64 term = 3;
+  string leader_id = 4;
+  uint64 prev_log_index = 5;
+  uint64 prev_log_term = 6;
+  repeated Entry entries = 7;        // vacío = heartbeat
+  uint64 leader_commit = 8;
+}
+
+message AppendReply {
+  uint32 version = 1;
+  uint64 term = 2;
+  bool success = 3;
+  uint64 match_index = 4;            // success: último índice que coincide
+  uint64 conflict_index = 5;         // !success: para retroceder nextIndex rápido
+  uint64 conflict_term = 6;
+}
+
+message DelayRequest {
+  uint32 version = 1;
+  repeated uint32 shards = 2;        // vacío = todos
+  repeated string ops = 3;           // subconjunto de search, get, write, append, vote; vacío = todas
+  uint32 ms = 4;
+  string mode = 5;                   // block (CPU ocupada) | async (espera sin bloquear)
+}
+
+message DropRequest {
+  uint32 version = 1;
+  repeated string peers = 2;         // node_id con los que se descarta el tráfico Raft (en ambos sentidos)
+}
+
+message ClearRequest {
+  uint32 version = 1;
+}
+
+message AdminReply {
+  bool ok = 1;
+  string message = 2;
+}
+```
+
+### A4. Semántica de las respuestas del nodo y su traducción en el gateway
+
+| Situación en el nodo | Lo que responde | Lo que hace el transporte del gateway |
+|---|---|---|
+| Proceso caído, conexión rechazada o partición | (gRPC) `UNAVAILABLE` | `ReplicaUnreachable` |
+| Plazo de la llamada vencido | (gRPC) `DEADLINE_EXCEEDED` | `TransportTimeout` (en escrituras: resultado **desconocido**) |
+| Cola de comandos de la réplica llena | (gRPC) `RESOURCE_EXHAUSTED` | `ReplicaOverloaded` → 429 |
+| Escritura en una réplica que no es líder | `WriteReply.status = not_leader` + `leader_hint` | `NotPrimary`; actualiza el líder con la pista y reintenta (`leader_retry`) |
+| Lectura `strong` en una réplica que no es líder | `status = not_leader` + `leader_hint` | Actualiza el líder y reintenta dentro del plazo; si no llega, el shard falta como `unserved` |
+| Réplica no lista (arrancando o poniéndose al día) | `status = unserved` / `not_ready` | Otra réplica / `Unavailable` (503) |
+| Réplica atrasada respecto al token (RYW) | `status = stale` + `applied_seq` | Redirige al líder (como en F1) |
+| Error de una operación concreta | `OpOutcome.error.code` (código del contrato) | El `DVSError` de ese código |
+| La entrada se propuso pero no se confirmó a tiempo, o se perdió el liderazgo después de proponerla | `OpOutcome.error.code = deadline_exceeded` | 504: resultado **desconocido**; el cliente reintenta con el mismo `request_id` |
+| No hay líder (elección en curso), o el líder no está listo | `status = not_ready` o `not_leader` sin pista | `Unavailable` (503, reintentable): es la ventana `T_FAILOVER` de REQ-7.2 |
+
+### A5. Interfaz de persistencia de un grupo Raft (`src/dvs/native/persistence/api.py`)
+
+Ronald la **consume** desde Raft (R-03 la implementa en memoria para sus tests). Josué la
+**implementa** en disco (J-05). El nodo llama a estos métodos desde un hilo y no responde a un
+voto ni a un AppendEntries hasta que vuelven.
+
+```python
+"""Almacenamiento durable de un grupo Raft (acuerdo A5 de docs/PLAN_FASE2.md).
+
+Una instancia por réplica (un shard en un nodo). Las llamadas son SÍNCRONAS y vuelven solo
+cuando lo escrito es durable (fsync): el nodo las ejecuta en un hilo y no responde a un voto ni
+a un AppendEntries hasta que vuelven.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Protocol
+
+
+@dataclass(frozen=True, slots=True)
+class RaftEntry:
+    index: int  # >= 1, contiguo
+    term: int  # >= 1
+    command: bytes  # WriteOp serializado (proto); b"" = no-op del líder
+
+
+@dataclass(frozen=True, slots=True)
+class HardState:
+    term: int = 0
+    voted_for: str | None = None  # node_id
+
+
+class RaftLogStore(Protocol):
+    def load(self) -> tuple[HardState, list[RaftEntry]]:
+        """Estado tras un arranque. Una cola rota (crash a mitad de escritura) se descarta."""
+        ...
+
+    def save_hard_state(self, state: HardState) -> None:
+        """Durable al volver."""
+        ...
+
+    def append(self, entries: Sequence[RaftEntry]) -> None:
+        """Añade al final (entries[0].index == último índice + 1). Durable al volver: un fsync
+        por llamada, no por entrada."""
+        ...
+
+    def truncate_from(self, index: int) -> None:
+        """Borra las entradas con índice >= index (reconciliación). Durable al volver."""
+        ...
+
+    def close(self) -> None: ...
+```
+
+**Decisión asociada (la registra Ronald en R-19):** el log **no se compacta**. Con la escala del
+proyecto (unas 12 500 entradas por shard con 100 000 vectores y S = 8) cabe entero en disco y en
+memoria. Por eso no hace falta `InstallSnapshot`: un nodo atrasado se pone al día con
+AppendEntries normales. El snapshot local (J-07, P1) solo acelera el arranque.
+
+### A6. Arranque de procesos
+
+| Proceso | Comando | Entorno |
+|---|---|---|
+| storage | `python -m dvs.native.node` | `DVS_CONFIG`, `DVS_NODE_ID`, `DVS_RUN_DIR`, `DVS_DATA_DIR` (opcional: sustituye a `storage.data_dir`) |
+| gateway | `uvicorn dvs.api.main_native:app --host 0.0.0.0 --port 8080` | `DVS_CONFIG`, `DVS_NODE_ID`, `DVS_RUN_DIR` |
+| storage falso (hasta RJ-02) | `python -m tools.fake_cluster --node-id nX` | Mismo entorno; lo elige `DVS_STORAGE_IMPL=fake` en el supervisor |
+
+- El gateway habla con los **5** storage, no solo con el de su nodo.
+- **Salud del gateway** (`/v1/health`): 200 si, según su último sondeo, cada shard tiene al menos
+  una réplica lista; si no, 503.
+- **Salud del storage:** `python -m dvs.native.probe` hace `Status` contra `localhost:7000`.
+
+### A7. Estado (`/v1/admin/status`) y cambios en el modelo compartido
+
+La forma de F1 se mantiene y solo **se añaden** campos. Así `durability_check` y el análisis de
+F1 siguen funcionando.
+
+```json
+{"map_version": 7,
+ "nodes": [{"node_id": "n1", "pid": 0, "incarnation": "...", "reachable": true}],
+ "replicas": [{"replica_id": "s0/n1", "shard": 0, "role": "leader|follower|candidate",
+               "ready": true, "term": 3, "leader_hint": "n1", "node_id": "n1", "pid": 0,
+               "incarnation": "...", "last_index": 0, "commit_seq": 0, "applied_seq": 0,
+               "elections": 0}]}
+```
+
+Cambios en `core/model.py` y `coordinator/` (los hace Josué en J-03 y J-10, sin romper F1):
+- `ReplicaStatus.role` admite además `leader | follower | candidate`.
+- `ReplicaStatus` gana `term`, `leader_hint`, `last_index` y `elections`, con valores por
+  defecto.
+- `ShardSearchRequest` gana `consistency` (por defecto `eventual`).
+- `ShardTransport.get` gana `consistency`.
+- El nodo necesita saber cuándo una lectura es `strong` para hacer ReadIndex.
+- `map_version` del gateway sube cada vez que cambia el líder conocido de un shard.
+
+### A8. Logs de F2
+
+- **Fichero:** mismo formato que F1: `${DVS_RUN_DIR}/logs/<componente>-<pid>.jsonl`, con
+  componente `storage-nX` o `gateway-nX`.
+- **Campos comunes:** `ts`, `mono`, `level`, `component`, `pid`, `event`, `msg`, más `node_id` e
+  `incarnation`.
+- **Campos según el evento:** `shard`, `replica_id`, `role`, `term`, `seq` (índice),
+  `commit_seq`, `applied_seq`, `request_id`, `query_id`, `leader_hint`.
+
+| Proceso | Eventos |
+|---|---|
+| storage (Ronald) | `storage.started` (con `recovered_entries` y `recovery_ms`), `raft.election_started`, `raft.vote_granted`, `raft.leader_elected`, `raft.stepped_down`, `raft.append_rejected`, `raft.truncated` (desde qué índice: **evidencia de reconciliación**), `replica.ready`, `replica.not_ready`, `write.committed`, `write.dedup_hit`, `write.timeout`, `write.leadership_lost`, `fault.set`, `fault.cleared` |
+| gateway (Josué) | `gateway.ready`, `leader.changed` (shard, viejo, nuevo, término), `write.done`, `write.not_leader_retry`, `search.done`, `search.hedge`, `search.stale_redirect`, `map.refresh_failed` |
+
+Nunca se registran claves de API ni vectores completos (REQ-9.3).
+
+### A9. Ganchos de fallos
+
+| Fallo | Cómo | Quién lo implementa |
+|---|---|---|
+| Nodo completo (todos sus procesos) | `docker kill` / `docker pause` del contenedor | Josué (J-14) |
+| Un proceso | `kill -9 $(cat /run/dvs/<storage\|gateway>.pid)` dentro del contenedor | Josué (J-13 pidfiles, J-14) |
+| Retraso o pérdida de red | `tc netem` en el contenedor (`NET_ADMIN`) | Josué (J-14) |
+| Partición (p. ej. `n1,n2 \| n3,n4,n5`) y heal | `iptables` entre contenedores | Josué (J-14) |
+| Réplica o shard lento | `Admin.InjectDelay`. Servidor: Ronald (R-14). Cliente CLI `python -m dvs.native.faults`, que se ejecuta con `docker compose exec`: Josué (J-14) | R + J |
+| Partición de Raft en tests locales sin Docker | `Admin.DropPeers` | Ronald (R-14) |
+
+### A10. Propiedad de carpetas
+
+| Dueño | Carpetas y ficheros |
+|---|---|
+| **Ronald** | `src/dvs/native/raft/`, `src/dvs/native/replica.py`, `src/dvs/native/node/`, `tests/unit/native/raft/`, `tests/integration/native/` |
+| **Josué** | `proto/`, `src/dvs/native/proto/` (generado), `src/dvs/native/codec.py`, `src/dvs/native/persistence/` (salvo `api.py`, que es acuerdo), `src/dvs/native/transport.py`, `src/dvs/native/leaders.py`, `src/dvs/native/faults.py`, `src/dvs/native/probe.py`, `src/dvs/api/main_native.py`, `tools/fake_cluster/`, `deploy/native/`, `experiments/`, `src/dvs/client/`, `tests/contract/`, `tests/unit/native/{persistence,codec,transport,leaders}/` |
+| **Compartidos** (cambio avisado en el PR) | `src/dvs/core/model.py`, `src/dvs/coordinator/` (en F2 los cambia Josué y Ronald revisa), `src/dvs/config.py` (Josué), `src/dvs/api/app.py` (Josué), `pyproject.toml`, `Makefile` (una sección por persona), `docs/interfaces_internas.md` (Josué), `docs/00_introduccion.md` (Ronald), `src/dvs/native/persistence/api.py` (acuerdo A5) |
+
+**Ramas:** cada uno en la suya (`ronald_fs2`, `josue_fs2`), con PR pequeños a `main` que revisa el
+otro.
+
+---
+
+## 3. Línea R — Ronald: consenso y nodo de almacenamiento
+
+### 3.1 Preparación
+
+- [ ] **R-01** — SDD de las features **003 (Raft por shard)** y **004 (réplica + nodo + lecturas
+  por nivel)** en `.sdd/`: spec, plan y tasks, con el Constitution Check. Persistencia y gateway
+  quedan fuera de estas features (son de Josué) · hecho cuando: los dos planes están aprobados y
+  citan los acuerdos A3, A4 y A5.
+- [ ] **R-02** — Cerrar **C1** (ventana de failover): las escrituras del shard afectado fallan
+  con 503 reintentable durante la elección, acotada por `T_FAILOVER` ≤ 10 s. Preguntar al
+  profesor si hace falta (antiguo T007). Registrarlo en la spec 001 (REQ-7.2) y en
+  `00_introduccion.md` · cubre: REQ-7.2.
+
+### 3.2 Bloque R-A — Raft puro (sin red ni disco), en `src/dvs/native/raft/`
+
+Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
+
+- [ ] **R-03** ★ — Tipos y estado del nodo Raft + `MemoryLogStore` (implementa A5 en memoria y
+  sobrevive al "reinicio" simulado conservando solo lo persistido). Materializar
+  `persistence/api.py` literalmente desde A5 si aún no existe · hecho cuando: tests de la tienda
+  en memoria (append contiguo, truncado, recarga).
+- [ ] **R-04** ★ — **Elección:**
+  - timeout aleatorio en el rango de la configuración (RNG y reloj inyectados);
+  - `RequestVote` con la regla de "log al menos tan actualizado";
+  - un voto por término, **persistido antes de responder**;
+  - un término mayor en cualquier mensaje → follower.
+
+  Cubre: REQ-7.5 · hecho cuando: tests de elección con votos divididos, candidato con log viejo
+  rechazado y no doble voto tras un reinicio (P7) (dep: R-03).
+- [ ] **R-05** ★ — **Replicación y commit:**
+  - `AppendEntries` con `prev_log_index`/`prev_log_term`;
+  - truncado de entradas en conflicto (reconciliación, evento `raft.truncated`);
+  - `nextIndex`/`matchIndex` con retroceso rápido (`conflict_index`/`conflict_term`);
+  - heartbeats;
+  - `commitIndex` avanza **solo** con entradas del término actual (Figura 8);
+  - el líder recién elegido añade una **no-op**.
+
+  Cubre: REQ-7.3, REQ-7.6, D05 · hecho cuando: tests guionizados de seguidores atrasados, con
+  huecos y con entradas divergentes (dep: R-04).
+- [ ] **R-06** ★ — **Red simulada determinista** (semilla): retraso, pérdida, duplicado,
+  reordenamiento, partición y crash/restart que conserva solo lo persistido. Escenarios
+  guionizados:
+  - cae el líder → nuevo líder;
+  - partición 2|3: la minoría no confirma;
+  - heal → el líder viejo trunca;
+  - líder zombi (P4).
+
+  Hecho cuando: todos verdes en `make test` sin sleeps (dep: R-05).
+- [ ] **R-07** ★ — **Checker de invariantes** (Election Safety, Log Matching, Leader
+  Completeness, State Machine Safety) en cada paso de la simulación, más un fuzz con N semillas
+  (rápido en `make test`; ≥ 500 semillas en un modo largo) · hecho cuando: 0 violaciones, y una
+  mutación deliberada (p. ej. quitar la regla de la Figura 8) se detecta (dep: R-06).
+- [ ] **R-08** ★ — **API de propuesta y aplicación:**
+  - `propose(command)` → futuro con `(índice, término)`, que se resuelve al **aplicarse** la
+    entrada;
+  - si se pierde el liderazgo antes, falla con "resultado desconocido";
+  - callback de aplicación en orden estricto y `applied ≤ commit` siempre.
+
+  Hecho cuando: tests de propuesta con cambio de líder a mitad (dep: R-05).
+- [ ] **R-09** ★ — **ReadIndex** para `strong`: el líder registra `commitIndex`, confirma que sigue
+  siéndolo con una ronda de heartbeats a la mayoría y espera `applied ≥ readIndex` (requiere la
+  no-op del término comprometida) · cubre: REQ-4.3, G7 · hecho cuando: test de que un líder
+  aislado no sirve una lectura `strong` obsoleta (dep: R-08).
+
+### 3.3 Bloque R-B — Réplica y proceso nodo
+
+- [ ] **R-10** ★ — **Réplica de shard** (`native/replica.py`): Raft + `ShardCore` + dedup en el
+  líder (tabla aplicada + tabla en vuelo, como en F1) + timeout de escritura + niveles de
+  lectura:
+  - `eventual`: réplica lista con su prefijo aplicado;
+  - `read_your_writes`: `stale` si `applied < min_seq`, sin esperar;
+  - `strong`: ReadIndex en el líder; `not_leader` en un follower.
+
+  Estado **listo**: tras un arranque, no sirve lecturas hasta que `applied ≥ commit` del líder
+  conocido al reincorporarse. Un hilo de máquina de estados por réplica (aplicar y buscar en
+  orden, D12); el bucle asyncio queda solo para el I/O de Raft, para que una búsqueda pesada no
+  retrase los heartbeats.
+
+  Cubre: HU-4, REQ-5.4, REQ-6.1–6.3, REQ-7.4, D07, D08, D12 · hecho cuando: tests con la red
+  simulada de dedup tras un cambio de líder, de ventana `stale` y de réplica no lista tras un
+  reinicio (dep: R-08, R-09).
+- [ ] **R-11** ★ — **Proceso nodo** (`python -m dvs.native.node`, A6):
+  - S réplicas;
+  - servidor gRPC con `ShardNode`, `Raft` y `Admin`;
+  - un canal por par con deadline por llamada;
+  - cola de comandos acotada por réplica (`RESOURCE_EXHAUSTED` al llenarse);
+  - `incarnation` nueva y carga del log al arrancar;
+  - nada bloqueante en el bucle: `fsync` y CPU en hilos.
+
+  Cubre: D10, D12, D13, D14 · (usa: J-02, J-03, J-04; si aún no están, `make proto` local desde
+  A3) (dep: R-10).
+- [ ] **R-12** ★ — **Respuestas según A4:** `not_leader` + pista, `stale`, `unserved`,
+  `not_ready`, errores por operación y `deadline_exceeded` cuando el resultado es desconocido ·
+  hecho cuando: un test por fila de A4 contra un nodo local (dep: R-11).
+- [ ] **R-13** — **Observabilidad del nodo:** eventos de A8 con `term`, `seq`, `incarnation` y
+  `role`; `Status` con el estado de A3 (incluido el contador `elections` y `queue_depth`) ·
+  cubre: REQ-10.1, 10.2, 10.5, D17 (dep: R-11).
+- [ ] **R-14** — **Ganchos de fallo del lado servidor:** `Admin.InjectDelay` por shard y por
+  operación (`block`/`async`), `DropPeers` y `ClearFaults`, solo con `fault_injection.enabled` ·
+  hecho cuando: tests locales de cada gancho (dep: R-11).
+- [ ] **R-15** ★ — **Integración nativa local** (`make test-native`, marca `native`): 5 procesos
+  nodo en localhost con gRPC real y tienda en memoria o en un directorio temporal:
+  - elección inicial y líderes repartidos;
+  - escrituras y lecturas en los 3 niveles;
+  - matar el líder de un shard → nuevo líder y **0 escrituras confirmadas perdidas**;
+  - reiniciar un nodo → `replica.ready`;
+  - `DropPeers` para partición 2|3 y heal.
+
+  Hecho cuando: verde de forma repetible (dep: R-12, R-14).
+- [ ] **R-16** — **Rendimiento básico del nodo:** latencia de commit con 5 réplicas,
+  heartbeats/s con S = 8 y uso de CPU. Si hace falta, agrupar los AppendEntries de varios grupos
+  por par de nodos (P1) · hecho cuando: números anotados para RJ-04 (dep: R-15).
+
+### 3.4 Informe (secciones de Ronald)
+
+- [ ] **R-17** ★ — Fichas completas (plantilla de `informe_arquitectura/03`) de **§3.3 proceso de
+  almacenamiento**, **§3.4 consenso por shard** y **§3.5 máquina de estados**:
+  - responsabilidad, ubicación, entradas y salidas, estado, dependencias y protocolo;
+  - cómo decide, por qué este diseño, fallo propio, fallo de una dependencia y evidencia.
+- [ ] **R-18** ★ — **§5.1 argumento general** (RF = 5: cualquier par deja ≥ 3 réplicas por shard
+  y ≥ 3 gateways) y **§5.2 tabla de clases de pares**, con por qué cada agrupación es válida
+  (dep: R-17).
+- [ ] **R-19** ★ — **§6 registro de decisiones** final y `00_introduccion.md` al día:
+  - D05, D10 (log sin compactar y sin InstallSnapshot), D11, C1;
+  - las 17 decisiones de la metodología con respuesta o justificación de omisión;
+  - el registro de sugerencias de IA en `fase3_verificacion/04`.
+
+---
+
+## 4. Línea J — Josué: contrato, persistencia, gateway, despliegue y verificación
+
+### 4.1 Preparación
+
+- [ ] **J-01** — SDD de las features **005 (gateway nativo + cliente con failover)** y **006
+  (persistencia, despliegue, inyección de fallos y verificación)**: spec, plan y tasks, en su
+  copia local de `.sdd/` · hecho cuando: los dos planes están aprobados y citan los acuerdos de
+  la §2.
+
+### 4.2 Bloque J-A — Contrato en código y persistencia (va primero: Ronald lo usa en R-11)
+
+- [ ] **J-02** ★ — **Proto y generación:**
+  - `proto/dvs/v1/internal.proto` literal desde A3;
+  - target `make proto`;
+  - `grpcio` y `protobuf` como dependencias de runtime explícitas (sin Ray) y `grpcio-tools` en
+    `dev`;
+  - código generado **versionado** en `src/dvs/native/proto/` (así nadie necesita
+    `grpcio-tools` con la red lenta), excluido de ruff y mypy;
+  - `src/dvs/native` añadido a mypy.
+
+  Cubre: D14.
+- [ ] **J-03** ★ — **Codec** (`native/codec.py`): `WriteOp`, `ShardSearchRequest/Result`,
+  `GetResult` y `ReplicaStatus` ↔ protobuf.
+  - Vectores `<f4` en bytes y metadatos en JSON canónico.
+  - Filtro parseado ↔ JSON (añadir `filters.to_json`).
+  - `DVSError` ↔ `Error`.
+  - Los cambios del modelo de A7, sin romper F1: `RayShardTransport` y los fakes de tests se
+    adaptan.
+
+  Hecho cuando: tests de ida y vuelta con hypothesis y vectores idénticos bit a bit (dep: J-02).
+- [ ] **J-04** ★ — **Configuración F2:** secciones `nodes`, `raft`, `storage`, `node` y `gateway`
+  de A2 en `config.py` (opcionales) + `deploy/native/config.native.yaml`. Validaciones:
+  - ids de nodo únicos;
+  - RF ≤ número de nodos;
+  - `heartbeat_ms` muy por debajo del mínimo de elección;
+  - rango de elección válido.
+
+  Hecho cuando: el YAML de F1 sigue validando y los incoherentes se rechazan.
+- [ ] **J-05** ★ — **Log durable** (`native/persistence/`), con `FileLogStore` que implementa A5:
+  - registro `[longitud | crc32 | índice | término | comando]`;
+  - `append` con **un `fsync` por llamada**;
+  - `truncate_from` durable;
+  - `load` que descarta una cola rota;
+  - `hardstate.json` atómico (tmp + `fsync` + `rename` + `fsync` del directorio).
+
+  Cubre: D10, REQ-7.3 · hecho cuando:
+  - test que corta el fichero en **cada byte** de la última entrada y recupera el prefijo válido;
+  - test con un subproceso matado con `kill -9` en mitad de appends;
+  - test de que el `fsync` se llama antes de volver.
+- [ ] **J-06** — **Coste del `fsync`:** medir su latencia en el contenedor sobre el volumen y,
+  si hace falta, *group commit* (varias entradas por `fsync`). Resultado anotado para RJ-04
+  (P1) (dep: J-05).
+- [ ] **J-07** — **Snapshot local** (P1):
+  - `export_state`/`import_state` de `ShardCore` y `VectorStore` (vectores, metadatos, tabla de
+    dedup, `applied_seq`);
+  - `SnapshotStore` atómico;
+  - arranque = snapshot + reaplicar el resto del log.
+
+  Sin `InstallSnapshot`, porque el log no se compacta (A5) · hecho cuando: restaurar da un
+  estado idéntico (búsquedas bit a bit) (dep: J-05).
+
+### 4.3 Bloque J-B — Gateway nativo (sin Raft: contra el clúster falso)
+
+- [ ] **J-08** ★ — **Clúster falso** (`tools/fake_cluster/`): N servidores gRPC `ShardNode` en un
+  proceso que comparten una `ShardCore` por shard.
+  - Líder por shard configurable y pistas `not_leader`.
+  - Modos por réplica controlados con `Admin`: caída, lenta, `unserved`, `stale`, `not_leader`.
+  - Target `make run-native-fake`.
+  - Modo un-nodo-por-proceso (`--node-id`) para el Compose.
+
+  Es el equivalente del stub de F1 (dep: J-03).
+- [ ] **J-09** ★ — **`GrpcShardTransport`** (`native/transport.py`):
+  - un canal por nodo, reutilizado;
+  - deadline por llamada y cancelación real del RPC al cancelar la espera;
+  - traducción de A4;
+  - `replica_id` como en A1;
+  - nada bloqueante en el bucle.
+
+  Cubre: D09, D14 · hecho cuando: un test por fila de A4 contra el clúster falso (dep: J-08).
+- [ ] **J-10** ★ — **Seguimiento de líderes** (`native/leaders.py`) y `shard_map()` de F2:
+  - las réplicas salen de la configuración estática;
+  - el líder, de las pistas `not_leader` y del sondeo de `Status` (gana el mayor término);
+  - `map_version` sube con cada cambio de líder.
+
+  Ajustes del coordinador:
+  - reintento acotado con la pista en escrituras y en lecturas `strong`, dentro del plazo;
+  - `consistency` propagada a la réplica.
+
+  Cubre: D11, D15, REQ-7.2 · hecho cuando: test de cambio de líder a mitad de carga en el
+  clúster falso (dep: J-09).
+- [ ] **J-11** ★ — **Gateway nativo** (`api/main_native.py`), con `create_app` y
+  `CoordinatorBackend` reutilizados.
+  - `/v1/health` y `/v1/admin/status` como en A6 y A7.
+  - Target `make run-native-local`.
+  - **Test de frontera:** ningún módulo de `dvs.native` ni `main_native` importa `ray`.
+
+  Cubre: contrato completo, HU-9, HU-10 · hecho cuando: `make test-contract` **sin cambios**
+  verde contra gateway + clúster falso, incluidos los `-m faults` con un shard caído en el falso
+  (dep: J-10).
+- [ ] **J-12** ★ — **SDK con failover entre 5 gateways:**
+  - un gateway que falla se marca caído con enfriamiento;
+  - se reintenta en otro con el **mismo** `request_id`;
+  - la historia registra qué gateway respondió.
+
+  Cubre: REQ-7.7, REQ-8.3, D15 · hecho cuando: test que mata 2 de 5 gateways (contra el clúster
+  falso) y el cliente sigue sin duplicar escrituras.
+
+### 4.4 Bloque J-C — Despliegue de 5 nodos e inyección de fallos
+
+- [ ] **J-13** ★ — **Imagen nativa sin Ray** (`deploy/native/Dockerfile` + variante offline para
+  la red lenta):
+  - supervisor por contenedor que lanza storage + gateway, escribe los pidfiles de A1 y
+    relanza el proceso caído;
+  - Compose `dvs-f2` de 5 nodos con un volumen por nodo, `NET_ADMIN`, `iproute2` e `iptables` y
+    healthchecks;
+  - `make up-native` y `make down-native`.
+
+  Arranca con `DVS_STORAGE_IMPL=fake` hasta tener el nodo real · cubre: REQ-11.1, D19 · hecho
+  cuando: 5 nodos sanos, gateways en `:8081`..`:8085` y `import ray` falla dentro de la imagen
+  (dep: J-08, J-11).
+- [ ] **J-14** ★ — **Inyector de fallos F2** (generalizar `experiments/faults.py` o crear
+  `faults_native.py`):
+  - `node-kill`, `node-pause`, `proc-kill` (storage o gateway de un nodo), `netem` (retraso y
+    pérdida), `partition` por grupos + `heal` (iptables) y `native-delay` (CLI
+    `python -m dvs.native.faults`, cliente del `Admin`);
+  - **dos fallos simultáneos** en una sola orden;
+  - registro en `faults.jsonl` y recuperación con espera de salud.
+
+  Cubre: REQ-11.3, D19 · hecho cuando: cada tipo y un par doble probados contra el Compose con
+  nodos falsos (dep: J-13).
+
+### 4.5 Bloque J-D — Verificación
+
+- [ ] **J-15** ★ — **Checker de historias** (antiguo T226). Comprueba:
+  - las escrituras confirmadas nunca se pierden (lecturas finales `strong`);
+  - RYW: con token siempre se ve la escritura;
+  - no hay resurrecciones tras un delete;
+  - no hay mezclas vector/metadatos (reutiliza el checker de E3);
+  - mismo `request_id` → mismo token.
+
+  Las escrituras con resultado desconocido se tratan como "pudo aplicarse" · cubre: REQ-10.4,
+  G1–G7 · hecho cuando: detecta cada violación inyectada en historias sintéticas.
+- [ ] **J-16** ★ — **Harness F2:**
+  - `runner --target-kind native` y estado de los 5 nodos antes y después;
+  - `durability_check` con el formato de A7;
+  - **tiempo de failover por shard** (fallo → primera escritura aceptada) y **tiempo hasta
+    `replica.ready`**;
+  - elecciones contadas desde logs y `Status`;
+  - esqueleto de `experiments/campaign_f2.sh`.
+
+  Cubre: REQ-7.4, REQ-10.3 · hecho cuando: una ejecución completa contra el Compose con nodos
+  falsos genera `report.md` (dep: J-14, J-15).
+- [ ] **J-17** — **Documentación operativa:** sección F2 de `docs/interfaces_internas.md` (los
+  acuerdos tal como quedaron), README (cómo levantar y probar F2, aviso de terceros) y
+  `ai_use.yaml` al día.
+
+### 4.6 Informe (secciones de Josué)
+
+- [ ] **J-18** ★ — **§1 Servicio y garantías:** clientes, operaciones, garantías como historias
+  observables, lo que **no** se garantiza, modelo de fallos y de confianza (amenazas) y la tabla
+  safety / liveness / rendimiento.
+- [ ] **J-19** ★ — **§2 Arquitectura sin Ray:**
+  - diagrama de nodos, procesos y canales, con mensajes y timeouts de cada canal;
+  - tabla "lo que hacía Ray → quién lo hace ahora";
+  - capacidades que no se reconstruyen y por qué;
+  - despliegue.
+- [ ] **J-20** ★ — Fichas **§3.1 cliente/SDK**, **§3.2 gateway**, **§3.6 almacenamiento
+  persistente** y **§3.7 configuración/bootstrap**, más una nota sobre las herramientas de
+  verificación (inyector y checker).
+
+---
+
+## 5. Orden sugerido dentro de cada línea
+
+- **Ronald:** R-01 → R-02 → R-03 → R-04 → R-05 → R-06 → R-07 → R-08 → R-09 (**HR**) → R-10 →
+  R-11 → R-12 → R-13 → R-14 → R-15 → R-16. Las fichas R-17 y R-18 pueden escribirse en cuanto
+  R-10 esté diseñado; R-19 al final.
+- **Josué:** J-01 → **J-02 → J-03 → J-04** (desbloquea R-11 con tiempo de sobra) → J-05 → J-08 →
+  J-09 → J-10 → J-11 → J-12 → J-13 → J-14 (**HJ**) → J-15 → J-16 → J-06/J-07 (P1) → J-17. J-18 y
+  J-19 pueden escribirse desde ya: dependen del diseño, no del código.
+- **Para la Entrega 2:** las secciones propias del informe (R-17 a R-19 y J-18 a J-20) deben
+  estar en borrador con margen antes del 1 de enero, para dejar sitio a las conjuntas (RJ-08 a
+  RJ-10).
+
+---
+
+## 6. Las únicas dependencias entre líneas
+
+| Tarea | Usa | Por qué no bloquea |
+|---|---|---|
+| R-11 (proceso nodo) | J-02 (proto generado), J-03 (codec), J-04 (config) | Son las primeras tareas de Josué y R-11 llega tras ocho tareas de Raft puro. Si aun así faltaran, Ronald genera el proto en local desde A3 sin versionarlo |
+| R-03 y J-05 | `persistence/api.py` | Texto literal en A5: el primero que lo necesite lo crea; si los dos lo hacen, git fusiona sin conflicto |
+| — | Gateway, Compose, inyector, checker y harness de Josué | No usan nada de Ronald: trabajan contra el clúster falso |
+| — | Raft, réplica y nodo de Ronald | No usan nada de Josué salvo lo de la primera fila: se prueban con la red simulada y la tienda en memoria |
+
+---
+
+## 7. Tareas conjuntas (al final: necesitan lo de los dos)
+
+En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los dos).
+
+### 7.1 Integración
+
+- [ ] **RJ-01** ★ — **Persistencia real en el nodo:** `FileLogStore` (J-05) dentro del Raft de
+  Ronald. Raft persiste antes de responder a un voto o a un AppendEntries, y el líder cuenta su
+  propia copia solo después del `fsync` · hecho cuando: `kill -9` de un proceso nodo local en
+  mitad de escrituras → al reiniciar recupera el log, se pone al día y hay **0 escrituras
+  confirmadas perdidas** (checker J-15). Cubre: REQ-7.3, D10 (dep: R-15, J-05, J-15).
+- [ ] **RJ-02** ★ — **Nodo real en el Compose:** fuera el clúster falso. `make up-native` con 5
+  nodos, líderes repartidos y todas las réplicas listas en `/v1/admin/status` (dep: RJ-01, J-13).
+- [ ] **RJ-03** ★ — **Contrato sin cambios contra F2 (hito H4):** `make test-contract` contra cada
+  gateway, más `-m faults` con `native-delay` sobre las 5 réplicas de un shard (parcial marcado y
+  503 con `allow_partial=false`) (dep: RJ-02).
+- [ ] **RJ-04** ★ — **Calibración de timeouts** con mediciones (R-16 y J-06): heartbeat, rango de
+  elección, `attempt`, `write`, sondeo del gateway y S. Hecho cuando: **0 elecciones espurias**
+  en carga normal sostenida y los valores justificados por escrito (D09, D11) (dep: RJ-02).
+
+### 7.2 Dos fallos y recuperación (evidencia para el informe y la defensa)
+
+- [ ] **RJ-05** ★ — **Pares de fallos con carga y checker** (clases de §5.2 del informe):
+  - 2 nodos;
+  - líder y follower del mismo shard;
+  - gateway + nodo;
+  - proceso storage + otro nodo;
+  - 2 gateways.
+
+  Medir `T_FAILOVER`, cobertura de las búsquedas durante la ventana y escrituras confirmadas
+  perdidas (debe ser 0). Cubre: REQ-7.1–7.3, REQ-7.5, REQ-7.7 (dep: RJ-04, J-16).
+- [ ] **RJ-06** ★ — **Recuperación:** el nodo caído vuelve, se pone al día solo y queda listo; se
+  mide el tiempo hasta `replica.ready` con el dataset grande · cubre: REQ-7.4 (dep: RJ-05).
+- [ ] **RJ-07** ★ — **Partición 2|3 + heal y líder zombi:** la minoría no confirma y sigue
+  sirviendo `eventual`; tras el heal, sus entradas no confirmadas se truncan (`raft.truncated`) ·
+  cubre: REQ-7.5, REQ-7.6 (dep: RJ-05).
+
+### 7.3 Informe y Entrega 2
+
+- [ ] **RJ-08** ★ — **Informe §4 de extremo a extremo** (un upsert y una búsqueda RYW con filtro)
+  con **traza real** de logs JSON ordenada por `term`/`seq`/`query_id` (dep: RJ-02).
+- [ ] **RJ-09** ★ — **Informe §5.3–5.5:** el par representativo (nodo con el líder del shard + otro
+  nodo) traza a traza, con lo que ve el cliente, cómo se comprueba y qué pasa con más de 2 fallos,
+  con la evidencia de RJ-05 y RJ-06. **Corte:** si a pocos días de la entrega RJ-05 no está, se
+  usa la evidencia de R-15 (5 nodos locales), se declara así y se completa para la defensa
+  (dep: R-18, RJ-05).
+- [ ] **RJ-10** ★ — **Revisión cruzada** (antiguo T236): cada uno revisa las secciones del otro.
+  Cada afirmación debe apuntar a un test, un experimento o una línea de código. Además: el
+  checklist de [`informe_arquitectura/README.md`](informe_arquitectura/README.md), el aviso de
+  terceros y la exportación a un solo documento (PDF si se pide) (dep: R-17–R-19, J-18–J-20,
+  RJ-08, RJ-09).
+- [ ] **RJ-11** ★ — **ENTREGA 2:** issue en GitHub con tema, nombre completo y grupo de cada uno y
+  enlace (dep: RJ-10).
+
+### 7.4 Cierre de la fase
+
+- [ ] **RJ-12** ★ — **Ensayo cruzado:** cada uno explica y **modifica** una pieza pequeña del otro
+  (p. ej. Josué cambia el rango de elección y predice el efecto; Ronald añade un tipo de fallo al
+  inyector). Se registra en `fase3_verificacion/04_preparacion_defensa.md` §Ensayos.
+- [ ] **RJ-13** — **Cierre de la Fase 2:** `make check`, `make test-native`, contrato contra F1 y
+  F2, tag `v2-native`, `.sdd/README.md` al día. La Fase 3 (campaña completa, análisis de
+  garantías, comparación Ray/nativo y defensa) se planifica aparte a partir de aquí.
+
+---
+
+## 8. Cobertura
+
+### 8.1 Criterios de evaluación de la Fase 2 (50 %)
+
+| Criterio (peso) | Tareas |
+|---|---|
+| Arquitectura y justificación (10 %) | R-19, J-18, J-19, R-17, J-20, RJ-10 |
+| Corrección funcional (15 %) | R-10, R-12, J-03, J-09–J-11, RJ-03 |
+| Corrección distribuida (10 %) | R-04–R-09, R-15, RJ-01, RJ-07 |
+| Fallo y recuperación (10 %) | R-10 (listo), J-05, J-12, J-14, RJ-05, RJ-06 |
+| Testing y observabilidad (5 %) | R-06, R-07, R-13, J-05 (crash tests), J-15, J-16 |
+
+### 8.2 Decisiones arquitectónicas que pide la metodología
+
+| Decisión | Dónde se implementa | Dónde se explica |
+|---|---|---|
+| Comunicación | J-02, J-09, R-11 | J-19 |
+| Identidad | A1, R-11 (`incarnation`), J-03 | J-20 |
+| Descubrimiento / bootstrap | J-04, J-10 | J-20 (§3.7) |
+| Membresía | Estática (A2) + líder por Raft (R-04) | R-19 (por qué sin gossip) |
+| Propiedad del estado | R-10 | R-17 |
+| Durabilidad | J-05, RJ-01 | J-20 (§3.6) |
+| Replicación | R-05 | R-17 |
+| Consistencia | R-09, R-10 | J-18 |
+| Reintentos y duplicados | R-10 (dedup), J-12 | J-18, J-20 |
+| Detección de fallos | R-04 (timeout de elección), J-10 (sospecha local) | R-17, J-20 |
+| Partición | R-06, RJ-07 | R-18 |
+| Recuperación | R-10 (listo), RJ-06 | RJ-09 |
+| Reconciliación | R-05 (truncado) | R-17 |
+| Scheduling | Placement estático (A1) | R-19 (por qué no hace falta) |
+| Backpressure | R-11 (colas), API existente (admisión) | J-20 |
+| Observabilidad | R-13, J-16 | J-19 |
+| Seguridad | API existente (HU-9), red interna confiable (declarado) | J-18 |
+
+### 8.3 Requisitos de la Fase 2 (HU-7) en la spec
+
+| Requisito | Tareas |
+|---|---|
+| REQ-7.1 cobertura completa con ≤ 2 caídos | J-09/J-10 (hedge y failover de réplica), RJ-05 |
+| REQ-7.2 escrituras tras `T_FAILOVER` | R-02 (C1), R-04, J-10, RJ-05 |
+| REQ-7.3 ninguna confirmada perdida | R-05, J-05, RJ-01, J-15, RJ-05 |
+| REQ-7.4 reincorporación automática y medida | R-10, J-13 (supervisor), J-16, RJ-06 |
+| REQ-7.5 sin split-brain | R-04, R-07, RJ-07 |
+| REQ-7.6 la minoría no confirma | R-06, RJ-07 |
+| REQ-7.7 failover de punto de entrada | J-12, RJ-05 |
+
+---
+
+## 9. Riesgos y recortes
+
+| Riesgo | Impacto | Mitigación |
+|---|---|---|
+| Raft con un bug de safety | Muy alto | Red simulada determinista, checker de invariantes en cada paso, fuzz con muchas semillas y una mutación deliberada que el checker debe detectar (R-06, R-07) |
+| Elecciones espurias en Docker/Python (GC, CPU compartida, búsquedas en el bucle) | Alto | Máquina de estados fuera del bucle asyncio (R-10), rango de elección amplio (1–2 s) y calibración medida (RJ-04) |
+| `fsync` lento en el volumen | Medio | Medirlo (J-06); un `fsync` por lote de entradas (A5); *group commit* si hace falta |
+| La integración (RJ-01, RJ-02) llega tarde para el informe | Alto | Las secciones propias se escriben desde el diseño; §4 y §5 tienen corte (RJ-09) con la evidencia de R-15 |
+| Muchos mensajes con S = 8 grupos × 5 réplicas | Medio | Medir (R-16); bajar S o agrupar AppendEntries por par de nodos |
+| Red lenta en la máquina de Ronald | Bajo | Código del proto versionado (J-02) e imagen offline (J-13) |
+
+**Orden de recorte** si falta tiempo, de lo primero que se quita a lo último: J-07 (snapshot) →
+J-06 (*group commit*) → R-16 (agrupar AppendEntries) → reintento con pista en lecturas `strong`
+(parte de J-10) → J-17. Las tareas ★ no se recortan.
