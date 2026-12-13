@@ -125,6 +125,28 @@ def _parse_clause(fld: str, spec: object, max_in_values: int) -> Clause:
     return Range(fld, **bounds)
 
 
+def to_json(flt: Filter | None) -> dict[str, object] | None:
+    """Contract syntax of a parsed filter, the inverse of `parse` (None = no filter).
+
+    The gRPC codec sends filters this way (agreement A3): `parse(to_json(f)) == f` for every `f`
+    that `parse` returns.
+    """
+    if flt is None or not flt.clauses:
+        return None
+    out: dict[str, object] = {}
+    for c in flt.clauses:
+        if c.field in out:  # `parse` builds one clause per field: anything else is a bug
+            raise ValueError(f"duplicate filter field {c.field!r}")
+        if isinstance(c, Eq):
+            out[c.field] = c.value
+        elif isinstance(c, In):
+            out[c.field] = {"$in": list(c.values)}
+        else:
+            bounds = {"$gt": c.gt, "$gte": c.gte, "$lt": c.lt, "$lte": c.lte}
+            out[c.field] = {op: v for op, v in bounds.items() if v is not None}
+    return out
+
+
 # ───────────────────────────── evaluation ─────────────────────────────
 
 

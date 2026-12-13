@@ -16,6 +16,12 @@ dependencies = [
     "fastapi>=0.165,<1",
     "uvicorn[standard]>=0.54,<1",
     "httpx>=0.28,<1",
+    # F2: canal gRPC interno (acuerdo A3). Los mínimos son las versiones del código generado en
+    # src/dvs/native/proto, que las comprueba al importarse; protobuf < 7 porque ese código es
+    # de protobuf 6. Ambos rangos incluyen lo fijado en la imagen Ray de F1 (grpcio 1.75.0,
+    # protobuf 6.33.6): esa imagen sigue instalando el paquete sin cambios.
+    "grpcio>=1.75.0,<2",
+    "protobuf>=6.31.1,<7",
 ]
 
 [project.scripts]
@@ -30,6 +36,10 @@ dev = [
     "hypothesis>=6.170,<7",
     "ruff>=0.17,<0.18",
     "mypy>=2.4,<3",
+    # Genera src/dvs/native/proto (make proto). Versión EXACTA: el código generado depende de
+    # ella y un test lo compara con una regeneración. 1.75.0 es el grpcio de la imagen Ray de F1.
+    "grpcio-tools==1.75.0",
+    "types-protobuf>=6.32,<7",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -53,6 +63,7 @@ markers = [
 line-length = 100
 target-version = "py312"
 src = ["src", "."]
+extend-exclude = ["src/dvs/native/proto"]  # código generado (make proto)
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
@@ -64,12 +75,11 @@ known-first-party = ["dvs", "tools", "experiments"]
 # ───────────────────────── mypy ─────────────────────────
 [tool.mypy]
 python_version = "3.12"
-files = [
-    "src/dvs/core",
-    "src/dvs/coordinator",
-    "src/dvs/native/raft",
-    "src/dvs/native/persistence",
-    "src/dvs/native/replica.py",
-    "src/dvs/native/node",
-]
+files = ["src/dvs/core", "src/dvs/coordinator", "src/dvs/native"]  # incluye replica.py y node/
+exclude = ["^src/dvs/native/proto/"]  # código generado (make proto)
 strict = true
+
+[[tool.mypy.overrides]]
+# El código generado tampoco se comprueba cuando otro módulo lo importa (usa sus .pyi).
+module = ["dvs.native.proto.*"]
+ignore_errors = true

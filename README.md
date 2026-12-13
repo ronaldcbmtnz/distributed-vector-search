@@ -31,6 +31,8 @@ shards y no simula fallos ni respuestas parciales.
 | `src/dvs/core/` | Núcleo de shard y modelos compartidos |
 | `src/dvs/api/`, `src/dvs/coordinator/` | API HTTP y coordinación |
 | `src/dvs/ray_impl/` | Actores y transporte de la Fase 1 |
+| `src/dvs/native/` | Fase 2 (sin Ray): núcleo Raft, persistencia y código gRPC generado |
+| `proto/` | Contrato gRPC interno de la Fase 2 (fuente de `src/dvs/native/proto/`) |
 | `src/dvs/client/` | SDK Python y CLI `dvs` |
 | `tools/stub_server/` | Servidor simulado del contrato |
 | `experiments/` | Datos, workloads, análisis y fault injection |
@@ -156,8 +158,14 @@ python -m mypy
 python -m pytest
 ```
 
-`python -m mypy` comprueba los directorios configurados en `pyproject.toml` (`src/dvs/core` y
-`src/dvs/coordinator`). `make check` reúne Ruff, mypy y las pruebas unitarias. Las pruebas de
+`python -m mypy` comprueba los directorios configurados en `pyproject.toml` (`src/dvs/core`,
+`src/dvs/coordinator` y `src/dvs/native`, salvo el código generado). `make check` reúne Ruff,
+mypy y las pruebas unitarias.
+
+El código gRPC de `src/dvs/native/proto/` se genera desde `proto/dvs/v1/internal.proto` y está
+versionado, así que ejecutar el sistema no necesita `grpcio-tools`. Tras cambiar el `.proto` se
+regenera con `make proto` (o `python -m tools.gen_proto`); un test unitario falla si el código
+versionado no coincide con el `.proto`. Las pruebas de
 contrato se ejecutan contra el stub en proceso si `DVS_BASE_URL` no está definida, o contra el
 servidor indicado:
 
@@ -291,9 +299,10 @@ ejecutaron en el clúster real.
 
 Ray es el runtime de terceros usado en Fase 1, fijado a `2.60.1`
 ([PyPI: Apache 2.0](https://pypi.org/project/ray/2.60.1/)). NumPy, Pydantic, PyYAML, FastAPI,
-Uvicorn y HTTPX son dependencias directas declaradas en `pyproject.toml`. La tabla muestra las
-versiones observadas al redactar este README y las licencias de sus metadatos; no fija las
-versiones permitidas por el proyecto.
+Uvicorn, HTTPX, gRPC (`grpcio`) y Protocol Buffers (`protobuf`) son dependencias directas
+declaradas en `pyproject.toml`; las dos últimas, para el canal interno de la Fase 2. La tabla
+muestra las versiones observadas al redactar este README y las licencias de sus metadatos; no
+fija las versiones permitidas por el proyecto.
 
 | Paquete | Versión observada | Licencia declarada |
 |---|---:|---|
@@ -304,6 +313,10 @@ versiones permitidas por el proyecto.
 | [FastAPI](https://pypi.org/project/fastapi/0.165.0/) | 0.165.0 | MIT |
 | [Uvicorn](https://pypi.org/project/uvicorn/0.54.0/) | 0.54.0 | BSD-3-Clause |
 | [HTTPX](https://pypi.org/project/httpx/0.29.0/) | 0.29.0 | BSD-3-Clause |
+| [gRPC (grpcio)](https://pypi.org/project/grpcio/1.85.4/) | 1.85.4 | Apache-2.0 |
+| [Protocol Buffers (protobuf)](https://pypi.org/project/protobuf/6.33.6/) | 6.33.6 | BSD-3-Clause |
+| [grpcio-tools](https://pypi.org/project/grpcio-tools/1.75.0/) (desarrollo) | 1.75.0 | Apache-2.0 |
+| [types-protobuf](https://pypi.org/project/types-protobuf/6.32.1.20260221/) (desarrollo) | 6.32.1.20260221 | Apache-2.0 |
 | [pytest](https://pypi.org/project/pytest/9.2.0/) (desarrollo) | 9.2.0 | MIT |
 | [pytest-asyncio](https://pypi.org/project/pytest-asyncio/1.5.0/) (desarrollo) | 1.5.0 | Apache-2.0 |
 | [Hypothesis](https://pypi.org/project/hypothesis/6.170.17/) (desarrollo) | 6.170.17 | MPL-2.0 |

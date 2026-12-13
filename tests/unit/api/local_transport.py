@@ -9,6 +9,7 @@ from dvs.coordinator.transport import ReplicaUnreachable, WriteOutcome
 from dvs.core.errors import IdempotencyConflict
 from dvs.core.model import (
     CollectionSpec,
+    Consistency,
     GetResult,
     ReplicaStatus,
     ShardInfo,
@@ -67,7 +68,14 @@ class LocalTransport:
         return ShardSearchResult("ok", core.shard, replica_id, core.applied_seq, tuple(hits), 0.1)
 
     async def get(
-        self, replica_id: str, shard: int, collection: str, vid: str, min_seq: int, timeout_s: float
+        self,
+        replica_id: str,
+        shard: int,
+        collection: str,
+        vid: str,
+        min_seq: int,
+        timeout_s: float,
+        consistency: Consistency = "eventual",
     ) -> GetResult:
         core = self.cores[self._shard(replica_id)]
         item = core.get(collection, vid)

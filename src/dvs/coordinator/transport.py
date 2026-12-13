@@ -13,6 +13,7 @@ from typing import Protocol
 
 from dvs.core.errors import DVSError
 from dvs.core.model import (
+    Consistency,
     GetResult,
     ReplicaStatus,
     ShardMap,
@@ -66,6 +67,7 @@ class ShardTransport(Protocol):
         vid: str,
         min_seq: int,
         timeout_s: float,
+        consistency: Consistency = "eventual",  # phase 2: `strong` needs ReadIndex (A7)
     ) -> GetResult: ...
 
     async def write(

@@ -15,7 +15,7 @@ COMPOSE ?= docker compose -f deploy/ray/docker-compose.yml
 .DEFAULT_GOAL := help
 .PHONY: help venv install test lint format typecheck check clean \
         test-integration test-raft-long run-ray-local \
-        data stub test-contract up-ray down-ray exp
+        data stub test-contract up-ray down-ray exp proto
 
 help: ## Lista los targets
 	@grep -hE '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  %-18s %s\n",$$1,$$2}'
@@ -38,7 +38,7 @@ format: ## Formatea con ruff
 	$(PY) -m ruff format .
 	$(PY) -m ruff check --fix .
 
-typecheck: ## mypy estricto sobre core/ y coordinator/
+typecheck: ## mypy estricto sobre core/, coordinator/ y native/ (sin el código generado)
 	$(PY) -m mypy
 
 check: lint typecheck test ## Todo lo anterior (antes de cada PR)
@@ -79,3 +79,6 @@ down-ray: ## Para el clúster Ray
 
 exp: ## Ejecuta un escenario: make exp SCENARIO=e2
 	"$(PY)" -m experiments.runner --scenario $(or $(SCENARIO),e2) $(EXP_ARGS)
+
+proto: ## Regenera src/dvs/native/proto desde proto/dvs/v1/internal.proto (J-02)
+	"$(PY)" -m tools.gen_proto

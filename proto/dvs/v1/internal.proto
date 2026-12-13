@@ -1,0 +1,223 @@
+// Contrato interno de la Fase 2: gateway → storage y storage ↔ storage.
+// Reglas: no se reutilizan ni se borran números de campo; todo mensaje lleva `version` (= 1).
+syntax = "proto3";
+
+package dvs.v1;
+
+// ── gateway → storage ──────────────────────────────────────────────
+service ShardNode {
+  rpc Write(WriteRequest) returns (WriteReply);
+  rpc Search(SearchRequest) returns (SearchReply);
+  rpc Get(GetRequest) returns (GetReply);
+  rpc Status(StatusRequest) returns (StatusReply);
+}
+
+// ── storage ↔ storage: un grupo Raft por shard ─────────────────────
+service Raft {
+  rpc RequestVote(VoteRequest) returns (VoteReply);
+  rpc AppendEntries(AppendRequest) returns (AppendReply);
+}
+
+// ── ganchos de fallos: solo si fault_injection.enabled ─────────────
+service Admin {
+  rpc InjectDelay(DelayRequest) returns (AdminReply);
+  rpc DropPeers(DropRequest) returns (AdminReply);   // solo tests locales; en Docker, iptables
+  rpc ClearFaults(ClearRequest) returns (AdminReply);
+}
+
+message Vector {
+  uint32 dim = 1;
+  bytes data = 2;                    // float32 little-endian ('<f4'), dim * 4 bytes
+}
+
+message WriteOp {
+  string kind = 1;                   // upsert | insert | update | delete
+  string collection = 2;
+  string id = 3;
+  string request_id = 4;
+  Vector vector = 5;                 // ausente: delete, o update sin vector
+  optional bytes metadata_json = 6;  // JSON canónico; ausente: delete, o update sin metadatos
+  bytes fingerprint = 7;
+}
+
+message Error {
+  string code = 1;                   // código del contrato: invalid_argument, idempotency_conflict, ...
+  string message = 2;
+}
+
+message WriteResult {
+  string status = 1;                 // ok | already_exists | not_found | idempotency_conflict
+  uint32 shard = 2;
+  uint64 seq = 3;                    // índice del log de Raft = token
+  string id = 4;
+  optional bool created = 5;
+  optional bool existed = 6;
+}
+
+message OpOutcome {
+  oneof outcome {
+    WriteResult result = 1;
+    Error error = 2;
+  }
+}
+
+message WriteRequest {
+  uint32 version = 1;
+  uint32 shard = 2;
+  repeated WriteOp ops = 3;          // todas del mismo shard
+  uint32 timeout_ms = 4;             // plazo del líder para confirmar
+}
+
+message WriteReply {
+  uint32 version = 1;
+  string status = 2;                 // ok | not_leader | not_ready
+  string leader_hint = 3;            // node_id del líder, si se conoce (status = not_leader)
+  uint64 term = 4;
+  repeated OpOutcome outcomes = 5;   // mismo orden que ops (solo con status = ok)
+}
+
+message SearchRequest {
+  uint32 version = 1;
+  string query_id = 2;
+  uint32 shard = 3;
+  string collection = 4;
+  Vector vector = 5;
+  uint32 k = 6;
+  bytes filter_json = 7;             // filtro ya validado, en la sintaxis del contrato; vacío = sin filtro
+  string consistency = 8;            // eventual | read_your_writes | strong
+  uint64 min_seq = 9;                // read_your_writes: token de ese shard
+}
+
+message Hit {
+  string id = 1;
+  double dist = 2;
+  bytes metadata_json = 3;
+  uint64 version = 4;
+}
+
+message SearchReply {
+  uint32 version = 1;
+  string status = 2;                 // ok | stale | unserved | not_leader
+  uint32 shard = 3;
+  string replica_id = 4;             // "s{shard}/{node_id}"
+  uint64 applied_seq = 5;
+  repeated Hit hits = 6;
+  double latency_ms = 7;
+  string leader_hint = 8;
+  uint64 term = 9;
+}
+
+message GetRequest {
+  uint32 version = 1;
+  uint32 shard = 2;
+  string collection = 3;
+  string id = 4;
+  string consistency = 5;
+  uint64 min_seq = 6;
+}
+
+message GetReply {
+  uint32 version = 1;
+  string status = 2;                 // ok | not_found | stale | unserved | not_leader
+  uint32 shard = 3;
+  string replica_id = 4;
+  uint64 applied_seq = 5;
+  string id = 6;
+  Vector vector = 7;
+  bytes metadata_json = 8;
+  uint64 seq = 9;                    // versión: índice de la escritura vigente
+  string leader_hint = 10;
+}
+
+message StatusRequest {
+  uint32 version = 1;
+}
+
+message ReplicaState {
+  string replica_id = 1;
+  uint32 shard = 2;
+  string role = 3;                   // leader | follower | pre_candidate | candidate
+  bool ready = 4;
+  uint64 term = 5;
+  string leader_hint = 6;
+  uint64 last_index = 7;
+  uint64 commit_seq = 8;             // commitIndex
+  uint64 applied_seq = 9;            // lastApplied
+  uint64 elections = 10;             // elecciones iniciadas por esta réplica
+  uint32 queue_depth = 11;
+}
+
+message StatusReply {
+  uint32 version = 1;
+  string node_id = 2;
+  uint32 pid = 3;
+  string incarnation = 4;
+  repeated ReplicaState replicas = 5;
+}
+
+message Entry {
+  uint64 index = 1;
+  uint64 term = 2;
+  bytes command = 3;                 // WriteOp serializado; vacío = no-op del líder recién elegido
+}
+
+message VoteRequest {
+  uint32 version = 1;
+  uint32 shard = 2;
+  uint64 term = 3;
+  string candidate_id = 4;
+  uint64 last_log_index = 5;
+  uint64 last_log_term = 6;
+  bool pre_vote = 7;                 // ronda de pre-voto: no cambia término ni voto de quien responde
+}
+
+message VoteReply {
+  uint32 version = 1;
+  uint64 term = 2;
+  bool vote_granted = 3;
+  bool pre_vote = 4;
+}
+
+message AppendRequest {
+  uint32 version = 1;
+  uint32 shard = 2;
+  uint64 term = 3;
+  string leader_id = 4;
+  uint64 prev_log_index = 5;
+  uint64 prev_log_term = 6;
+  repeated Entry entries = 7;        // vacío = heartbeat
+  uint64 leader_commit = 8;
+  uint64 read_ctx = 9;               // ronda de ReadIndex (0 = ninguna); el seguidor la devuelve
+}
+
+message AppendReply {
+  uint32 version = 1;
+  uint64 term = 2;
+  bool success = 3;
+  uint64 match_index = 4;            // success: último índice que coincide
+  uint64 conflict_index = 5;         // !success: para retroceder nextIndex rápido
+  uint64 conflict_term = 6;
+  uint64 read_ctx = 7;               // eco del read_ctx recibido
+}
+
+message DelayRequest {
+  uint32 version = 1;
+  repeated uint32 shards = 2;        // vacío = todos
+  repeated string ops = 3;           // subconjunto de search, get, write, append, vote; vacío = todas
+  uint32 ms = 4;
+  string mode = 5;                   // block (CPU ocupada) | async (espera sin bloquear)
+}
+
+message DropRequest {
+  uint32 version = 1;
+  repeated string peers = 2;         // node_id con los que se descarta el tráfico Raft (en ambos sentidos)
+}
+
+message ClearRequest {
+  uint32 version = 1;
+}
+
+message AdminReply {
+  bool ok = 1;
+  string message = 2;
+}
