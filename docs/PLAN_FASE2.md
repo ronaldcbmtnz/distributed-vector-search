@@ -695,15 +695,20 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
   Hecho cuando: tests de ida y vuelta con hypothesis (también de los mensajes Raft) y vectores
   idénticos bit a bit (dep: J-02).
-- [ ] **J-04** ★ — **Configuración F2:** secciones `nodes`, `raft`, `storage`, `node` y `gateway`
+- [x] **J-04** ★ — **Configuración F2:** secciones `nodes`, `raft`, `storage`, `node` y `gateway`
   de A2 en `config.py` (opcionales) + `deploy/native/config.native.yaml`. Validaciones:
   - ids de nodo únicos;
-  - RF ≤ número de nodos;
-  - las mismas reglas que `RaftConfig` (`src/dvs/native/raft/config.py`), pero en ms:
-    `tick_ms ≥ 1`, latido ≥ 1 tick y por debajo del mínimo de elección, mínimo < máximo,
-    `max_entries_per_append ≥ 1`, `max_uncommitted ≥ 1`;
-  - un método `raft_ticks()` que devuelva `(heartbeat_ticks, (min, max))` redondeando hacia
-    arriba, para que el nodo construya su `RaftConfig` sin repetir la conversión.
+  - RF = número de nodos (decidido en J-04: A1 hace que cada nodo aloje una réplica de cada
+    shard, y con RF menor faltaría una regla de colocación);
+  - las mismas reglas que `RaftConfig` (`src/dvs/native/raft/config.py`), comprobadas sobre los
+    ticks ya redondeados (decidido en J-04: así todo YAML aceptado arranca el nodo), con
+    mensajes en ms: `tick_ms ≥ 1`, latido ≥ 1 tick y por debajo del mínimo de elección,
+    mínimo < máximo, `max_entries_per_append ≥ 1`, `max_uncommitted ≥ 1`;
+  - además (J-04): `write_quorum` nulo o igual a la mayoría, `node_id` con formato
+    `[a-z0-9_-]{1,64}` y direcciones `host:puerto` válidas y sin repetir;
+  - un método `raft_ticks()` (`config.raft.raft_ticks()`) que devuelva
+    `(heartbeat_ticks, (min, max))` redondeando hacia arriba, para que el nodo construya su
+    `RaftConfig` sin repetir la conversión; `config.peers_of(node_id)` da sus `peers`.
 
   Hecho cuando: el YAML de F1 sigue validando y los incoherentes se rechazan.
 - [ ] **J-05** ★ — **Log durable** (`native/persistence/`), con `FileLogStore` que implementa A5.
