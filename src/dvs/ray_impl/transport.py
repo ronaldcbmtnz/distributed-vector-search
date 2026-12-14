@@ -36,6 +36,7 @@ from dvs.coordinator.transport import (
     WriteOutcome,
 )
 from dvs.core.model import (
+    Consistency,
     GetResult,
     ReplicaStatus,
     ShardMap,
@@ -115,8 +116,16 @@ class RayShardTransport:
         return result
 
     async def get(
-        self, replica_id: str, shard: int, collection: str, vid: str, min_seq: int, timeout_s: float
+        self,
+        replica_id: str,
+        shard: int,
+        collection: str,
+        vid: str,
+        min_seq: int,
+        timeout_s: float,
+        consistency: Consistency = "eventual",
     ) -> GetResult:
+        # Phase 1 ignores `consistency`: the coordinator already routes `strong` to the primary.
         result: GetResult = await self._call(replica_id, "get", timeout_s, collection, vid, min_seq)
         return result
 

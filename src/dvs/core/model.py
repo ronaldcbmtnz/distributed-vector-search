@@ -16,7 +16,8 @@ import numpy.typing as npt
 Metric = Literal["l2", "cosine"]
 Consistency = Literal["eventual", "read_your_writes", "strong"]
 WriteKind = Literal["upsert", "insert", "update", "delete"]
-Role = Literal["primary", "backup"]
+# Phase 1 replicas are primary/backup; phase 2 replicas report their Raft role (agreement A7).
+Role = Literal["primary", "backup", "leader", "follower", "pre_candidate", "candidate"]
 
 JSONScalar = str | int | float | bool
 MetaValue = JSONScalar | list[JSONScalar]
@@ -124,6 +125,8 @@ class ShardSearchRequest:
     k: int
     filter: object | None = None
     min_seq: int = 0
+    # Phase 2: a `strong` read needs ReadIndex on the leader (A7). Phase 1 routes it instead.
+    consistency: Consistency = "eventual"
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,8 +162,14 @@ class ReplicaStatus:
     incarnation: str
     applied_seq: int
     commit_seq: int
-    pending: int = 0
-    buffered: int = 0
+    pending: int = 0  # phase 1 only (primary: entries waiting for acks)
+    buffered: int = 0  # phase 1 only (backup: entries ahead of the applied prefix)
+    # Phase 2 (Raft, agreement A7); the defaults keep phase 1 unchanged.
+    term: int = 0
+    leader_hint: str = ""  # node_id of the leader this replica knows; "" = unknown
+    last_index: int = 0
+    elections: int = 0  # elections started by this replica
+    queue_depth: int = 0  # commands waiting in the replica's queue
 
 
 @dataclass(frozen=True, slots=True)

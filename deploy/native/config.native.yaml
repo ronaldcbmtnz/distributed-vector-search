@@ -1,0 +1,84 @@
+# Configuración de la Fase 2 (sistema nativo, sin Ray): el MISMO fichero en los 5 nodos (acuerdo
+# A2 de docs/PLAN_FASE2.md). Cada proceso sabe quién es por DVS_NODE_ID; DVS_DATA_DIR puede
+# sustituir a storage.data_dir (A6). Las secciones de F1 son iguales que en deploy/ray/; las de
+# Ray (actors, cluster.placement) no aplican aquí.
+# Claves de API: se guarda sha256(clave). Solo claves de DESARROLLO/TEST (docs/interfaces_internas.md §1).
+
+cluster:
+  num_shards: 8            # S (se calibra en RJ-04)
+  replication_factor: 5    # RF = número de nodos: cada nodo aloja una réplica de cada shard (A1)
+  write_quorum: null       # Raft confirma siempre con mayoría (3 de 5); otro valor se rechaza
+
+nodes:                     # bootstrap estático (D11): sin gossip ni registro
+  - { node_id: n1, storage: "n1:7000", gateway: "n1:8080" }
+  - { node_id: n2, storage: "n2:7000", gateway: "n2:8080" }
+  - { node_id: n3, storage: "n3:7000", gateway: "n3:8080" }
+  - { node_id: n4, storage: "n4:7000", gateway: "n4:8080" }
+  - { node_id: n5, storage: "n5:7000", gateway: "n5:8080" }
+
+raft:                      # en ms; el núcleo Raft cuenta ticks (raft_ticks() redondea hacia arriba)
+  tick_ms: 50
+  heartbeat_ms: 100        # = 2 ticks
+  election_timeout_ms: [1000, 2000]   # = [20, 40) ticks, aleatorio; se calibra en RJ-04
+  rpc_timeout_ms: 500
+  max_entries_per_append: 256
+  max_uncommitted: 1000    # propuestas sin comprometer por grupo; más → overloaded
+  pre_vote: true           # una réplica aislada no sube su término
+  check_quorum: true       # un líder sin mayoría renuncia solo
+
+storage:
+  data_dir: /data          # volumen por nodo: /data/s{shard}/raft.log y hardstate.json
+  fsync: true              # false SOLO en tests unitarios
+  snapshot_every: 0        # 0 = sin snapshots (J-07)
+
+node:
+  command_queue: 1000      # por réplica; llena → overloaded
+
+gateway:
+  status_poll_ms: 1000     # sondeo de Status para conocer los líderes
+  leader_retry: 1          # reintentos con la pista not_leader dentro del plazo
+
+timeouts_ms:
+  search_deadline_default: 300
+  search_deadline_min: 50
+  search_deadline_max: 5000
+  attempt: 120             # timeout por intento → hedge a otra réplica
+  write: 2000              # sin mayoría a tiempo → 504 deadline_exceeded (resultado desconocido)
+  suspect_ttl: 2000        # sospecha local del gateway (solo enrutamiento)
+  map_cache_ttl: 2000
+
+limits:
+  k_max: 100
+  max_batch: 1000
+  max_id_bytes: 128
+  max_request_id_bytes: 128
+  max_metadata_bytes: 4096
+  max_metadata_keys: 32
+  max_key_len: 64
+  max_list_len: 32
+  max_filter_clauses: 16
+  max_in_values: 256
+
+admission:
+  search_concurrency: 64
+  write_concurrency: 256
+  rate_per_key: 500
+  burst_per_key: 1000
+
+collections:
+  - { name: demo,     dim: 128, metric: l2 }
+  - { name: demo_cos, dim: 128, metric: cosine }
+
+api_keys:
+  # dev-key-rw
+  262f16f93b4ca5731b187d05e5cb0c986b887c6ef17f7e5f3bb55121925d186d:
+    { client: dev-rw, read: [demo, demo_cos], write: [demo, demo_cos] }
+  # dev-key-ro
+  ea057edb1a6764403bc7077265677eabfe6fd3b5fd0fbd1c069afaa2a0c6471c:
+    { client: dev-ro, read: [demo], write: [] }
+  # dev-admin
+  de72d648e29b247c1875138a7140256dbe5df3e6c9f37d592b07d9de509d2878:
+    { client: dev-admin, admin: true }
+
+fault_injection:
+  enabled: true            # ganchos Admin (A9): solo para desarrollo y experimentos

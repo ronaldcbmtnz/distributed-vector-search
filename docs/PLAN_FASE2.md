@@ -481,8 +481,8 @@ F1 siguen funcionando.
 
 Cambios en `core/model.py` y `coordinator/` (los hace Josué en J-03 y J-10, sin romper F1):
 - `ReplicaStatus.role` admite además `leader | follower | pre_candidate | candidate`.
-- `ReplicaStatus` gana `term`, `leader_hint`, `last_index` y `elections`, con valores por
-  defecto.
+- `ReplicaStatus` gana `term`, `leader_hint`, `last_index`, `elections` y `queue_depth` (el de
+  `ReplicaState` en A3; añadido en J-03), con valores por defecto.
 - `ShardSearchRequest` gana `consistency` (por defecto `eventual`).
 - `ShardTransport.get` gana `consistency`.
 - El nodo necesita saber cuándo una lectura es `strong` para hacer ReadIndex.
@@ -668,7 +668,7 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
 ### 4.2 Bloque J-A — Contrato en código y persistencia (va primero: Ronald lo usa en R-11)
 
-- [ ] **J-02** ★ — **Proto y generación:**
+- [x] **J-02** ★ — **Proto y generación:**
   - `proto/dvs/v1/internal.proto` literal desde A3;
   - target `make proto`;
   - `grpcio` y `protobuf` como dependencias de runtime explícitas (sin Ray) y `grpcio-tools` en
@@ -680,7 +680,7 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
     y excluir `src/dvs/native/proto`.
 
   Cubre: D14.
-- [ ] **J-03** ★ — **Codec** (`native/codec.py`): `WriteOp`, `ShardSearchRequest/Result`,
+- [x] **J-03** ★ — **Codec** (`native/codec.py`): `WriteOp`, `ShardSearchRequest/Result`,
   `GetResult` y `ReplicaStatus` ↔ protobuf, y también los **mensajes Raft** que ya existen en
   `src/dvs/native/raft/messages.py` (`VoteRequest`/`VoteReply` con `pre_vote`,
   `AppendRequest`/`AppendReply` con `read_ctx`, `RaftEntry`) ↔ `Vote*`/`Append*`/`Entry` de A3.
@@ -695,15 +695,20 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
   Hecho cuando: tests de ida y vuelta con hypothesis (también de los mensajes Raft) y vectores
   idénticos bit a bit (dep: J-02).
-- [ ] **J-04** ★ — **Configuración F2:** secciones `nodes`, `raft`, `storage`, `node` y `gateway`
+- [x] **J-04** ★ — **Configuración F2:** secciones `nodes`, `raft`, `storage`, `node` y `gateway`
   de A2 en `config.py` (opcionales) + `deploy/native/config.native.yaml`. Validaciones:
   - ids de nodo únicos;
-  - RF ≤ número de nodos;
-  - las mismas reglas que `RaftConfig` (`src/dvs/native/raft/config.py`), pero en ms:
-    `tick_ms ≥ 1`, latido ≥ 1 tick y por debajo del mínimo de elección, mínimo < máximo,
-    `max_entries_per_append ≥ 1`, `max_uncommitted ≥ 1`;
-  - un método `raft_ticks()` que devuelva `(heartbeat_ticks, (min, max))` redondeando hacia
-    arriba, para que el nodo construya su `RaftConfig` sin repetir la conversión.
+  - RF = número de nodos (decidido en J-04: A1 hace que cada nodo aloje una réplica de cada
+    shard, y con RF menor faltaría una regla de colocación);
+  - las mismas reglas que `RaftConfig` (`src/dvs/native/raft/config.py`), comprobadas sobre los
+    ticks ya redondeados (decidido en J-04: así todo YAML aceptado arranca el nodo), con
+    mensajes en ms: `tick_ms ≥ 1`, latido ≥ 1 tick y por debajo del mínimo de elección,
+    mínimo < máximo, `max_entries_per_append ≥ 1`, `max_uncommitted ≥ 1`;
+  - además (J-04): `write_quorum` nulo o igual a la mayoría, `node_id` con formato
+    `[a-z0-9_-]{1,64}` y direcciones `host:puerto` válidas y sin repetir;
+  - un método `raft_ticks()` (`config.raft.raft_ticks()`) que devuelva
+    `(heartbeat_ticks, (min, max))` redondeando hacia arriba, para que el nodo construya su
+    `RaftConfig` sin repetir la conversión; `config.peers_of(node_id)` da sus `peers`.
 
   Hecho cuando: el YAML de F1 sigue validando y los incoherentes se rechazan.
 - [ ] **J-05** ★ — **Log durable** (`native/persistence/`), con `FileLogStore` que implementa A5.

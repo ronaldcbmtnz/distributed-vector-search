@@ -17,6 +17,7 @@ from dvs.coordinator.transport import (
     WriteOutcome,
 )
 from dvs.core.model import (
+    Consistency,
     GetResult,
     Hit,
     ReplicaStatus,
@@ -111,7 +112,14 @@ class FakeTransport:
         return ShardSearchResult("ok", rep.shard, replica_id, rep.applied_seq, hits, 1.0)
 
     async def get(
-        self, replica_id: str, shard: int, collection: str, vid: str, min_seq: int, timeout_s: float
+        self,
+        replica_id: str,
+        shard: int,
+        collection: str,
+        vid: str,
+        min_seq: int,
+        timeout_s: float,
+        consistency: Consistency = "eventual",
     ) -> GetResult:
         self.calls.append(("get", replica_id))
         rep = await self._behave(replica_id, timeout_s)
