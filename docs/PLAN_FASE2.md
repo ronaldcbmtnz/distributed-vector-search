@@ -711,14 +711,19 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
     `RaftConfig` sin repetir la conversión; `config.peers_of(node_id)` da sus `peers`.
 
   Hecho cuando: el YAML de F1 sigue validando y los incoherentes se rechazan.
-- [ ] **J-05** ★ — **Log durable** (`native/persistence/`), con `FileLogStore` que implementa A5.
+- [x] **J-05** ★ — **Log durable** (`native/persistence/`), con `FileLogStore` que implementa A5.
   La interfaz ya está en el repo (`persistence/api.py`, no se toca) y `MemoryLogStore`
   (`native/raft/memory_store.py`) es el comportamiento de referencia:
   - registro `[longitud | crc32 | índice | término | comando]`;
   - `append` con **un `fsync` por llamada**;
   - `truncate_from` durable;
   - `load` que descarta una cola rota;
-  - `hardstate.json` atómico (tmp + `fsync` + `rename` + `fsync` del directorio).
+  - decidido en J-05: un registro dañado **con registros válidos detrás** no es una cola rota
+    sino corrupción del disco → `CorruptLogError` y la réplica no arranca (nunca olvida en
+    silencio entradas que ya confirmó); se repara borrando su directorio y dejando que se
+    ponga al día desde el líder;
+  - `hardstate.json` atómico (tmp + `fsync` + `rename` + `fsync` del directorio; en Windows,
+    solo plataforma de desarrollo, el `fsync` del directorio no existe y se omite).
 
   Cubre: D10, REQ-7.3 · hecho cuando:
   - pasa los tests de contrato de `tests/unit/native/log_store_contract.py`: una clase de test
