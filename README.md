@@ -31,7 +31,7 @@ shards y no simula fallos ni respuestas parciales.
 | `src/dvs/core/` | Núcleo de shard y modelos compartidos |
 | `src/dvs/api/`, `src/dvs/coordinator/` | API HTTP y coordinación |
 | `src/dvs/ray_impl/` | Actores y transporte de la Fase 1 |
-| `src/dvs/native/` | Fase 2 (sin Ray): núcleo Raft, persistencia y código gRPC generado |
+| `src/dvs/native/` | Fase 2 (sin Ray): núcleo Raft, réplica de shard y proceso nodo, persistencia, codec y código gRPC generado |
 | `proto/` | Contrato gRPC interno de la Fase 2 (fuente de `src/dvs/native/proto/`) |
 | `src/dvs/client/` | SDK Python y CLI `dvs` |
 | `tools/stub_server/` | Servidor simulado del contrato |
