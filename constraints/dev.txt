@@ -1,6 +1,7 @@
 # Exact versions of the development environment (.venv), captured 2026-11-29 from a verified
 # install. Used as constraints by `make install` so a new venv resolves the same versions.
 # Regenerate: .venv/bin/pip list --format=freeze --exclude-editable | grep -v '^dvs=='
+# 2026-12-14 (J-09): + types-grpcio.
 # 2026-12-12 (J-02): + grpcio-tools, types-protobuf, setuptools (required by grpcio-tools);
 # protobuf 7.36.2 -> 6.33.6, because grpcio-tools 1.75.0 needs protobuf < 7 (same version as
 # the Ray image; every other package here accepts it).
@@ -81,6 +82,7 @@ six==1.17.0
 smart_open==10.0.0
 sortedcontainers==2.4.0
 starlette==1.10.0
+types-grpcio==1.85.0.20261122
 types-protobuf==6.32.1.20260221
 typing_extensions==4.16.0
 typing-inspection==0.4.5

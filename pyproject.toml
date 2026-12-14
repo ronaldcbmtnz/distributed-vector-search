@@ -40,6 +40,7 @@ dev = [
     # ella y un test lo compara con una regeneración. 1.75.0 es el grpcio de la imagen Ray de F1.
     "grpcio-tools==1.75.0",
     "types-protobuf>=6.32,<7",
+    "types-grpcio>=1.85,<2",  # tipos de grpc para mypy estricto (transporte de J-09)
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -77,6 +78,7 @@ known-first-party = ["dvs", "tools", "experiments"]
 python_version = "3.12"
 files = ["src/dvs/core", "src/dvs/coordinator", "src/dvs/native"]  # incluye replica.py y node/
 exclude = ["^src/dvs/native/proto/"]  # código generado (make proto)
+untyped_calls_exclude = ["dvs.native.proto"]  # los stubs gRPC generados no llevan tipos
 strict = true
 
 [[tool.mypy.overrides]]
