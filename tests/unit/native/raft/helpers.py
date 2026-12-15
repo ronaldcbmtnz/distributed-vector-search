@@ -103,11 +103,11 @@ class Net:
             return None
         rd = node.ready()
         store = self.stores[m]
+        if rd.hard_state is not None:  # same order as the real driver (ShardReplica._persist)
+            store.save_hard_state(rd.hard_state)
         if rd.truncate_from is not None:
             store.truncate_from(rd.truncate_from)
         store.append(rd.entries)
-        if rd.hard_state is not None:
-            store.save_hard_state(rd.hard_state)
         self.applied[m].extend(rd.committed)
         self.outcomes[m].extend(self.trackers[m].resolve(rd))
         self.reads[m].extend(rd.read_states)

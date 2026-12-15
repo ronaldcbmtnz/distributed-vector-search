@@ -145,11 +145,11 @@ class Sim:
 
     def _execute(self, m: str, rd: Ready) -> None:
         store = self.stores[m]
+        if rd.hard_state is not None:  # same order as the real driver (ShardReplica._persist)
+            store.save_hard_state(rd.hard_state)
         if rd.truncate_from is not None:
             store.truncate_from(rd.truncate_from)
         store.append(rd.entries)
-        if rd.hard_state is not None:
-            store.save_hard_state(rd.hard_state)
         for msg in rd.messages:
             self._enqueue(msg)
         for e in rd.committed:

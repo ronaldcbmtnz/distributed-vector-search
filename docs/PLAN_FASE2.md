@@ -532,7 +532,7 @@ otro.
 
 ### 3.1 Preparación
 
-- [ ] **R-01** — SDD de las features **003 (Raft por shard)** y **004 (réplica + nodo + lecturas
+- [x] **R-01** — SDD de las features **003 (Raft por shard)** y **004 (réplica + nodo + lecturas
   por nivel)** en `.sdd/`: spec, plan y tasks, con el Constitution Check. Persistencia y gateway
   quedan fuera de estas features (son de Josué) · hecho cuando: los dos planes están aprobados y
   citan los acuerdos A3, A4 y A5.

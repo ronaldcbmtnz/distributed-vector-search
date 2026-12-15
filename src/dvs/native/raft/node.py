@@ -3,7 +3,9 @@
 Inputs: `tick()`, `step(message)`, `propose(command)`, `read_index(ctx)`.
 Outputs: a `Ready` batch. The driver MUST execute it in this order and then call `advance()`:
 
-    1. persist: `truncate_from`, then `entries`, then `hard_state` (A5: durable when they return)
+    1. persist: `hard_state`, then `truncate_from`, then `entries` (A5: durable when they return;
+       hard state first, so a crash between the calls never leaves log entries of a term the
+       persisted hard state does not reach)
     2. send `messages`            (only now: votes and acks depend on step 1, REQ-1.3 / REQ-2.2)
     3. apply `committed` in order (empty commands are the leaders' no-ops: skip them)
     4. serve `read_states` once applied >= index; fail `dropped_reads`

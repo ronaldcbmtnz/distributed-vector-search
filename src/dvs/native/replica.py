@@ -490,12 +490,16 @@ class ShardReplica:
             self._after_ready(rd)
 
     def _persist(self, rd: Ready) -> None:  # disk thread
+        # Hard state FIRST: a crash between two of these calls must leave a store a restart can
+        # load. A term on disk ahead of the log is valid; log entries of a term the hard state
+        # does not have yet are not (RaftNode refuses to start from them). Nothing is sent before
+        # all three return, so the order does not change what a peer can observe.
+        if rd.hard_state is not None:
+            self._store.save_hard_state(rd.hard_state)
         if rd.truncate_from is not None:
             self._store.truncate_from(rd.truncate_from)
         if rd.entries:
             self._store.append(rd.entries)
-        if rd.hard_state is not None:
-            self._store.save_hard_state(rd.hard_state)
 
     def _apply(self, entries: Sequence[RaftEntry]) -> dict[int, WriteResult]:  # state machine
         out: dict[int, WriteResult] = {}
