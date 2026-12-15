@@ -634,7 +634,7 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 - [x] **R-14** — **Ganchos de fallo del lado servidor** (estado y efecto en la réplica; el servicio `Admin` por gRPC entra en R-11): `Admin.InjectDelay` por shard y por
   operación (`block`/`async`), `DropPeers` y `ClearFaults`, solo con `fault_injection.enabled` ·
   hecho cuando: tests locales de cada gancho (dep: R-11).
-- [ ] **R-15** ★ — **Integración nativa local** (`make test-native`, marca `native`): 5 procesos
+- [x] **R-15** ★ — **Integración nativa local** (`make test-native`, marca `native`): 5 procesos
   nodo en localhost con gRPC real y tienda en memoria o en un directorio temporal:
   - elección inicial y líderes repartidos;
   - escrituras y lecturas en los 3 niveles;
@@ -643,6 +643,13 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
   - `DropPeers` para partición 2|3 y heal.
 
   Hecho cuando: verde de forma repetible (dep: R-12, R-14).
+
+  Hecho en `tests/integration/native/` con `FileLogStore` **con `fsync`** (J-05) y el
+  coordinador del gateway como cliente. Además: un error de disco real (límite `RLIMIT_FSIZE`)
+  detiene ese proceso con código 70 y los otros cuatro siguen. Verde 6 de 6 ejecuciones, también
+  con los tiempos de producción (`DVS_NATIVE_RAFT=config`) y con la CPU saturada. `T_FAILOVER`
+  del shard cuyo líder recibe `kill -9`: 0,7–1,1 s con los tiempos del test y 1,1–1,5 s con los
+  de producción (techo: 10 s).
 - [ ] **R-16** — **Rendimiento básico del nodo:** latencia de commit con 5 réplicas,
   heartbeats/s con S = 8 y uso de CPU. Si hace falta, agrupar los AppendEntries de varios grupos
   por par de nodos (P1) · hecho cuando: números anotados para RJ-04 (dep: R-15).

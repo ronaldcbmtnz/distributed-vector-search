@@ -162,6 +162,12 @@ python -m pytest
 `src/dvs/coordinator` y `src/dvs/native`, salvo el código generado). `make check` reúne Ruff,
 mypy y las pruebas unitarias.
 
+`make test-native` (Linux) levanta 5 procesos `python -m dvs.native.node` reales en localhost,
+con log en disco y gRPC entre ellos, y comprueba la elección, los tres niveles de lectura, un
+`kill -9` del líder sin perder escrituras confirmadas, el reinicio de un nodo, una partición 2|3
+con su reparación y un error de disco (unos 12 s). Con `DVS_NATIVE_RAFT=config` usa los tiempos
+de Raft de `deploy/native/config.local.yaml` en lugar de los acelerados del test.
+
 El código gRPC de `src/dvs/native/proto/` se genera desde `proto/dvs/v1/internal.proto` y está
 versionado, así que ejecutar el sistema no necesita `grpcio-tools`. Tras cambiar el `.proto` se
 regenera con `make proto` (o `python -m tools.gen_proto`); un test unitario falla si el código
