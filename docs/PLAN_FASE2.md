@@ -720,8 +720,14 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
   - `load` que descarta una cola rota;
   - decidido en J-05: un registro dañado **con registros válidos detrás** no es una cola rota
     sino corrupción del disco → `CorruptLogError` y la réplica no arranca (nunca olvida en
-    silencio entradas que ya confirmó); se repara borrando su directorio y dejando que se
-    ponga al día desde el líder;
+    silencio entradas que ya confirmó). Esa réplica queda caída (cuenta como uno de los dos
+    fallos tolerados): arrancarla con el directorio borrado **no** es seguro, porque una réplica
+    vacía vota y puede elegir a un líder sin una escritura confirmada. Perder el disco queda
+    fuera del modelo crash-recovery y se declara (revisión del 2026-12-15);
+  - la regla de la cola rota supone fallos de proceso o de contenedor (`kill -9`, `docker
+    kill`); un corte de luz o un fallo del kernel podría dejar páginas fuera de orden y se
+    vería como corrupción (la réplica no arranca, nada confirmado se pierde). Se declara en
+    el informe, §3.6;
   - `hardstate.json` atómico (tmp + `fsync` + `rename` + `fsync` del directorio; en Windows,
     solo plataforma de desarrollo, el `fsync` del directorio no existe y se omite).
 

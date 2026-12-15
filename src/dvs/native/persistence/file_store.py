@@ -14,8 +14,21 @@ so a damaged record with no valid record after it is a torn tail: it is dropped 
 cut there. That entry was never acknowledged, because its `append` had not returned. A damaged
 record WITH valid records after it is disk corruption: `CorruptLogError`, and the replica does
 not start. Silently forgetting entries it already acknowledged would break the guarantee Raft
-relies on; the other replicas keep the group running, and the repair is to delete this replica's
-directory and let it catch up from the leader.
+relies on; the other replicas keep the group running.
+
+That replica stays down: it counts as one of the two failures the design tolerates. Deleting its
+directory and starting it empty is NOT a safe repair, because an empty replica votes. Example: an
+entry committed on n1, n2 and n3; n3 is wiped; n4, which never got the entry, wins term + 1 with
+the votes of n3 and n5 (its log is as up to date as theirs), and the committed entry is lost. A
+wiped replica could only come back as a non-voting member until it catches up, which this
+project does not implement (membership is static, D11): losing a disk is outside the
+crash-recovery model (spec 001), and it is declared.
+
+Failure model of the torn-tail rule: a process crash (`kill -9`, `docker kill`) leaves in the
+file exactly the bytes its `write` calls handed to the kernel, a prefix of the last append. A
+power loss or a kernel crash could persist the pages of an unfinished append out of order and
+would then be reported as corruption (the replica stops; nothing acknowledged is lost). The
+campaign only injects process and container failures, which share the host's page cache.
 
 Windows is only a development platform: a directory cannot be fsynced there, so that step is
 skipped. The system itself runs on Linux.

@@ -91,6 +91,20 @@ async def test_writes_and_reads_go_through_grpc(
     assert not found.json()["partial"] and [r["id"] for r in found.json()["results"]] == ["a"]
 
 
+async def test_strong_search_during_an_election_reports_the_shard_unserved(
+    env: tuple[FakeCluster, httpx.AsyncClient],
+) -> None:
+    """A4: a `strong` read that finds no leader (not_leader without a hint) leaves the shard
+    missing as `unserved`, not `unreachable`: the replica answered, it just cannot serve it."""
+    fake, client = env
+    fake.set_mode(fake.leader(0), "electing", [0])
+    search = {"vector": vector(), "k": 5, "consistency": "strong"}
+    found = await client.post("/v1/collections/demo/search", json=search, headers=RW)
+    assert found.status_code == 200, found.text
+    body = found.json()
+    assert body["partial"] and body["missing_shards"] == [{"shard": 0, "reason": "unserved"}]
+
+
 async def test_a_leader_change_is_followed(env: tuple[FakeCluster, httpx.AsyncClient]) -> None:
     fake, client = env
     fake.set_leader(0, "n3")  # the gateway learns it from the not_leader hint (or a poll)
