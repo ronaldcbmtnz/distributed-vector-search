@@ -5,15 +5,19 @@ Runs 5 real `ShardReplica`s (drivers, disk and state-machine threads) in one eve
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+import random
+from collections.abc import AsyncIterator, Callable
 
 import pytest
 
 from dvs.core.errors import DeadlineExceeded, IdempotencyConflict, InvalidArgument, Overloaded
 from dvs.core.model import WriteResult
-from dvs.native.raft.messages import VoteReply, VoteRequest
+from dvs.native.persistence.api import RaftEntry
+from dvs.native.raft.messages import AppendRequest, VoteReply, VoteRequest
+from dvs.native.raft.node import RaftNode
 from dvs.native.replica import ReplicaQueueFull, _Tick
 from tests.unit.native.node.cluster import Cluster, ids_in_shard, upsert
+from tests.unit.native.raft.helpers import cfg
 
 
 @pytest.fixture
@@ -168,3 +172,44 @@ async def test_storage_error_halts_the_replica_without_answering(cluster: Cluste
         await follower.on_raft("n4", VoteRequest(term, "n4", 10**6, term), 0.3)
     assert cluster.fatal == [("n5", 0, "storage")]  # C4-1: stops like a crash
     assert follower.halted and not follower.ready
+
+
+async def test_a_crash_between_the_writes_of_one_ready_leaves_a_store_that_restarts(
+    cluster: Cluster,
+) -> None:
+    """A Ready with a new term AND entries of that term takes two durable calls. If the process
+    dies after the first one, the store must still load into a RaftNode: the hard state goes
+    first, so the log never holds entries of a term the persisted hard state does not reach."""
+    await cluster.elect()
+    follower = cluster.replica("n5")
+    store = cluster.stores[("n5", 0)]
+    raft = follower.raft
+    assert raft is not None
+    term, last = raft.term + 5, raft.log.last_index
+    calls: list[str] = []
+
+    def crash_on_second_call(name: str, real: Callable[..., None]) -> Callable[..., None]:
+        def call(*args: object) -> None:
+            calls.append(name)
+            if len(calls) == 2:
+                raise OSError(5, "killed between two durable writes")
+            real(*args)
+
+        return call
+
+    originals = (store.save_hard_state, store.append, store.truncate_from)
+    store.save_hard_state = crash_on_second_call("hard_state", store.save_hard_state)  # type: ignore[method-assign]
+    store.append = crash_on_second_call("append", store.append)  # type: ignore[method-assign]
+    store.truncate_from = crash_on_second_call("truncate", store.truncate_from)  # type: ignore[method-assign]
+    request = AppendRequest(
+        term, "n4", last, raft.log.last_term, (RaftEntry(last + 1, term, b""),), raft.commit_index
+    )
+    with pytest.raises(TimeoutError):
+        await follower.on_raft("n4", request, 0.3)
+    assert calls == ["hard_state", "append"]
+    assert cluster.fatal == [("n5", 0, "storage")]
+
+    store.save_hard_state, store.append, store.truncate_from = originals  # type: ignore[method-assign]
+    hard, entries = store.load()
+    restarted = RaftNode(cfg("n5", cluster.members), random.Random(0), hard, entries)
+    assert restarted.term == term and restarted.log.last_index == last
