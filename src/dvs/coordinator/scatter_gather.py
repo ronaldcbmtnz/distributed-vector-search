@@ -4,6 +4,9 @@ Per shard, replicas are tried in the router's order:
 - an attempt slower than `attempt_s` triggers ONE hedge to the next replica (first answer wins);
 - `stale` (replica behind the client's token) redirects to the primary, without waiting;
 - `unserved` (replica not ready) or a transport error fails over to the next replica;
+- a `strong` read that reaches a replica which is no longer the leader (NotPrimary, phase 2)
+  retries on the leader it named, up to `max_leader_retries` times within the deadline; if that
+  fails too, the shard is missing as `unserved` (agreement A4);
 - when the global deadline expires, pending attempts are cancelled and the shard is reported
   missing with the most informative reason seen (stale > unserved > unreachable).
 
@@ -21,6 +24,7 @@ from typing import Protocol
 
 from dvs.coordinator.routing import ReplicaRouter
 from dvs.coordinator.transport import (
+    NotPrimary,
     ReplicaOverloaded,
     ShardTransport,
     TransportError,
@@ -80,15 +84,21 @@ async def read_one_shard[R: _ReadResult](
     terminal: frozenset[str] = frozenset({"ok"}),
     max_hedges: int = 1,
     context: str = "",
+    current_leader: Callable[[int], Awaitable[str]] | None = None,
+    max_leader_retries: int = 1,
 ) -> ShardRead[R]:
-    """Try the replicas of one shard until a terminal answer or the deadline."""
+    """Try the replicas of one shard until a terminal answer or the deadline.
+
+    `current_leader(shard)` gives the shard's leader replica after a NotPrimary (phase 2: the
+    transport has already passed the hint on); without it a NotPrimary is a transport error.
+    """
     loop = asyncio.get_running_loop()
     start = loop.time()
     order = deque(router.read_order(info, consistency))
     tried: set[str] = set()
     running: dict[asyncio.Task[R], str] = {}
     seen: set[MissingReason] = set()
-    hedges = redirects = 0
+    hedges = redirects = leader_retries = 0
 
     def launch(rid: str) -> None:
         tried.add(rid)
@@ -143,6 +153,27 @@ async def read_one_shard[R: _ReadResult](
                 rid = running.pop(task)
                 try:
                     res = task.result()
+                except NotPrimary as e:
+                    if current_leader is None:  # phase 1: like any transport error
+                        router.suspicion.suspect(rid)
+                        seen.add("unreachable")
+                        continue
+                    seen.add("unserved")  # alive, but no longer the leader (A4)
+                    if consistency == "strong" and leader_retries < max_leader_retries:
+                        leader = await current_leader(info.shard)
+                        if leader not in tried:
+                            launch(leader)
+                            leader_retries += 1
+                            log.info(
+                                "not leader: retry on the new leader",
+                                extra={
+                                    "event": "search.leader_retry",
+                                    "shard": info.shard,
+                                    "replica": e.replica_id,
+                                    "leader": leader,
+                                },
+                            )
+                    continue
                 except TransportError as e:
                     if not isinstance(e, ReplicaOverloaded):
                         router.suspicion.suspect(rid)
@@ -182,11 +213,15 @@ class ScatterGather:
         router: ReplicaRouter,
         attempt_s: float,
         max_hedges: int = 1,
+        current_leader: Callable[[int], Awaitable[str]] | None = None,
+        max_leader_retries: int = 1,
     ) -> None:
         self.transport = transport
         self.router = router
         self.attempt_s = attempt_s
         self.max_hedges = max_hedges
+        self.current_leader = current_leader
+        self.max_leader_retries = max_leader_retries
 
     async def search(self, smap: ShardMap, req: SearchRequest) -> SearchResponse:
         loop = asyncio.get_running_loop()
@@ -261,6 +296,7 @@ class ScatterGather:
             k=req.k,
             filter=req.filter,
             min_seq=min_seq,
+            consistency=req.consistency,  # phase 2: `strong` needs ReadIndex on the leader
         )
 
         def call(rid: str, timeout_s: float) -> Awaitable[ShardSearchResult]:
@@ -275,4 +311,6 @@ class ScatterGather:
             self.attempt_s,
             max_hedges=self.max_hedges,
             context=req.query_id,
+            current_leader=self.current_leader,
+            max_leader_retries=self.max_leader_retries,
         )

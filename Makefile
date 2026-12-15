@@ -15,7 +15,7 @@ COMPOSE ?= docker compose -f deploy/ray/docker-compose.yml
 .DEFAULT_GOAL := help
 .PHONY: help venv install test lint format typecheck check clean \
         test-integration test-raft-long run-ray-local \
-        data stub test-contract up-ray down-ray exp proto
+        data stub test-contract up-ray down-ray exp proto run-native-fake run-native-local
 
 help: ## Lista los targets
 	@grep -hE '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  %-18s %s\n",$$1,$$2}'
@@ -28,7 +28,7 @@ venv: ## Crea el entorno virtual (.venv) con Python 3.12
 install: venv ## Instala el paquete en modo editable con extras dev y ray
 	$(PIP) install -e ".[dev,ray]" -c constraints/dev.txt
 
-test: ## Tests unitarios (rápidos, sin Ray ni red)
+test: ## Tests unitarios (rápidos, sin Ray ni red externa: los de gRPC solo usan 127.0.0.1)
 	$(PY) -m pytest
 
 lint: ## Lint con ruff
@@ -82,3 +82,10 @@ exp: ## Ejecuta un escenario: make exp SCENARIO=e2
 
 proto: ## Regenera src/dvs/native/proto desde proto/dvs/v1/internal.proto (J-02)
 	"$(PY)" -m tools.gen_proto
+
+run-native-fake: ## Clúster falso de 5 nodos en local, sin Raft (J-08)
+	DVS_CONFIG=deploy/native/config.local.yaml "$(PY)" -m tools.fake_cluster
+
+run-native-local: ## Gateway nativo de n1 en :8081 (J-11); storage aparte: run-native-fake
+	DVS_CONFIG=deploy/native/config.local.yaml DVS_NODE_ID=n1 DVS_RUN_DIR=runs/native-local \
+		"$(PY)" -m uvicorn dvs.api.main_native:app --host 127.0.0.1 --port 8081

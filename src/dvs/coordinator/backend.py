@@ -58,6 +58,7 @@ class CoordinatorBackend:
         map_ttl_s: float,
         status_timeout_s: float = 1.0,
         max_hedges: int = 1,
+        leader_retries: int = 1,
         clock: Clock = time.monotonic,
     ) -> None:
         self.transport = transport
@@ -65,8 +66,17 @@ class CoordinatorBackend:
         self.router = ReplicaRouter(SuspicionTracker(suspect_ttl_s, clock))
         self.attempt_s = attempt_s
         self.status_timeout_s = status_timeout_s
-        self._search = ScatterGather(transport, self.router, attempt_s, max_hedges)
-        self._writes = WriteCoordinator(transport, self.maps, write_timeout_s)
+        self.leader_retries = leader_retries  # config gateway.leader_retry (phase 2)
+        self._search = ScatterGather(
+            transport, self.router, attempt_s, max_hedges, self._current_leader, leader_retries
+        )
+        self._writes = WriteCoordinator(transport, self.maps, write_timeout_s, leader_retries)
+
+    async def _current_leader(self, shard: int) -> str:
+        """The shard's leader replica after a NotPrimary: the transport has already passed the
+        hint to the shard map's owner, so a refreshed map points to it."""
+        self.maps.invalidate()
+        return (await self.maps.get()).shard(shard).primary
 
     async def shard_map(self) -> ShardMap:
         return await self.maps.get()
@@ -93,7 +103,9 @@ class CoordinatorBackend:
         need = min_seq if consistency == "read_your_writes" else 0
 
         def call(rid: str, timeout_s: float) -> Awaitable[GetResult]:
-            return self.transport.get(rid, info.shard, collection, vid, need, timeout_s)
+            return self.transport.get(
+                rid, info.shard, collection, vid, need, timeout_s, consistency
+            )
 
         read = await read_one_shard(
             info,
@@ -104,6 +116,8 @@ class CoordinatorBackend:
             self.attempt_s,
             terminal=frozenset({"ok", "not_found"}),
             context=f"get:{vid}",
+            current_leader=self._current_leader,
+            max_leader_retries=self.leader_retries,
         )
         if read.result is None:
             raise Unavailable(

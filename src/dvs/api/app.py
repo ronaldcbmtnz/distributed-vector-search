@@ -52,7 +52,11 @@ def create_app(
     *,
     metrics: Metrics | None = None,
     lifespan: Lifespan | None = None,
+    health_check: Callable[[], bool] | None = None,
+    nodes_report: Callable[[], list[dict[str, Any]]] | None = None,
 ) -> FastAPI:
+    """`health_check` and `nodes_report` are for phase 2 (agreements A6 and A7): /v1/health
+    answers 503 while the check fails, and /v1/admin/status adds the `nodes` it reports."""
     app = FastAPI(title="Distributed vector search", version="1", lifespan=lifespan)
     app.state.backend = backend
     app.state.metrics = metrics or Metrics()
@@ -158,6 +162,8 @@ def create_app(
     @app.get("/v1/health")
     async def health(request: Request) -> dict[str, Any]:
         smap = await get_backend(request).shard_map()
+        if health_check is not None and not health_check():
+            raise Unavailable("some shard has no ready replica")
         return {"status": "ok", "shards": smap.num_shards, "map_version": smap.version}
 
     @app.get("/v1/metrics")
@@ -191,9 +197,18 @@ def create_app(
                         "incarnation": s.incarnation,
                         "applied_seq": s.applied_seq,
                         "commit_seq": s.commit_seq,
+                        # A7: fields added for phase 2 (their defaults in phase 1)
+                        "term": s.term,
+                        "leader_hint": s.leader_hint,
+                        "last_index": s.last_index,
+                        "elections": s.elections,
+                        "queue_depth": s.queue_depth,
                     }
                 )
-        return {"map_version": smap.version, "replicas": replicas}
+        body: dict[str, Any] = {"map_version": smap.version, "replicas": replicas}
+        if nodes_report is not None:
+            body["nodes"] = nodes_report()
+        return body
 
     # ───────────────────────────── escrituras ─────────────────────────────
 

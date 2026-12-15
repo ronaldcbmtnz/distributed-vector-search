@@ -711,14 +711,19 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
     `RaftConfig` sin repetir la conversión; `config.peers_of(node_id)` da sus `peers`.
 
   Hecho cuando: el YAML de F1 sigue validando y los incoherentes se rechazan.
-- [ ] **J-05** ★ — **Log durable** (`native/persistence/`), con `FileLogStore` que implementa A5.
+- [x] **J-05** ★ — **Log durable** (`native/persistence/`), con `FileLogStore` que implementa A5.
   La interfaz ya está en el repo (`persistence/api.py`, no se toca) y `MemoryLogStore`
   (`native/raft/memory_store.py`) es el comportamiento de referencia:
   - registro `[longitud | crc32 | índice | término | comando]`;
   - `append` con **un `fsync` por llamada**;
   - `truncate_from` durable;
   - `load` que descarta una cola rota;
-  - `hardstate.json` atómico (tmp + `fsync` + `rename` + `fsync` del directorio).
+  - decidido en J-05: un registro dañado **con registros válidos detrás** no es una cola rota
+    sino corrupción del disco → `CorruptLogError` y la réplica no arranca (nunca olvida en
+    silencio entradas que ya confirmó); se repara borrando su directorio y dejando que se
+    ponga al día desde el líder;
+  - `hardstate.json` atómico (tmp + `fsync` + `rename` + `fsync` del directorio; en Windows,
+    solo plataforma de desarrollo, el `fsync` del directorio no existe y se omite).
 
   Cubre: D10, REQ-7.3 · hecho cuando:
   - pasa los tests de contrato de `tests/unit/native/log_store_contract.py`: una clase de test
@@ -743,23 +748,30 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
 ### 4.3 Bloque J-B — Gateway nativo (sin Raft: contra el clúster falso)
 
-- [ ] **J-08** ★ — **Clúster falso** (`tools/fake_cluster/`): N servidores gRPC `ShardNode` en un
+- [x] **J-08** ★ — **Clúster falso** (`tools/fake_cluster/`): N servidores gRPC `ShardNode` en un
   proceso que comparten una `ShardCore` por shard.
   - Líder por shard configurable y pistas `not_leader`.
   - Modos por réplica controlados con `Admin`: caída, lenta, `unserved`, `stale`, `not_leader`.
   - Target `make run-native-fake`.
   - Modo un-nodo-por-proceso (`--node-id`) para el Compose.
+  - Decidido en J-08: los modos (más `overloaded`, `internal`, `electing` y
+    `unknown_outcome`, para cubrir toda la tabla A4) se controlan con una API de Python; los
+    retrasos, también con `Admin.InjectDelay` y el `FaultState` del nodo real. En modo un nodo
+    por proceso los seguidores no sirven lecturas (`unserved`, o `not_leader` en `strong`).
 
   Es el equivalente del stub de F1 (dep: J-03).
-- [ ] **J-09** ★ — **`GrpcShardTransport`** (`native/transport.py`):
+- [x] **J-09** ★ — **`GrpcShardTransport`** (`native/transport.py`):
   - un canal por nodo, reutilizado;
   - deadline por llamada y cancelación real del RPC al cancelar la espera;
   - traducción de A4;
   - `replica_id` como en A1;
   - nada bloqueante en el bucle.
+  - Decidido en J-09: reconexión de 0,1 s a 1 s (la de gRPC por defecto llega a 2 min); lo que
+    no está en A4 es, en una lectura, réplica inalcanzable y, en una escritura, resultado
+    desconocido (504).
 
   Cubre: D09, D14 · hecho cuando: un test por fila de A4 contra el clúster falso (dep: J-08).
-- [ ] **J-10** ★ — **Seguimiento de líderes** (`native/leaders.py`) y `shard_map()` de F2:
+- [x] **J-10** ★ — **Seguimiento de líderes** (`native/leaders.py`) y `shard_map()` de F2:
   - las réplicas salen de la configuración estática;
   - el líder, de las pistas `not_leader` y del sondeo de `Status` (gana el mayor término);
   - `map_version` sube con cada cambio de líder.
@@ -768,13 +780,19 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
   - reintento acotado con la pista en escrituras y en lecturas `strong`, dentro del plazo;
   - `consistency` propagada a la réplica.
 
+  Decidido en J-10: una pista sin término (el `GetReply` de A3 no lo trae) es una pista débil
+  que corrige cualquier dato con término; sin líder conocido, se usa el nodo por defecto del
+  shard (`s mod N`), que nombra al líder si no lo es.
+
   Cubre: D11, D15, REQ-7.2 · hecho cuando: test de cambio de líder a mitad de carga en el
   clúster falso (dep: J-09).
-- [ ] **J-11** ★ — **Gateway nativo** (`api/main_native.py`), con `create_app` y
+- [x] **J-11** ★ — **Gateway nativo** (`api/main_native.py`), con `create_app` y
   `CoordinatorBackend` reutilizados.
   - `/v1/health` y `/v1/admin/status` como en A6 y A7.
   - Target `make run-native-local`.
   - **Test de frontera:** ningún módulo de `dvs.native` ni `main_native` importa `ray`.
+  - El montaje está en `native/gateway.py` (`build_app(config)`), para poder probarlo contra el
+    clúster falso; `main_native.py` es solo el punto de entrada de uvicorn.
 
   Cubre: contrato completo, HU-9, HU-10 · hecho cuando: `make test-contract` **sin cambios**
   verde contra gateway + clúster falso, incluidos los `-m faults` con un shard caído en el falso

@@ -317,6 +317,7 @@ fija las versiones permitidas por el proyecto.
 | [Protocol Buffers (protobuf)](https://pypi.org/project/protobuf/6.33.6/) | 6.33.6 | BSD-3-Clause |
 | [grpcio-tools](https://pypi.org/project/grpcio-tools/1.75.0/) (desarrollo) | 1.75.0 | Apache-2.0 |
 | [types-protobuf](https://pypi.org/project/types-protobuf/6.32.1.20260221/) (desarrollo) | 6.32.1.20260221 | Apache-2.0 |
+| [types-grpcio](https://pypi.org/project/types-grpcio/1.85.0.20261122/) (desarrollo) | 1.85.0.20261122 | Apache-2.0 |
 | [pytest](https://pypi.org/project/pytest/9.2.0/) (desarrollo) | 9.2.0 | MIT |
 | [pytest-asyncio](https://pypi.org/project/pytest-asyncio/1.5.0/) (desarrollo) | 1.5.0 | Apache-2.0 |
 | [Hypothesis](https://pypi.org/project/hypothesis/6.170.17/) (desarrollo) | 6.170.17 | MPL-2.0 |
