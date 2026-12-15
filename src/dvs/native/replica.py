@@ -272,6 +272,8 @@ class ShardReplica:
         done, _ = await asyncio.wait({fut}, timeout=timeout_s)  # never cancels `fut`: FIFO order
         if not done:
             raise TimeoutError(f"no reply to {src} within {timeout_s}s")
+        if fut.cancelled():  # the replica stopped before answering
+            raise ReplicaStopped(self.replica_id)
         return fut.result()
 
     def on_raft_reply(self, src: str, body: RaftReply) -> None:
@@ -411,6 +413,8 @@ class ShardReplica:
             self._sm_pending -= 1
         if not finished:
             return self._read_reply("unserved", self.core.applied_seq)
+        if work.cancelled():  # the replica stopped and shut its state-machine thread down
+            raise ReplicaStopped(self.replica_id)
         return work.result()
 
     async def _wait_applied(self, index: int, timeout_s: float) -> bool:
@@ -419,6 +423,8 @@ class ShardReplica:
         fut: asyncio.Future[None] = asyncio.get_running_loop().create_future()
         self._watchers.append((index, fut))
         done, _ = await asyncio.wait({fut}, timeout=timeout_s)
+        if fut.cancelled():  # the replica stopped while the read waited
+            raise ReplicaStopped(self.replica_id)
         return bool(done)
 
     def _wake_watchers(self) -> None:

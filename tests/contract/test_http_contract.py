@@ -199,7 +199,13 @@ async def test_upsert_insert_update_get_delete_and_idempotency(
     delete_replay = await client.delete(path, params={"request_id": delete_request_id}, headers=_RW)
     assert delete_replay.status_code == 200
     assert delete_replay.json() == deleted.json()
-    missing = await client.get(path, headers=_RW)
+    # With the delete's token: an `eventual` read may still see the old version (G5, §2 of
+    # docs/interfaces_internas.md); read_your_writes must not.
+    missing = await client.get(
+        path,
+        params={"consistency": "read_your_writes", "min_seq": deleted.json()["token"]["seq"]},
+        headers=_RW,
+    )
     _assert_error(missing, 404, "not_found")
     deleted_missing = await client.delete(
         f"{_DEMO}/vectors/{vector_ids()}",
