@@ -609,7 +609,7 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
   Cubre: HU-4, REQ-5.4, REQ-6.1–6.3, REQ-7.4, D07, D08, D12 · hecho cuando: tests con la red
   simulada de dedup tras un cambio de líder, de ventana `stale` y de réplica no lista tras un
   reinicio (dep: R-08, R-09).
-- [ ] **R-11** ★ — **Proceso nodo** (`python -m dvs.native.node`, A6):
+- [x] **R-11** ★ — **Proceso nodo** (`python -m dvs.native.node`, A6):
   - S réplicas;
   - servidor gRPC con `ShardNode`, `Raft` y `Admin`;
   - un canal por par con deadline por llamada;
@@ -619,6 +619,12 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
   Cubre: D10, D12, D13, D14 · (usa: J-02, J-03, J-04; si aún no están, `make proto` local desde
   A3) (dep: R-10).
+
+  Hecho en `native/node/` (`grpc_bus.py`, `server.py`, `process.py`, `__main__.py`), con el
+  `FileLogStore` de J-05 en `<data_dir>/s{shard}/`. Salida: 0 con SIGTERM, 2 configuración
+  inválida o `DVS_NODE_ID` desconocido, 3 log corrupto (no arranca vacío), 70 error de disco en
+  marcha (C4-1). Comprobado además: el contrato sin cambios pasa contra 5 procesos nodo reales
+  con el gateway nativo delante.
 - [x] **R-12** ★ — **Respuestas según A4** (a nivel de réplica; su traducción a gRPC entra en R-11): `not_leader` + pista, `stale`, `unserved`,
   `not_ready`, errores por operación y `deadline_exceeded` cuando el resultado es desconocido ·
   hecho cuando: un test por fila de A4 contra un nodo local (dep: R-11).
