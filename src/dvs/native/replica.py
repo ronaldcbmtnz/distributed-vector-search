@@ -28,12 +28,13 @@ import asyncio
 import contextlib
 import logging
 import random
+import threading
 import time
 from collections import deque
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 from dvs.core.errors import (
     DeadlineExceeded,
@@ -81,6 +82,16 @@ class PeerDropped(Exception):
 
 class ReplicaStopped(Exception):
     """The replica is not running (stopping, stopped, or halted after a fatal error)."""
+
+
+class _Abandoned(Exception):
+    """A queued read whose caller already left: skipped, never computed."""
+
+
+def _consume(fut: asyncio.Future[Any]) -> None:
+    """Retrieve the outcome of a read nobody awaits any more (no 'never retrieved' warning)."""
+    if not fut.cancelled():
+        fut.exception()
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,6 +224,7 @@ class ShardReplica:
         self._disk = ThreadPoolExecutor(1, thread_name_prefix=f"disk-s{shard}")
         self._sm = ThreadPoolExecutor(1, thread_name_prefix=f"sm-s{shard}")
         self._sm_pending = 0  # reads queued on the state-machine thread (bounded)
+        self.abandoned_reads = 0  # reads whose caller left before they ran (skipped)
 
         self._waiters: dict[int, asyncio.Future[WriteOutcome]] = {}  # index → outcome
         self._index_key: dict[int, DedupKey] = {}
@@ -400,17 +412,32 @@ class ShardReplica:
         if delay is not None and delay.mode == "async":
             await asyncio.sleep(delay.seconds)
 
+        # Set when nobody waits for this read any more (its deadline passed, or the caller was
+        # cancelled: a hedge that lost, a gateway deadline). A queued read is then skipped
+        # instead of computed: under overload, abandoned searches would otherwise keep the
+        # state-machine threads (and the GIL) busy long after their callers left, delaying
+        # the useful reads and the heartbeats of every replica of the node (R-16).
+        gone = threading.Event()
+
         def job() -> T:
+            if gone.is_set():
+                raise _Abandoned
             if delay is not None and delay.mode == "block":
                 time.sleep(delay.seconds)  # CPU busy on THIS shard only
+            if gone.is_set():
+                raise _Abandoned
             return run(self.core.applied_seq)  # state and position read in the same turn
 
         self._sm_pending += 1
+        work: asyncio.Future[T] = loop.run_in_executor(self._sm, job)
+        work.add_done_callback(_consume)
         try:
-            work: asyncio.Future[T] = loop.run_in_executor(self._sm, job)
             finished, _ = await asyncio.wait({work}, timeout=max(0.0, deadline - loop.time()))
         finally:
             self._sm_pending -= 1
+            if not work.done():
+                gone.set()
+                self.abandoned_reads += 1
         if not finished:
             return self._read_reply("unserved", self.core.applied_seq)
         if work.cancelled():  # the replica stopped and shut its state-machine thread down

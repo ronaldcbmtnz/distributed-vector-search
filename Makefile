@@ -14,7 +14,7 @@ COMPOSE ?= docker compose -f deploy/ray/docker-compose.yml
 
 .DEFAULT_GOAL := help
 .PHONY: help venv install test lint format typecheck check clean \
-        test-integration test-raft-long test-native run-ray-local \
+        test-integration test-raft-long test-native perf-native run-ray-local \
         data stub test-contract up-ray down-ray exp proto run-native-fake run-native-local
 
 help: ## Lista los targets
@@ -56,6 +56,9 @@ test-raft-long: ## Fuzz del núcleo Raft con 500 semillas (checker de invariante
 
 test-native: ## 5 procesos nodo nativos reales en localhost: elección, kill -9, partición (R-15)
 	$(PY) -m pytest tests/integration/native -m native
+
+perf-native: ## Rendimiento de 5 nodos nativos: 100 000 vectores, 5 min de carga mixta (R-16)
+	$(PY) -m tests.integration.native.perf $(PERF_ARGS)
 
 run-ray-local: ## Gateway + Ray local (en proceso) en :8080; logs en runs/local
 	DVS_CONFIG=deploy/ray/config.local.yaml DVS_RAY_ADDRESS=local DVS_RUN_DIR=runs/local \

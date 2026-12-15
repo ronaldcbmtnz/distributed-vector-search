@@ -167,6 +167,8 @@ con log en disco y gRPC entre ellos, y comprueba la elección, los tres niveles 
 `kill -9` del líder sin perder escrituras confirmadas, el reinicio de un nodo, una partición 2|3
 con su reparación y un error de disco (unos 12 s). Con `DVS_NATIVE_RAFT=config` usa los tiempos
 de Raft de `deploy/native/config.local.yaml` en lugar de los acelerados del test.
+`make perf-native` mide el rendimiento con 100 000 vectores y 5 minutos de carga mixta (unos
+10 minutos; resultados en `runs/perf-native-*/perf.json`).
 
 El código gRPC de `src/dvs/native/proto/` se genera desde `proto/dvs/v1/internal.proto` y está
 versionado, así que ejecutar el sistema no necesita `grpcio-tools`. Tras cambiar el `.proto` se

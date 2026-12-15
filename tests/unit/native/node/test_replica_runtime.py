@@ -79,6 +79,34 @@ async def test_slow_search_on_one_shard_does_not_stall_the_node() -> None:
         await c.close()
 
 
+async def test_a_read_whose_caller_left_is_skipped_not_computed(cluster: Cluster) -> None:
+    """D13 / R-16: searches that timed out (or were cancelled) while queued behind a slow one
+    are never computed, so abandoned work cannot pile up on the state-machine thread."""
+    node = await cluster.elect()
+    replica = cluster.replica(node)
+    computed = 0
+    real = replica.core.search
+
+    def counting(*args: object, **kw: object) -> object:
+        nonlocal computed
+        computed += 1
+        return real(*args, **kw)  # type: ignore[arg-type]
+
+    replica.core.search = counting  # type: ignore[method-assign]
+    cluster.faults[node].set_delay([0], ["search"], 300, "block")
+    req = ShardSearchRequest("q", 0, "demo", cluster.vector(1.0), 3)
+    slow = asyncio.create_task(replica.search(req, "eventual", 2.0))
+    await asyncio.sleep(0.05)  # the state machine is now busy with `slow`
+    late = await asyncio.gather(*(replica.search(req, "eventual", 0.05) for _ in range(5)))
+    assert [r.status for r in late] == ["unserved"] * 5  # their deadline passed in the queue
+    cancelled = asyncio.create_task(replica.search(req, "eventual", 2.0))
+    await asyncio.sleep(0.01)
+    cancelled.cancel()  # a hedge that lost: the gateway cancels the RPC
+    assert (await slow).status == "ok"
+    await asyncio.sleep(0.4)  # let the queue drain
+    assert computed == 1 and replica.abandoned_reads == 6
+
+
 # ───────────────────────────── R-12a: the A4 table ─────────────────────────────
 
 
