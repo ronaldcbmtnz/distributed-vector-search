@@ -948,6 +948,9 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
 - [ ] **RJ-04** ★ — **Calibración de timeouts** con mediciones (R-16 y J-06): heartbeat, rango de
   elección, `attempt`, `write`, sondeo del gateway y S. Hecho cuando: **0 elecciones espurias**
   en carga normal sostenida y los valores justificados por escrito (D09, D11) (dep: RJ-02).
+  Incluye recalibrar el objetivo de latencia de búsqueda (RNF-2 de la spec del contrato) en
+  **búsquedas/s** según la capacidad medida: R-16 la situó en ~30–35/s con 100 000 vectores en
+  local; por encima, parciales marcados dentro del plazo (F16).
 
 ### 7.2 Dos fallos y recuperación (evidencia para el informe y la defensa)
 
