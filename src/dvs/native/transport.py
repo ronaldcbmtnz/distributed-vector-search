@@ -11,7 +11,9 @@ coordinator does not change.
     UNAVAILABLE → ReplicaUnreachable;   DEADLINE_EXCEEDED → TransportTimeout (for a write the
     outcome is unknown);   RESOURCE_EXHAUSTED → ReplicaOverloaded (429);
     not_leader with a hint → the hint goes to the leader view (J-10), then NotPrimary, so the
-    coordinator retries on the new leader;   not_leader without a hint (election in progress) or
+    coordinator retries on the new leader;   not_leader without a hint (election in progress):
+    for a write ReplicaUnreachable (503, retryable), for a `strong` read NotPrimary, so the
+    coordinator reports the shard missing as `unserved` (A4) without suspecting a live replica;
     not_ready → ReplicaUnreachable (503, retryable);   stale / unserved → returned as results,
     and the coordinator handles them as in phase 1.
 - Decisions of J-09 (2026-12-14):
@@ -131,7 +133,7 @@ class GrpcShardTransport:
         try:
             codec.check_version(reply.version, "WriteReply")
             if reply.status == "not_leader":
-                raise self._redirect(replica_id, shard, reply.leader_hint, reply.term)
+                raise self._redirect(replica_id, shard, reply.leader_hint, reply.term, write=True)
             if reply.status == "not_ready":
                 raise ReplicaUnreachable(replica_id, "replica not ready")
             outcomes = codec.decode_write_outcomes(reply)
@@ -150,7 +152,9 @@ class GrpcShardTransport:
         try:
             codec.check_version(reply.version, "SearchReply")
             if reply.status == "not_leader":
-                raise self._redirect(replica_id, shard, reply.leader_hint, reply.term)
+                raise self._redirect(
+                    replica_id, shard, reply.leader_hint, reply.term, write=False
+                )
             return codec.decode_search_reply(reply)
         except CodecError as e:
             raise _outside_a4(replica_id, f"unreadable reply: {e}", write=False) from e
@@ -171,7 +175,7 @@ class GrpcShardTransport:
         try:
             codec.check_version(reply.version, "GetReply")
             if reply.status == "not_leader":  # A3's GetReply carries no term
-                raise self._redirect(replica_id, shard, reply.leader_hint, 0)
+                raise self._redirect(replica_id, shard, reply.leader_hint, 0, write=False)
             return codec.decode_get_reply(reply)
         except CodecError as e:
             raise _outside_a4(replica_id, f"unreadable reply: {e}", write=False) from e
@@ -221,10 +225,16 @@ class GrpcShardTransport:
         except grpc.aio.AioRpcError as e:  # a cancelled await propagates: grpc.aio cancels the RPC
             raise _rpc_error(target, e, write=write) from e
 
-    def _redirect(self, replica_id: str, shard: int, hint: str, term: int) -> TransportError:
-        """not_leader: with a known leader the coordinator retries there; without one (an
-        election in progress) the shard is unavailable for now (503, retryable)."""
+    def _redirect(
+        self, replica_id: str, shard: int, hint: str, term: int, *, write: bool
+    ) -> TransportError:
+        """not_leader: with a known leader the coordinator retries there. Without one (an
+        election in progress) a write is unavailable for now (503, retryable); a `strong` read
+        is NotPrimary with nothing learnt, so the shard is missing as `unserved` (A4) and the
+        replica, which answered, is not suspected."""
         if hint and hint in self._addresses:
             self._leaders.observe(shard, hint, term)
             return NotPrimary(replica_id, f"the leader is {hint}")
-        return ReplicaUnreachable(replica_id, "no leader known (election in progress)")
+        if write:
+            return ReplicaUnreachable(replica_id, "no leader known (election in progress)")
+        return NotPrimary(replica_id, "no leader known (election in progress)")

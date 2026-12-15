@@ -168,7 +168,7 @@ async def test_a4_no_leader_during_an_election(env: Env) -> None:
     env.fake.set_mode("n1", "electing", [0])
     with pytest.raises(ReplicaUnreachable, match="no leader"):
         await env.transport.write("s0/n1", [upsert("a")], 2)
-    with pytest.raises(ReplicaUnreachable, match="no leader"):
+    with pytest.raises(NotPrimary, match="no leader"):  # read: missing as `unserved` (A4)
         await env.transport.search("s0/n1", query(0, "strong"), 2)
     assert env.leaders.hints == []  # nothing to learn
 

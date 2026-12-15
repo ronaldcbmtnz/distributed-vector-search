@@ -67,6 +67,13 @@ _(pendiente)_
 
 _(pendiente)_
 
+_A declarar aquí (revisión de J-05, 2026-12-15): (1) la regla de la cola rota supone fallos de
+proceso o de contenedor; un corte de luz podría verse como corrupción, y entonces la réplica no
+arranca sin perder nada confirmado. (2) Un log corrupto deja la réplica caída: arrancarla con el
+disco vacío no es seguro, porque votaría y podría elegir a un líder sin una escritura
+confirmada. Perder el disco queda fuera del modelo crash-recovery (detalle en
+`src/dvs/native/persistence/file_store.py`)._
+
 ## 3.7 Configuración de clúster
 
 _(pendiente)_
