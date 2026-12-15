@@ -25,6 +25,17 @@
 |---|---|---|---|
 | 2026-11-23 | Usar RF = 5 en lugar del RF = 3 de la guía de diseño para cumplir la tolerancia a 2 fallos | ✅ | Argumento de quórum 2f + 1; se verificará en la campaña P1 |
 | 2026-11-23 | Raft por shard en vez de plano de control + primario-backup (guía) | ✅ | Un solo protocolo; mismo coste por escritura (1 RTT a la mayoría); se verificará con tests de invariantes |
+| 2026-12-12 | Núcleo de Raft puro (sin red, disco ni reloj) con contrato `Ready`/`advance` | ✅ | Permite probar sin sleeps: red simulada con semilla, checker de invariantes en cada tick, fuzz con 500 semillas y 3 mutaciones que el checker detecta |
+| 2026-12-12 | Pre-voto y *check quorum* (C3-1, C3-2) | ✅ | Tests guionizados y escenarios; con procesos reales, partición 2\|3 con renuncia del líder aislado y 0 elecciones al reparar (R-15) |
+| 2026-12-12 | Respuestas de consenso síncronas emparejadas con su petición por una FIFO por (par, tipo), en vez de cambiar A3 | ✅ | Test de propiedad: el núcleo responde exactamente una vez y en orden a cada petición de un par |
+| 2026-12-15 | En la revisión de J-05: persistir el término y el voto **antes** que las entradas | ✅ | Reproducido: con el orden anterior, un crash entre las dos escrituras dejaba un log que no arrancaba; test que falla con el orden viejo |
+| 2026-12-15 | Reparar un log corrupto borrando el directorio de la réplica (texto propuesto en J-05) | ❌ | Rechazada: con el núcleo real, una réplica vacía vota y permite elegir a un líder sin una escritura confirmada. La réplica queda caída y se declara |
+| 2026-12-15 | Un test de contrato leía en `eventual` tras un `DELETE` y exigía 404 | ✅ (corregido el test) | El contrato no lo garantiza (G5); falló solo contra réplicas reales. El test lee ahora con el token (RYW) |
+| 2026-12-15 | Descartar las lecturas cuyo solicitante ya se fue | ✅ | La primera medida de R-16 dio 95 elecciones por minuto y una recuperación de más de 300 s; perfil con `py-spy`. Tras el cambio: 0 elecciones y recuperación en 2,5 s; test que falla sin él |
+| 2026-12-15 | Vectorizar el cálculo de distancias para liberar el GIL | ❌ | No es bit a bit idéntico en todos los casos (n = 1) y no era más rápido: medido y descartado |
+| 2026-12-15 | Atribuir la saturación de búsquedas a la amplificación por *hedge* | ❌ | Hipótesis refutada midiendo sin hedge: mismo rendimiento |
+| 2026-12-15 | Un candado por nodo para calcular una búsqueda a la vez | ❌ | Medido: mismo rendimiento con la mitad de CPU; no compensa la complejidad. El límite es el cálculo en serie por el GIL |
+| 2026-12-15 | Expresar el objetivo de latencia de búsqueda en búsquedas/s y recalibrarlo en RJ-04 | ✅ | Los "16 clientes" eran un objetivo inicial propio; la capacidad medida es ~30–35 búsquedas/s con 100 000 vectores |
 
 ## Ensayos
 

@@ -1,24 +1,55 @@
 # Registro de decisiones
 
-> 🚧 **Prerrelleno.** **Qué pide la metodología:** una tabla compacta que demuestre que las
+> ✅ **Completo (R-19).** **Qué pide la metodología:** una tabla compacta que demuestre que las
 > abstracciones de Ray se retiraron **deliberadamente**, y no que se sustituyó Ray por una
-> colección aleatoria de tecnologías.
-> Detalle y justificación completa de cada fila en `../00_introduccion.md` §5.
+> colección aleatoria de tecnologías. Las 17 decisiones arquitectónicas que enumera la
+> metodología tienen su fila (§A.1); las que no necesitan un mecanismo propio lo justifican en
+> §A.2. Detalle de cada decisión en [`../00_introduccion.md`](../00_introduccion.md) §5 (Dnn) y
+> evidencia en las fichas (§3) y en §5.
+
+## A.1 Tabla de decisiones
+
+Las filas marcadas con ★ son las 17 decisiones de la metodología, en su orden.
 
 | Requisito | Fase 1 (Ray) | Alternativas nativas | Diseño elegido | Razón / compromiso |
 |---|---|---|---|---|
-| Discovery | Runtime (GCS, actores con nombre) | Estático / registro / gossip / DHT | Estático + pista de líder (D11) | 5 nodos: lookup de un salto; lo dinámico (líder) lo da el consenso |
-| Colecciones | Actor `Catalog` (cargado de config) | Config estática / catálogo dinámico replicado | Config estática (C3) | No hace falta un grupo de consenso de metadatos; el contrato ya admite añadirlo |
-| Estado del shard | Actor primario + backups en memoria | Disco local / primario-backup / log replicado / CRDT | Log replicado (Raft) por shard, RF = 5 (D05) | Tolera 2 fallos; un solo algoritmo para elección, fencing y puesta al día. Coste: 5 copias |
-| Reintento | Runtime (`max_restarts`, `max_task_retries`) | Idempotencia / dedup / sin reintento | `request_id` + dedup en el estado replicado (D07) | Reintentos seguros incluso tras failover |
-| Failover | Runtime (reinicio con estado vacío) | Restart / elección / reroute | Elección Raft + reroute en el gateway + restart del contenedor | Sin componente externo que decida; término como fencing |
-| Placement | Scheduler de Ray | Dinámico / estático | Estático en configuración | El problema no necesita scheduling dinámico |
-| Ordenación de escrituras | Buzón del actor (por llamador) | Relojes / secuencia del líder | Índice del log por shard (D06) | Un escritor por shard: orden total sin relojes |
-| Visibilidad | (implícita) | Eventual / RYW / lineal | 3 niveles elegibles (D08) | Honestidad sobre réplicas atrasadas; coste solo si se pide |
-| Degradación | `ray.wait(timeout)` | Esperar / fallar / parcial | Plazo global + hedge + parcial marcado (D09) | Lecturas: disponibilidad. Escrituras: consistencia |
-| Comunicación | Llamadas a actores | REST / gRPC / broker | REST externo, gRPC interno, sin broker (D14) | Contrato tipado y deadlines; un broker sustituiría el mecanismo |
-| Backpressure | `max_concurrency` (implícito) | Colas sin límite / admisión | Semáforos + colas acotadas + 429 (D13) | Fallar rápido; evitar amplificación |
-| Durabilidad | Ninguna | Sin persistencia / WAL / WAL + snapshot | Log Raft con `fsync` + snapshot (D10) | Confirmar solo lo persistido en mayoría |
-| Seguridad | Ninguna | — | API key + permisos por colección + límites (D16) | Red interna confiable (declarado) |
-| Observabilidad | Dashboard de Ray | — | Logs JSON con IDs + métricas + historias (D17) | Evidencia legible por máquina para F3 |
-| Lenguaje | Python | Python / Go | Python (D18) | Dominio numérico; reutilización; comparación justa |
+| ★ Comunicación | Llamadas a actores (`.remote()`) por el core worker de Ray | REST / gRPC / broker de mensajes | REST/JSON hacia el cliente; gRPC + protobuf entre procesos; sin broker (D14) | Contrato tipado, deadlines nativos y vectores en binario. Un broker sustituiría la replicación que el proyecto debe mostrar |
+| ★ Identidad | Nombres de actor del GCS; PID | UUID / nombre estable / dirección | `node_id` estable (config), `incarnation` nueva por arranque, `replica_id = s{shard}/{node}`, `request_id` del cliente, `query_id` del gateway (D06, A1) | Cada identificador tiene su regla de cambio: distingue un proceso reiniciado del viejo y un reintento de una escritura nueva |
+| ★ Descubrimiento / bootstrap | GCS + actores con nombre; el gateway entra por Ray Client | Estático / registro con leases / gossip / DHT | Lista estática de nodos en un fichero idéntico en todos (D11, A2) | Con 5 nodos el lookup es de un salto; no hay un registro que pueda caer. Coste: añadir un nodo exige reconfigurar |
+| ★ Membresía | Runtime de Ray (nodos y actores vivos) | Estática / cambio de membresía de Raft / gossip | Estática por configuración; lo único dinámico, quién lidera cada shard, lo decide Raft (D11) | Gossip sería una segunda fuente de verdad. Un nodo perdido para siempre deja su grupo con 4 réplicas hasta que vuelva |
+| ★ Propiedad del estado | Actor primario de cada shard, elegido por el `Catalog` y fijo | Primario fijo / primario elegido / sin líder | El grupo Raft de cada shard es autoritativo; su líder del término ordena las escrituras; cada réplica es dueña exclusiva de su copia (D05, D12) | Ninguna réplica sola es autoritativa: lo confirmado es lo que tiene la mayoría |
+| ★ Durabilidad | Ninguna (estado en memoria; `max_restarts` reinicia vacío) | Sin persistencia / WAL / WAL + snapshots + `InstallSnapshot` | Log de Raft en disco con `fsync` antes de responder; término y voto persistidos antes que las entradas; el log no se compacta (D10, A5) | "Confirmada" = persistida en 3 de 5. Coste: `fsync` en el camino crítico, amortizado agrupando un `Ready` por `fsync` |
+| ★ Replicación | Primario → backups en memoria, W = 2 de 3 | Primario-backup con quórum / Raft por shard / sin líder (R + W > N) / plano de control + primario-backup | Raft por shard, RF = 5, mayoría 3 (D05) | Tolera cualquier par de fallos con un solo protocolo. Coste: 5 copias y un latido por grupo |
+| ★ Consistencia | 3 niveles sobre primario/backups | Solo lineal / solo eventual / niveles elegibles | `eventual`, `read_your_writes` y `strong` (ReadIndex) por petición; sin snapshot global entre shards (D08) | Cada nivel dice qué historias puede ver el cliente; solo paga coordinación quien la pide |
+| ★ Reintentos y duplicados | Ninguno automático (`max_restarts = 0`); reintentos del SDK | Idempotencia natural / dedup / no reintentar | `request_id` obligatorio y tabla de dedup dentro del estado replicado (D07) | Reintentar es seguro también tras un cambio de líder; una escritura que entra dos veces al log se aplica una vez |
+| ★ Detección de fallos | `RayActorError` y reinicio del actor | Heartbeats + leases / timeout de elección / detector externo | Timeout de elección aleatorio en cada grupo (1–2 s) con pre-voto; *check quorum* en el líder; en el gateway, sospecha local por timeouts que solo cambia el enrutamiento (D11, C3) | Un timeout es sospecha, no certeza: nunca borra estado y la seguridad no depende de acertar |
+| ★ Partición | No aplicaba | Ambos lados escriben (y reconcilian) / solo la mayoría | Solo el lado con mayoría de cada shard confirma; la minoría sirve `eventual` sin límite de tiempo (REQ-7.6, C4-2) | Las escrituras priorizan consistencia; las lecturas, disponibilidad con su posición declarada |
+| ★ Recuperación | Reinicio del actor **vacío**, marcado "no listo" | Reconstruir de otra réplica / snapshot / log local | Cargar el log local, ponerse al día con el líder por `AppendEntries` y no servir hasta estar "lista" (D10) | Medido: 2,5 s con 132 000 entradas. Un log corrupto deja la réplica caída: arrancar vacía no es seguro |
+| ★ Reconciliación | No aplicaba (primario fijo) | Anti-entropía / read-repair / truncado por log | Comprobación de `prev_log_index/term` y truncado de las entradas no confirmadas del líder viejo (D05) | Log Matching lo garantiza; evidencia `raft.truncated` |
+| ★ Scheduling / placement | Placement groups `STRICT_SPREAD` y recursos lógicos | Dinámico / estático | Estático: cada nodo aloja una réplica de cada shard (A1) | El problema no necesita mover trabajo; ver §A.2 |
+| ★ Backpressure | `max_pending_calls`, `max_concurrency` | Colas sin límite / admisión acotada | Semáforos y límite de tasa en el gateway, cola acotada por réplica, propuestas sin confirmar acotadas, 429 inmediato; una lectura cuyo cliente ya se fue no se calcula (D13) | Fallar rápido evita la amplificación; el trabajo abandonado dejaba sin CPU a los latidos (R-16) |
+| ★ Observabilidad | Dashboard y logs de Ray + logs propios | Logs / métricas / trazas / historias | Logs JSON con `node_id`, `incarnation`, `shard`, `term`, `seq`, `request_id`, `query_id`; `Status` por réplica; métricas p50/p95/p99; historias del cliente y su checker (J-15) (D17, A7, A8) | Evidencia legible por máquina que reconstruye el orden sin fiarse de las horas |
+| ★ Seguridad | Ninguna (Ray sin token en el Compose) | mTLS / API key / sin control | API key por cliente con permisos por colección, límites de entrada, rate limit; red interna confiable (D16) | Declarado: sin nodos bizantinos ni atacante dentro del host |
+| Failover del líder | El shard quedaba sin primario para siempre | Reinicio / elección / reroute | Elección Raft + reroute del gateway por pistas `not_leader` y sondeo; ventana acotada `T_FAILOVER` ≤ 10 s con 503 reintentable (C1) | Cero interrupción no es alcanzable con un líder por shard. Medido: 1,1–1,5 s en local |
+| Ordenación de escrituras | `seq` del primario (Ray no ordena las llamadas) | Relojes / vectores de versión / secuencia del líder | Índice del log por shard = `seq` del token (D06) | Un escritor por shard: orden total sin relojes |
+| Lecturas `strong` | Solo el primario | Lease de líder / ReadIndex / pasar por el log | ReadIndex tras la no-op del término | No depende de relojes, a diferencia de un lease |
+| Error de disco | No aplicaba | Seguir vivo rechazando / detener el proceso | Detener el proceso (salida 70): es un crash más (C4-1) | Tras un `fsync` fallido no se sabe qué hay en disco; seguir es el error "fsyncgate" |
+| Compactación del log | No aplicaba | Snapshots + `InstallSnapshot` / sin compactar | Sin compactar; snapshot local opcional (J-07) solo para arrancar antes (A5) | A esta escala el log cabe en disco y memoria (≈ 640 MB por nodo con 130 000 escrituras, R-16). Coste: memoria y arranque crecen con la historia |
+| Concurrencia en la réplica | Actor async + `seq` | Locks / copy-on-write / un hilo por réplica | Un hilo de máquina de estados por réplica; el bucle asyncio solo para E/S (D12) | Lecturas coherentes sin locks. Coste medido: las búsquedas de un nodo comparten el GIL (~30–35 búsquedas/s con 100 000 vectores) |
+| Degradación de las búsquedas | `asyncio.wait_for` + `ray.cancel` | Esperar / fallar / parcial | Plazo global + timeout por intento + un *hedge* + parcial marcado (D09) | Por encima de la capacidad, las respuestas siguen dentro del plazo y marcadas |
+| Colecciones | Actor `Catalog` cargado de la config | Config estática / catálogo replicado | Config estática (C3) | Sin un grupo de consenso de metadatos; la API ya admite añadirlo |
+| Lenguaje | Python | Python / Go | Python 3.12 (D18) | Dominio numérico, reutilización del núcleo y comparación Ray/nativo con el lenguaje constante |
+
+## A.2 Mecanismos que no se implementan, y por qué
+
+| Mecanismo | Por qué no hace falta aquí |
+|---|---|
+| Scheduler dinámico, autoscaling, object store | No hay trabajos que mover: cada búsqueda va a todos los shards y cada escritura a su líder. Los resultados viajan en la respuesta de la RPC |
+| Gossip / SWIM, DHT (Chord, Kademlia) | Con 5 nodos todos conocen el mapa completo y el lookup es de un salto; gossip sería una segunda fuente de verdad junto a Raft |
+| Cambio de membresía de Raft y transferencia de liderazgo | La membresía es fija (D11). Declarado: un nodo perdido para siempre deja su grupo con 4 réplicas; los líderes pueden concentrarse en un nodo (observado y medido, R-16) |
+| `InstallSnapshot` | El log no se compacta (A5): un nodo atrasado se pone al día con `AppendEntries` |
+| 2PC / sagas | Ninguna operación toca más de un shard (D01) |
+| Relojes vectoriales, CRDT | Un único escritor por shard; la minoría no acepta escrituras desconectadas |
+| Leases de líder, sincronización de relojes | La corrección no depende de relojes: `strong` usa ReadIndex y el orden lo dan término e índice |
+| Snapshot global entre shards | Costaría coordinar los shards en cada búsqueda; se declara como no garantía (G10) |
+| Reparar una réplica con el disco perdido | Una réplica vacía vota y podría elegir a un líder sin una escritura confirmada: queda fuera del modelo (§1.4) |

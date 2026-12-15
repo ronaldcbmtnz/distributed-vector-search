@@ -122,7 +122,7 @@ componentes vivos** (liveness/disponibilidad) y de lo que es un **objetivo medid
 | Liveness | Con ≤ 2 componentes caídos, las búsquedas tienen cobertura completa y las escrituras se aceptan tras una ventana acotada de reconfiguración. |
 | Liveness | Un componente que vuelve se pone al día solo. |
 | Liveness | En una partición, el lado con mayoría de un shard sigue escribiendo; la minoría solo sirve lecturas `eventual`. |
-| Rendimiento (objetivo) | Búsqueda p99 ≤ 300 ms; escritura p99 ≤ 200 ms; visibilidad eventual p99 ≤ 1 s; failover ≤ 10 s (se calibran en el baseline). |
+| Rendimiento (objetivo) | Búsqueda p99 ≤ 300 ms; escritura p99 ≤ 200 ms; visibilidad eventual p99 ≤ 1 s; failover ≤ 10 s (se calibran en el baseline). Medido en local con 100 000 vectores (R-16): escritura p99 49 ms; failover 1,1–1,5 s; las búsquedas se saturan en ~30–35/s, así que el objetivo de búsqueda se reescribe en búsquedas/s en la calibración (RJ-04). |
 
 ---
 
@@ -262,9 +262,20 @@ lo comprobamos**.
   - El **índice del log** es la posición de historia: es el `seq` del token, y no se reinicia
     al cambiar de líder.
   - Las entradas no confirmadas de un líder caído se **truncan** al reconciliar (Log Matching).
+  - **Pre-voto (C3-1, 2026-12-12):** antes de subir su término, una réplica pregunta si la
+    votarían. Una réplica aislada no infla su término, así que al volver no derriba a un líder
+    sano ni provoca una elección innecesaria.
+  - **Check quorum (C3-2, 2026-12-12):** un líder que pasa un mínimo de elección sin respuesta de
+    una mayoría renuncia solo. El cliente ve `not_leader` en lugar de un 504, y un líder zombi no
+    bloquea los pre-votos de la mayoría.
+  - **Sin cambio de membresía:** los 5 miembros de cada grupo son fijos (D11).
 - **Comprobación:**
   - Tests deterministas del protocolo con red simulada (particiones, pérdidas, reordenamiento).
-  - Checker de invariantes.
+  - Checker de invariantes en cada tick y fuzz con 500 semillas sin violaciones; 3 mutaciones
+    deliberadas que el checker detecta (feature 003).
+  - 5 procesos reales (`make test-native`): `kill -9` del líder sin perder escrituras
+    confirmadas (nuevo líder en 1,1–1,5 s), partición 2|3 con renuncia del líder aislado,
+    truncado y ninguna elección al reparar.
   - Campaña F3: fallos del líder, partición 2|3, heal, dos fallos simultáneos.
 
 ### D06 — Orden, versiones e identidad sin relojes físicos ✅
@@ -321,6 +332,10 @@ lo comprobamos**.
 | `strong` | Incluye todo lo confirmado antes de empezar la búsqueda | El líder responde tras confirmar que sigue siéndolo (*ReadIndex*) |
 
 - Y siempre: **no hay snapshot global entre shards**, y se declara.
+- **Réplica aislada (C4-2, 2026-12-12):** una réplica lista que queda en la minoría de una
+  partición sigue sirviendo `eventual` sin límite de tiempo, cada vez más atrasada, con su
+  posición en cada respuesta. `read_your_writes` y `strong` no se sirven desde la minoría. Un
+  límite por tiempo dependería del reloj local y produciría parciales sin necesidad.
 - **Por qué:**
   - Es honesto: cada nivel dice exactamente qué historias puede observar el cliente.
   - El shard **no espera** dentro de la búsqueda. Si esperara, en un procesador de un solo
@@ -358,20 +373,34 @@ lo comprobamos**.
 - **Elección:**
   - Cada réplica persiste en disco su log de Raft, su `currentTerm` y su `votedFor`, con
     `fsync` **antes** de responder (a un voto o a un AppendEntries).
-  - El líder confirma cuando una mayoría tiene la entrada persistida.
-  - Se toman snapshots periódicos de la máquina de estados (índice + metadatos + tabla de
-    dedup, etiquetados con su `index`) para arrancar rápido.
+  - El líder confirma cuando una mayoría tiene la entrada persistida. Cuenta su propia copia
+    solo cuando ya la persistió.
+  - El término y el voto se persisten **antes** que las entradas del mismo lote: un crash entre
+    dos escrituras nunca deja en disco entradas de un término que el estado persistido no
+    alcanza.
+  - **El log no se compacta (2026-12-12):** con la escala del proyecto cabe entero en disco y en
+    memoria, así que no hace falta `InstallSnapshot`; un nodo atrasado se pone al día con
+    `AppendEntries` normales. El snapshot local (J-07) es opcional y solo acelera el arranque.
+  - **Error de disco (C4-1, 2026-12-12):** si falla una escritura durable (incluido el `fsync`),
+    el proceso se detiene como en un crash, sin responder nada que dependa de ella.
   - **Recuperación de una réplica:**
     1. Nueva `incarnation`, estado "no lista".
-    2. Carga el snapshot y reaplica el log.
+    2. Carga su log y lo reaplica en orden; una cola rota por un crash se descarta.
     3. El líder le envía lo que falte.
-    4. Cuando alcanza el `commitIndex` del líder, queda **lista** y sirve lecturas.
+    4. Cuando alcanza lo que el líder había comprometido, queda **lista** y sirve lecturas.
+  - **Log corrupto** (un registro dañado con registros válidos detrás): la réplica no arranca y
+    queda caída, contando como uno de los dos fallos tolerados. Arrancarla vacía **no** es
+    seguro: una réplica vacía vota y podría elegir a un líder sin una escritura confirmada.
+    Perder el disco queda fuera del modelo crash-recovery.
 - **Por qué:** la regla de oro es persistir antes de responder. Responder antes y caerse es
   mentirle al cliente. Docker usa volúmenes, nunca la capa del contenedor.
-- **Qué cuesta:** `fsync` en el camino crítico de cada escritura. Si es lento, se agrupan
-  varias entradas en un solo `fsync` (group commit).
-- **Comprobación:** `kill -9` en mitad de una carga de inserciones; se verifica que todo lo
-  confirmado sigue ahí. Se mide el tiempo hasta "lista".
+- **Qué cuesta:** `fsync` en el camino crítico de cada escritura, amortizado: cada lote del
+  núcleo de Raft se persiste con un solo `fsync`, así que las propuestas que llegan mientras se
+  escribe van juntas en el siguiente (*group commit* sin código extra). Sin compactación, la
+  memoria y el arranque crecen con la historia: ≈ 640 MB por nodo con 130 000 escrituras.
+- **Comprobación:** `kill -9` en mitad de una carga de escrituras sin perder nada confirmado;
+  corte de la última entrada en cada byte; error de disco real (salida 70). Medido: un nodo
+  reiniciado con 132 000 entradas está listo en 2,5 s (R-16).
 
 ### D11 — Descubrimiento y membresía: bootstrap estático + líderes por grupo ✅
 
@@ -389,7 +418,9 @@ lo comprobamos**.
   - Lo único dinámico que importa (quién es el líder) ya lo resuelve el consenso.
   - Se declara: alta y baja de nodos es una extensión (cambio de membresía de Raft).
 - **Detección de fallos:**
-  - Los followers detectan la caída del líder por su timeout de elección.
+  - Los followers detectan la caída del líder por su timeout de elección (aleatorio en
+    [1, 2) s), y el pre-voto evita que una sospecha falsa suba el término.
+  - Un líder detecta que perdió a la mayoría (*check quorum*) y renuncia.
   - El punto de entrada marca réplicas como sospechosas por timeouts. Eso **solo cambia el
     enrutamiento** y nunca borra estado: un timeout es sospecha, no certeza.
 - **Alternativa descartada con D05:** registro con leases y heartbeats dentro de un plano de
@@ -566,7 +597,7 @@ El **contrato observable** es igual en las dos fases. Cambia quién hace cada co
 | Responsabilidad | Fase 1 (Ray) | Fase 2 (nativo) |
 |---|---|---|
 | Ejecución remota | Métodos de actor (`.remote()`) | RPC gRPC explícitas |
-| Estado del shard | Actor `ShardReplica` en memoria | Réplica dentro del proceso del nodo: log persistente + snapshot |
+| Estado del shard | Actor `ShardReplica` en memoria | Réplica dentro del proceso del nodo: log persistente sin compactar (snapshot local opcional) |
 | Directorio (dónde está cada réplica) | Named actors (GCS de Ray) | Configuración estática |
 | Quién manda en cada shard | Primario fijo por shard, publicado por el actor `Catalog` | Elección de Raft por grupo |
 | Replicación | El primario asigna `seq`, reenvía a los backups y confirma con W acks; un bombeo por backup reenvía desde su prefijo, así que el que se atrasa se pone al día (todo en memoria) | Log de Raft persistente, mayoría 3/5 |
