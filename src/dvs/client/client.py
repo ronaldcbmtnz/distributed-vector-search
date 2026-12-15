@@ -21,12 +21,13 @@ import httpx
 
 from dvs.client.errors import APIError, ClientError, ProtocolError, TransportError
 from dvs.client.history import HistoryWriter
-from dvs.client.retry import RetryPolicy
+from dvs.client.retry import FailoverPolicy, RetryPolicy
 
 _LOG = logging.getLogger("dvs.client")
 _RETRYABLE_STATUSES = {429, 503, 504}
 _CONSISTENCIES = {"eventual", "read_your_writes", "strong"}
 _MUTATING = {"upsert", "insert", "update", "delete", "batch"}
+_UNKNOWN_ITEM_ERRORS = {"deadline_exceeded", "unavailable"}  # a failed batch item that may apply
 
 
 def _history_outcome(operation: str, exc: ClientError) -> str:
@@ -45,6 +46,73 @@ def _history_outcome(operation: str, exc: ClientError) -> str:
     ):
         return "timeout"
     return "error"
+
+
+def _definitive(exc: ClientError) -> bool:
+    """A 4xx answer (except 429) is final: a retried write that was already applied gets its
+    stored result back from the shard's deduplication, so this answer reflects every attempt."""
+    status = exc.status_code
+    if not isinstance(exc, APIError) or status is None:
+        return False
+    return 400 <= status < 500 and status != 429
+
+
+class _Attempts:
+    """The attempts of one logical operation: its failover trail and whether it may have applied.
+
+    ``gateway`` is the gateway whose answer ended the operation (None when the last attempt got no
+    answer). ``failed`` lists every other attempt with its gateway and why it failed: no answer
+    (``connect_error``, ``timeout``, ``connection_lost``) or a retryable answer (its error code).
+
+    ``maybe_applied`` turns True as soon as one attempt may have reached the cluster without a
+    definitive answer. From then on a failure of the operation leaves its outcome UNKNOWN, even if
+    the last attempt certainly never arrived (a refused connection to another gateway).
+    """
+
+    __slots__ = ("failed", "gateway", "maybe_applied", "operation")
+
+    def __init__(self, operation: str) -> None:
+        self.operation = operation
+        self.failed: list[dict[str, str]] = []
+        self.gateway: str | None = None
+        self.maybe_applied = False
+
+    def no_answer(self, gateway: str, exc: httpx.TransportError) -> None:
+        if isinstance(exc, httpx.ConnectError):
+            reason = "connect_error"  # the request was never sent
+        elif isinstance(exc, httpx.TimeoutException):
+            reason = "timeout"
+            self.maybe_applied = True
+        else:  # the connection failed after sending: the gateway may have forwarded it
+            reason = "connection_lost"
+            self.maybe_applied = True
+        self.failed.append({"gateway": gateway, "error": reason})
+
+    def retryable_answer(self, gateway: str, status_code: int, error_code: str | None) -> None:
+        if status_code == 504 or (status_code == 503 and self.operation in _MUTATING):
+            self.maybe_applied = True
+        self.failed.append({"gateway": gateway, "error": error_code or f"http_{status_code}"})
+
+    def answered(self, gateway: str) -> None:
+        self.gateway = gateway
+
+    def transport_error(self, exc: httpx.TransportError) -> TransportError:
+        """The error raised when the last attempt got no answer."""
+        if isinstance(exc, httpx.TimeoutException):
+            return TransportError("request timed out", timeout=True)
+        return TransportError("could not reach a DVS gateway", maybe_applied=self.maybe_applied)
+
+    def outcome(self, exc: ClientError) -> str:
+        """History outcome of the failed operation, over all its attempts."""
+        outcome = _history_outcome(self.operation, exc)
+        if (
+            outcome == "error"
+            and self.operation in _MUTATING
+            and self.maybe_applied
+            and not _definitive(exc)
+        ):
+            return "timeout"
+        return outcome
 
 
 _UNSET = object()
@@ -163,6 +231,7 @@ class _SharedClient:
         timeout: float,
         retry_policy: RetryPolicy | None,
         max_retries: int | None,
+        failover_policy: FailoverPolicy | None,
         history_path: str | None,
         client_id: str | None,
         random_source: Callable[[], float] | None,
@@ -177,20 +246,61 @@ class _SharedClient:
         self.retry_policy = retry_policy or RetryPolicy(
             max_retries=3 if max_retries is None else max_retries
         )
+        self.failover_policy = failover_policy or FailoverPolicy()
         self.client_id = client_id or os.environ.get("DVS_CLIENT_ID") or str(uuid.uuid4())
         self._history = HistoryWriter(history_path or os.environ.get("DVS_HISTORY_PATH"))
         self._random = random_source or random.random
-        self._url_lock = threading.Lock()
+        self._clock: Callable[[], float] = time.monotonic
+        self._url_lock = threading.Lock()  # guards the cursor and the suspicion state below
         self._url_cursor = 0
+        self._down_until: dict[str, float] = {}  # suspected gateway → end of its cooldown
+        self._failures: dict[str, int] = {}  # suspected gateway → failures without an answer
         self._token_lock = threading.Lock()
         self._tokens: dict[int, int] = {}
         self._tokens_by_id: dict[tuple[str, str], dict[str, int]] = {}
 
-    def _next_base_url(self) -> str:
+    def _pick_gateway(self) -> str:
+        """The next gateway in turn that is not suspected of being down.
+
+        If every gateway is suspected, the one whose cooldown ends first: a suspicion may be
+        wrong (a slow gateway looks like a dead one), and a client that stopped trying would stay
+        stuck after a short failure of its own network.
+        """
         with self._url_lock:
-            url = self.base_urls[self._url_cursor % len(self.base_urls)]
-            self._url_cursor += 1
-            return url
+            now = self._clock()
+            count = len(self.base_urls)
+            for offset in range(count):
+                index = (self._url_cursor + offset) % count
+                url = self.base_urls[index]
+                if self._down_until.get(url, 0.0) <= now:
+                    self._url_cursor = (index + 1) % count
+                    return url
+            self._url_cursor = (self._url_cursor + 1) % count
+            return min(self.base_urls, key=lambda u: self._down_until.get(u, 0.0))
+
+    def _gateway_failed(self, url: str) -> None:
+        """The gateway did not answer: skip it during its cooldown.
+
+        Failures of requests sent before it was suspected do not lengthen the cooldown: only the
+        first failure of each episode, or of a retry after the cooldown, counts.
+        """
+        with self._url_lock:
+            now = self._clock()
+            if self._down_until.get(url, 0.0) > now:
+                return
+            failures = self._failures.get(url, 0) + 1
+            self._failures[url] = failures
+            cooldown = self.failover_policy.cooldown(failures)
+            self._down_until[url] = now + cooldown
+        _LOG.warning("gateway %s did not answer; skipped for %.1f s", url, cooldown)
+
+    def _gateway_answered(self, url: str) -> None:
+        """Any HTTP answer, even an error, shows the gateway is alive: clear its suspicion."""
+        with self._url_lock:
+            if self._failures.pop(url, None) is None:
+                return
+            self._down_until.pop(url, None)
+        _LOG.info("gateway %s answers again", url)
 
     def _headers(self) -> dict[str, str]:
         headers = {"Accept": "application/json"}
@@ -322,8 +432,10 @@ class _SharedClient:
         status_code: int | None,
         error_code: str | None,
         response: dict[str, Any] | None,
+        attempts: _Attempts,
     ) -> None:
         response_mono = time.monotonic()
+        failover = {"gateway": attempts.gateway, "failed_attempts": attempts.failed}
         records: list[dict[str, Any]] = []
         if request.operation == "batch":
             items = request.body.get("items", []) if request.body else []
@@ -342,6 +454,12 @@ class _SharedClient:
                 item_error = result.get("error", {}) if isinstance(result, dict) else {}
                 item_token = result.get("token") if isinstance(result, dict) else None
                 succeeded = isinstance(result, dict) and result.get("ok") is True
+                item_outcome = "ok" if succeeded else outcome
+                if result is not None and not succeeded:
+                    # the batch was answered but this item failed on its own: classify it like a
+                    # single write (no leader or no majority in time may still have applied it)
+                    code = item_error.get("code") if isinstance(item_error, dict) else None
+                    item_outcome = "timeout" if code in _UNKNOWN_ITEM_ERRORS else "error"
                 records.append(
                     {
                         "client_id": self.client_id,
@@ -352,13 +470,14 @@ class _SharedClient:
                         "t_inv_mono": started_mono,
                         "t_resp_mono": response_mono,
                         "t_inv_wall": started_wall,
-                        "outcome": "ok" if succeeded else outcome,
+                        "outcome": item_outcome,
                         "http_status": status_code,
                         "error_code": (
                             item_error.get("code") if isinstance(item_error, dict) else error_code
                         ),
                         "token": item_token if isinstance(item_token, dict) else None,
                         "result_summary": {"batch_item_ok": succeeded},
+                        **failover,
                     }
                 )
         if not records:
@@ -367,23 +486,27 @@ class _SharedClient:
                 token_value = response.get("token")
                 if isinstance(token_value, dict):
                     token = token_value
-            records.append(
-                {
-                    "client_id": self.client_id,
-                    "op": request.operation,
-                    "collection": request.collection,
-                    "id": request.item_id,
-                    "request_id": request.request_id,
-                    "t_inv_mono": started_mono,
-                    "t_resp_mono": response_mono,
-                    "t_inv_wall": started_wall,
-                    "outcome": outcome,
-                    "http_status": status_code,
-                    "error_code": error_code,
-                    "token": token,
-                    "result_summary": self._summarize(request.operation, response),
-                }
-            )
+            record: dict[str, Any] = {
+                "client_id": self.client_id,
+                "op": request.operation,
+                "collection": request.collection,
+                "id": request.item_id,
+                "request_id": request.request_id,
+                "t_inv_mono": started_mono,
+                "t_resp_mono": response_mono,
+                "t_inv_wall": started_wall,
+                "outcome": outcome,
+                "http_status": status_code,
+                "error_code": error_code,
+                "token": token,
+                "result_summary": self._summarize(request.operation, response),
+                **failover,
+            }
+            if request.operation == "get":  # what the read asked for, to check what it saw
+                params = request.params or {}
+                record["consistency"] = params.get("consistency")
+                record["min_seq"] = params.get("min_seq")
+            records.append(record)
         try:
             for record in records:
                 self._history.write(record)
@@ -416,6 +539,9 @@ class _SharedClient:
                 for key in ("id", "created", "existed", "token")
                 if key in response
             }
+        if operation == "get":
+            # `seq` is the position of the write that left this state: it names that write
+            return {"seq": response.get("seq"), "applied_seq": response.get("applied_seq")}
         return {"response_fields": sorted(response)}
 
     @staticmethod
@@ -622,9 +748,11 @@ class _SharedClient:
 class DVSClient(_SharedClient):
     """Synchronous contract client.
 
-    Parameters default to ``DVS_BASE_URL`` and ``DVS_API_KEY``. A comma-separated
-    ``DVS_BASE_URL`` enables bounded gateway failover. All mutating calls generate a
-    request ID once and retain it across retries.
+    Parameters default to ``DVS_BASE_URL`` and ``DVS_API_KEY``. Several gateways (a list, or a
+    comma-separated ``DVS_BASE_URL``) are used in turn; one that does not answer is skipped
+    during a cooldown (``failover_policy``) and the request is retried on another gateway. All
+    mutating calls generate a request ID once and retain it across retries, so a retry that
+    reaches the cluster twice is applied once.
     """
 
     def __init__(
@@ -635,6 +763,7 @@ class DVSClient(_SharedClient):
         timeout: float = 5.0,
         retry_policy: RetryPolicy | None = None,
         max_retries: int | None = None,
+        failover_policy: FailoverPolicy | None = None,
         history_path: str | None = None,
         client_id: str | None = None,
         transport: httpx.BaseTransport | None = None,
@@ -646,6 +775,7 @@ class DVSClient(_SharedClient):
             timeout=timeout,
             retry_policy=retry_policy,
             max_retries=max_retries,
+            failover_policy=failover_policy,
             history_path=history_path,
             client_id=client_id,
             random_source=random_source,
@@ -664,42 +794,39 @@ class DVSClient(_SharedClient):
     def _send(self, request: _Request) -> dict[str, Any]:
         started_mono = time.monotonic()
         started_wall = datetime.now(UTC).isoformat()
+        attempts = _Attempts(request.operation)
         response_data: dict[str, Any] | None = None
         status_code: int | None = None
         error_code: str | None = None
         outcome = "error"
         try:
             for attempt in range(self.retry_policy.max_retries + 1):
-                url = self._next_base_url() + request.path
+                last = attempt == self.retry_policy.max_retries
+                gateway = self._pick_gateway()
                 status_code = None
                 try:
                     response = self._http.request(
                         request.method,
-                        url,
+                        gateway + request.path,
                         json=request.body,
                         params=request.params,
                     )
-                    status_code = response.status_code
-                except httpx.TimeoutException as exc:
-                    if attempt < self.retry_policy.max_retries:
-                        time.sleep(self.retry_policy.delay(attempt, self._random()))
-                        continue
-                    raise TransportError("request timed out", timeout=True) from exc
-                except httpx.TransportError as exc:
-                    if attempt < self.retry_policy.max_retries:
-                        time.sleep(self.retry_policy.delay(attempt, self._random()))
-                        continue
-                    raise TransportError(
-                        "could not reach a DVS gateway",
-                        maybe_applied=not isinstance(exc, httpx.ConnectError),
-                    ) from exc
-
-                if (
-                    response.status_code in _RETRYABLE_STATUSES
-                    and attempt < self.retry_policy.max_retries
-                ):
+                except httpx.TransportError as exc:  # no answer, timeouts included
+                    self._gateway_failed(gateway)
+                    attempts.no_answer(gateway, exc)
+                    if last:
+                        raise attempts.transport_error(exc) from exc
                     time.sleep(self.retry_policy.delay(attempt, self._random()))
                     continue
+                status_code = response.status_code
+                self._gateway_answered(gateway)
+                if response.status_code in _RETRYABLE_STATUSES and not last:
+                    attempts.retryable_answer(
+                        gateway, status_code, self._error_from_response(response).error_code
+                    )
+                    time.sleep(self.retry_policy.delay(attempt, self._random()))
+                    continue
+                attempts.answered(gateway)
                 if not response.is_success:
                     raise self._error_from_response(response)
                 response_data = self._parse_response(response)
@@ -711,7 +838,7 @@ class DVSClient(_SharedClient):
             exc.request_id = request.request_id
             error_code = exc.error_code
             status_code = exc.status_code if exc.status_code is not None else status_code
-            outcome = _history_outcome(request.operation, exc)
+            outcome = attempts.outcome(exc)
             raise
         finally:
             self._write_history(
@@ -722,6 +849,7 @@ class DVSClient(_SharedClient):
                 status_code=status_code,
                 error_code=error_code,
                 response=response_data,
+                attempts=attempts,
             )
 
     def health(self) -> dict[str, Any]:
@@ -825,6 +953,7 @@ class AsyncDVSClient(_SharedClient):
         timeout: float = 5.0,
         retry_policy: RetryPolicy | None = None,
         max_retries: int | None = None,
+        failover_policy: FailoverPolicy | None = None,
         history_path: str | None = None,
         client_id: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
@@ -836,6 +965,7 @@ class AsyncDVSClient(_SharedClient):
             timeout=timeout,
             retry_policy=retry_policy,
             max_retries=max_retries,
+            failover_policy=failover_policy,
             history_path=history_path,
             client_id=client_id,
             random_source=random_source,
@@ -856,42 +986,39 @@ class AsyncDVSClient(_SharedClient):
     async def _send(self, request: _Request) -> dict[str, Any]:
         started_mono = time.monotonic()
         started_wall = datetime.now(UTC).isoformat()
+        attempts = _Attempts(request.operation)
         response_data: dict[str, Any] | None = None
         status_code: int | None = None
         error_code: str | None = None
         outcome = "error"
         try:
             for attempt in range(self.retry_policy.max_retries + 1):
-                url = self._next_base_url() + request.path
+                last = attempt == self.retry_policy.max_retries
+                gateway = self._pick_gateway()
                 status_code = None
                 try:
                     response = await self._http.request(
                         request.method,
-                        url,
+                        gateway + request.path,
                         json=request.body,
                         params=request.params,
                     )
-                    status_code = response.status_code
-                except httpx.TimeoutException as exc:
-                    if attempt < self.retry_policy.max_retries:
-                        await asyncio.sleep(self.retry_policy.delay(attempt, self._random()))
-                        continue
-                    raise TransportError("request timed out", timeout=True) from exc
-                except httpx.TransportError as exc:
-                    if attempt < self.retry_policy.max_retries:
-                        await asyncio.sleep(self.retry_policy.delay(attempt, self._random()))
-                        continue
-                    raise TransportError(
-                        "could not reach a DVS gateway",
-                        maybe_applied=not isinstance(exc, httpx.ConnectError),
-                    ) from exc
-
-                if (
-                    response.status_code in _RETRYABLE_STATUSES
-                    and attempt < self.retry_policy.max_retries
-                ):
+                except httpx.TransportError as exc:  # no answer, timeouts included
+                    self._gateway_failed(gateway)
+                    attempts.no_answer(gateway, exc)
+                    if last:
+                        raise attempts.transport_error(exc) from exc
                     await asyncio.sleep(self.retry_policy.delay(attempt, self._random()))
                     continue
+                status_code = response.status_code
+                self._gateway_answered(gateway)
+                if response.status_code in _RETRYABLE_STATUSES and not last:
+                    attempts.retryable_answer(
+                        gateway, status_code, self._error_from_response(response).error_code
+                    )
+                    await asyncio.sleep(self.retry_policy.delay(attempt, self._random()))
+                    continue
+                attempts.answered(gateway)
                 if not response.is_success:
                     raise self._error_from_response(response)
                 response_data = self._parse_response(response)
@@ -903,7 +1030,7 @@ class AsyncDVSClient(_SharedClient):
             exc.request_id = request.request_id
             error_code = exc.error_code
             status_code = exc.status_code if exc.status_code is not None else status_code
-            outcome = _history_outcome(request.operation, exc)
+            outcome = attempts.outcome(exc)
             raise
         finally:
             self._write_history(
@@ -914,6 +1041,7 @@ class AsyncDVSClient(_SharedClient):
                 status_code=status_code,
                 error_code=error_code,
                 response=response_data,
+                attempts=attempts,
             )
 
     async def health(self) -> dict[str, Any]:

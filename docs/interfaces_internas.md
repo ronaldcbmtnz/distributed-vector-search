@@ -95,11 +95,31 @@ El SDK escribe un fichero JSONL por cliente, con una línea por operación:
 {"client_id": "c3", "op": "upsert|insert|update|delete|get|search", "collection": "demo",
  "id": "...", "request_id": "...", "t_inv_mono": 0.0, "t_resp_mono": 0.0, "t_inv_wall": "...",
  "outcome": "ok|error|timeout", "http_status": 200, "error_code": null,
- "token": {"shard": 1, "seq": 42}, "result_summary": {...}}
+ "token": {"shard": 1, "seq": 42}, "result_summary": {...},
+ "gateway": "http://10.0.0.3:8080",
+ "failed_attempts": [{"gateway": "http://10.0.0.1:8080", "error": "connect_error"}]}
 ```
 
 `outcome = timeout` significa **resultado desconocido**: una escritura que pudo aplicarse
-(timeout, 504, o 503 o corte después de enviarla).
+(timeout, 504, o 503 o corte después de enviarla, en cualquiera de sus intentos).
+
+`gateway` es el gateway cuya respuesta cerró la operación (`null` si el último intento no tuvo
+respuesta). `failed_attempts` lista los demás intentos con su gateway y su motivo: sin respuesta
+(`connect_error`, `timeout`, `connection_lost`) o una respuesta reintentable (su código de error,
+p. ej. `unavailable`). Casi siempre va vacía.
+
+Un `get` añade lo que pidió y lo que vio:
+- `consistency`;
+- `min_seq` (el token usado, o `null`);
+- en `result_summary`, `{"seq": ..., "applied_seq": ...}`. `seq` es la posición de la escritura
+  que dejó el vector, el mismo número que el token de esa escritura.
+
+En un `batch` cada elemento es una línea `upsert`. Un elemento que falla dentro de un lote
+respondido es `error` si fue rechazado, o `timeout` si su código es `unavailable` o
+`deadline_exceeded`, porque pudo aplicarse.
+
+`python -m experiments.history_checker <dir client/>` comprueba estas historias contra las
+garantías del contrato.
 
 ## 7. Logs del servidor
 

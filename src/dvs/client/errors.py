@@ -31,9 +31,10 @@ class APIError(ClientError):
 class TransportError(ClientError):
     """A timeout or connection failure after the retry budget was exhausted.
 
-    ``maybe_applied`` is False only when the request certainly never reached a gateway
-    (connection refused/unreachable). Timeouts and failures after sending leave the outcome of a
-    write UNKNOWN: it may have been applied, so it must be retried with the same request_id.
+    ``maybe_applied`` is False only when no attempt can have applied the request: each one either
+    never reached a gateway (connection refused/unreachable) or was rejected before any effect.
+    Timeouts and failures after sending, in any attempt, leave the outcome of a write UNKNOWN: it
+    may have been applied, so it must be retried with the same request_id.
     """
 
     def __init__(

@@ -829,10 +829,24 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
   Cubre: contrato completo, HU-9, HU-10 · hecho cuando: `make test-contract` **sin cambios**
   verde contra gateway + clúster falso, incluidos los `-m faults` con un shard caído en el falso
   (dep: J-10).
-- [ ] **J-12** ★ — **SDK con failover entre 5 gateways:**
+- [x] **J-12** ★ — **SDK con failover entre 5 gateways:**
   - un gateway que falla se marca caído con enfriamiento;
   - se reintenta en otro con el **mismo** `request_id`;
   - la historia registra qué gateway respondió.
+  - Decidido en J-12:
+    - solo se sospecha de un gateway que **no contesta** (conexión rechazada o cortada, o sin
+      respuesta en el timeout). Un 503/504/429 significa que el gateway está vivo y el problema
+      está detrás; se reintenta en el siguiente sin marcarlo;
+    - el enfriamiento es creciente: 1 s, se duplica con cada fallo seguido, tope 10 s, y una
+      respuesta lo reinicia (`FailoverPolicy`). Si todos están en sospecha, se prueba el que antes
+      termina su enfriamiento;
+    - la historia añade `gateway` (quién contestó) y `failed_attempts` (cada intento fallido con
+      su gateway y motivo);
+    - corregido de paso: el resultado desconocido mira **todos** los intentos, no solo el último.
+      Un timeout seguido de una conexión rechazada en otro gateway sigue siendo desconocido.
+  - Pruebas: `tests/unit/test_client_failover.py` (la política) y
+    `tests/unit/native/test_gateway_failover.py` (5 gateways reales, 2 muertos con SIGKILL a mitad
+    de carga, y una escritura aplicada cuya respuesta se pierde).
 
   Cubre: REQ-7.7, REQ-8.3, D15 · hecho cuando: test que mata 2 de 5 gateways (contra el clúster
   falso) y el cliente sigue sin duplicar escrituras.
@@ -863,12 +877,26 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
 ### 4.5 Bloque J-D — Verificación
 
-- [ ] **J-15** ★ — **Checker de historias** (antiguo T226). Comprueba:
+- [x] **J-15** ★ — **Checker de historias** (antiguo T226). Comprueba:
   - las escrituras confirmadas nunca se pierden (lecturas finales `strong`);
   - RYW: con token siempre se ve la escritura;
   - no hay resurrecciones tras un delete;
   - no hay mezclas vector/metadatos (reutiliza el checker de E3);
   - mismo `request_id` → mismo token.
+  - Decidido en J-15 (`experiments/history_checker.py`):
+    - cada lectura se empareja con su escritura por el `seq`. La versión de un vector es la
+      posición de la escritura que lo dejó, igual que su token;
+    - el SDK registra en cada `get` su consistencia, su `min_seq` y el `seq` que vio. Además, un
+      elemento fallido de un `batch` respondido ya no se anota como `ok`;
+    - **todas** las lecturas `strong` se comprueban en tiempo real: deben ver lo confirmado antes
+      de empezar. Se supone que todos los clientes están en un anfitrión con el mismo reloj
+      monotónico;
+    - RYW se comprueba en los `get` por id; las búsquedas quedan cubiertas por las pruebas del
+      coordinador y de la réplica;
+    - añadido por G4: dos escrituras distintas confirmadas en la misma posición de un shard
+      (dos líderes a la vez); y las versiones "fantasma" que ninguna escritura dejó;
+    - el checker de E3 cuenta aparte las lecturas fallidas (`skip_failed_reads`), porque en F2
+      con fallos son normales.
 
   Las escrituras con resultado desconocido se tratan como "pudo aplicarse" · cubre: REQ-10.4,
   G1–G7 · hecho cuando: detecta cada violación inyectada en historias sintéticas.

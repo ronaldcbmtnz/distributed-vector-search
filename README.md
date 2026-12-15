@@ -119,7 +119,9 @@ dvs load demo --data-dir data/demo --batch-size 500
 
 Los vectores deben coincidir con la dimensión configurada para la colección. El SDK también
 ofrece `AsyncDVSClient`; ambos clientes aceptan varios gateways en `DVS_BASE_URL`, tokens RYW e
-historial JSONL mediante `history_path` o `DVS_HISTORY_PATH`.
+historial JSONL mediante `history_path` o `DVS_HISTORY_PATH`. Con varios gateways, uno que no
+contesta se salta durante un enfriamiento creciente (`FailoverPolicy`, de 1 s a 10 s) y la
+petición se reintenta en otro con el mismo `request_id`.
 
 ## Despliegue Ray con Docker Compose
 
@@ -234,6 +236,16 @@ antes / durante / después del fallo
 ejecución existente. La evidencia que cita el informe se copia a `experiments/results/` con
 `python -m experiments.archive runs/<run_id> ...`: resúmenes en claro, y latencias, logs e
 historias comprimidos. El dataset no se copia: se regenera con la semilla de `run.json`.
+
+`python -m experiments.history_checker runs/<run_id>/client` comprueba las historias del SDK
+contra las garantías del contrato:
+- escrituras confirmadas perdidas (G1) y lecturas `strong` atrasadas (G7);
+- read-your-writes (G6);
+- resurrecciones tras un delete y versiones que ninguna escritura dejó;
+- reaplicaciones de un `request_id` (G2) y dos escrituras en la misma posición de un shard (G4).
+
+Con `--observations`, añade las mezclas de E3 (G3). Supone historias completas desde un clúster
+vacío y clientes en un mismo anfitrión, porque compara sus relojes monotónicos.
 
 La campaña completa de la Fase 1 (E1–E3 con sus fallos, un clúster nuevo por ejecución) se
 reproduce con `experiments/campaign_f1.sh` (o `experiments/campaign_f1.sh <run_id> ...` para

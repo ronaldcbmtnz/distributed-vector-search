@@ -80,3 +80,40 @@ def test_numpy_vectors_are_accepted(tmp_path: Path) -> None:
     c = _client(tmp_path, ok)
     c.upsert("demo", "a", np.array([1.5, -2.0], dtype=np.float32))
     assert seen[0]["vector"] == [1.5, -2.0]
+
+
+def _records(tmp_path: Path) -> list[dict]:  # type: ignore[type-arg]
+    lines = (tmp_path / "h.jsonl").read_text().splitlines()
+    return [json.loads(line) for line in lines]
+
+
+def test_a_get_records_what_it_asked_for_and_the_seq_it_saw(tmp_path: Path) -> None:
+    def answer(req: httpx.Request) -> httpx.Response:
+        if req.method == "PUT":
+            return httpx.Response(200, json={"id": "a", "token": {"shard": 0, "seq": 7}})
+        body = {"id": "a", "vector": [1.0], "metadata": {}, "seq": 7, "applied_seq": 9}
+        return httpx.Response(200, json=body)
+
+    c = _client(tmp_path, answer)
+    c.upsert("demo", "a", [1.0, 0.0])
+    c.get("demo", "a", consistency="read_your_writes")  # carries the client's token for "a"
+    c.get("demo", "a", consistency="strong")
+    _, ryw, strong = _records(tmp_path)
+    assert (ryw["consistency"], ryw["min_seq"]) == ("read_your_writes", 7)
+    assert ryw["result_summary"] == {"seq": 7, "applied_seq": 9}
+    assert (strong["consistency"], strong["min_seq"]) == ("strong", None)
+
+
+def test_a_failed_item_of_an_answered_batch_is_not_recorded_as_confirmed(tmp_path: Path) -> None:
+    token = {"shard": 0, "seq": 3}
+    results = [
+        {"id": "a", "ok": True, "token": token},
+        {"id": "b", "ok": False, "error": {"code": "invalid_argument", "message": "x"}},
+        {"id": "c", "ok": False, "error": {"code": "deadline_exceeded", "message": "x"}},
+        {"id": "d", "ok": False, "error": {"code": "unavailable", "message": "x"}},
+    ]
+    c = _client(tmp_path, lambda req: httpx.Response(200, json={"results": results}))
+    c.batch("demo", [{"id": item, "vector": [1.0]} for item in "abcd"])
+    outcomes = {r["id"]: r["outcome"] for r in _records(tmp_path)}
+    # b was rejected: never applied; c and d may have been applied: unknown
+    assert outcomes == {"a": "ok", "b": "error", "c": "timeout", "d": "timeout"}
