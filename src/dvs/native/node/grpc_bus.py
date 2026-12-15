@@ -54,6 +54,7 @@ class GrpcPeerBus:
         self.sent: Counter[str] = Counter()
         self.failed: Counter[str] = Counter()  # RPC error, deadline or unreadable reply
         self.dropped: Counter[str] = Counter()  # over max_in_flight: never sent
+        self._streak: dict[str, int] = {}  # consecutive failures per peer (for the logs)
 
     def register(self, replica: ShardReplica) -> None:
         self._replicas[replica.shard] = replica
@@ -66,6 +67,15 @@ class GrpcPeerBus:
             return
         if self._in_flight[msg.dst] >= self.max_in_flight:
             self.dropped[msg.dst] += 1
+            if self.dropped[msg.dst] == 1 or self.dropped[msg.dst] % 1000 == 0:
+                log.warning(
+                    "too many raft rpcs in flight to the peer: dropping",
+                    extra={
+                        "event": "raft.peer_backlog",
+                        "peer": msg.dst,
+                        "dropped": self.dropped[msg.dst],
+                    },
+                )
             return
         self._in_flight[msg.dst] += 1
         self.sent[msg.dst] += 1
@@ -107,6 +117,12 @@ class GrpcPeerBus:
             return
         finally:
             self._in_flight[peer] -= 1
+        streak = self._streak.pop(peer, 0)
+        if streak:
+            log.info(
+                "raft rpcs to the peer work again",
+                extra={"event": "raft.peer_recovered", "peer": peer, "failed": streak},
+            )
         replica = self._replicas.get(shard)
         if replica is not None:
             replica.on_raft_reply(peer, reply)
@@ -120,9 +136,18 @@ class GrpcPeerBus:
         return stub
 
     def _failed(self, peer: str, shard: int, error: Exception) -> None:
+        """A lost message. Logged once per streak of failures to that peer (and its end in
+        `_call`), so a dead or slow peer is visible without one line per heartbeat."""
         self.failed[peer] += 1
         reason = error.code().name if isinstance(error, grpc.aio.AioRpcError) else "codec"
-        log.debug(
-            "raft rpc to peer failed (a lost message)",
-            extra={"event": "raft.rpc_failed", "peer": peer, "shard": shard, "reason": reason},
-        )
+        self._streak[peer] = self._streak.get(peer, 0) + 1
+        if self._streak[peer] == 1:
+            log.info(
+                "raft rpcs to the peer fail (lost messages)",
+                extra={
+                    "event": "raft.peer_unreachable",
+                    "peer": peer,
+                    "shard": shard,
+                    "reason": reason,
+                },
+            )

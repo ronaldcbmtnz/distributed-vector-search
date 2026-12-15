@@ -650,9 +650,22 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
   con los tiempos de producción (`DVS_NATIVE_RAFT=config`) y con la CPU saturada. `T_FAILOVER`
   del shard cuyo líder recibe `kill -9`: 0,7–1,1 s con los tiempos del test y 1,1–1,5 s con los
   de producción (techo: 10 s).
-- [ ] **R-16** — **Rendimiento básico del nodo:** latencia de commit con 5 réplicas,
+- [x] **R-16** — **Rendimiento básico del nodo:** latencia de commit con 5 réplicas,
   heartbeats/s con S = 8 y uso de CPU. Si hace falta, agrupar los AppendEntries de varios grupos
   por par de nodos (P1) · hecho cuando: números anotados para RJ-04 (dep: R-15).
+
+  Hecho con `make perf-native` (5 procesos, tiempos de producción, 100 000 vectores, `fsync`):
+  - escritura con 8 clientes: p99 49 ms (984/s);
+  - búsqueda dentro de una réplica: p99 11 ms;
+  - 0 elecciones en 5 min de carga mixta con 16 clientes;
+  - reinicio con 132 000 entradas: listo en 2,5 s;
+  - memoria por nodo: 350–640 MB;
+  - 320 latidos/s en el clúster (CPU en reposo ≈ 10 % por nodo).
+
+  No hizo falta agrupar mensajes por par de nodos. Hallazgo para RJ-04: las búsquedas se saturan
+  en ~30–50/s con 100 000 vectores (con 2 clientes, p99 ≈ 100 ms; con 16 sin pausa, parciales al
+  plazo). El límite es el índice exacto en Python (~1 núcleo efectivo por nodo por el GIL), no el
+  consenso. R-16 destapó y corrigió además que la réplica calculaba búsquedas ya abandonadas.
 
 ### 3.4 Informe (secciones de Ronald)
 

@@ -413,7 +413,12 @@ lo comprobamos**.
 - **Qué cuesta:**
   - Las búsquedas esperan detrás de las escrituras de esa réplica, y al revés.
   - Si hiciera falta más paralelismo: lock lectura/escritura o copy-on-write del índice.
-    NumPy y Faiss liberan el GIL en el cálculo pesado.
+  - **Medido (R-16):** cada réplica tiene su propio hilo, pero las 8 de un nodo comparten el GIL
+    de un proceso Python. El índice exacto (un bucle por dimensión, para que las distancias sean
+    bit a bit iguales en todas las réplicas) libera el GIL solo dentro de cada operación de
+    NumPy, así que en la práctica las búsquedas de un nodo se calculan en serie (~1 núcleo). Con
+    100 000 vectores el clúster da ~30–50 búsquedas/s. Lo que sí garantiza el diseño se cumple:
+    los latidos de Raft no se retrasan (0 elecciones en 5 minutos de carga saturada).
 - **Comprobación:** tests de concurrencia upsert + search sobre el mismo id (nunca mezcla).
 
 ### D13 — Backpressure: admisión acotada y rechazo explícito ✅
@@ -423,6 +428,8 @@ lo comprobamos**.
   - Semáforo de búsquedas concurrentes en cada punto de entrada.
   - Cola de comandos acotada en cada réplica.
   - Al llenarse, se rechaza **de inmediato** con `overloaded` (HTTP 429).
+  - Una lectura cuyo solicitante ya se fue (plazo vencido o *hedge* perdedor) no se calcula:
+    bajo sobrecarga, ese trabajo inútil retrasaba el útil y los latidos (encontrado en R-16).
   - Límite de tasa por cliente.
   - El cliente de referencia reintenta con backoff exponencial, jitter y un máximo de reintentos.
 - **Por qué:** fallar rápido es preferible a degradar a todos. Además, los reintentos sin

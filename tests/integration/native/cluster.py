@@ -112,6 +112,7 @@ class Node:
 class LocalCluster:
     root: Path
     fsize_limits: dict[str, int] = field(default_factory=dict)  # node → RLIMIT_FSIZE bytes
+    production_timing: bool = False  # the `raft` section of config.local.yaml as is (R-16)
     config_path: Path = field(init=False)
     config: Config = field(init=False)
     nodes: dict[str, Node] = field(default_factory=dict)
@@ -134,7 +135,7 @@ class LocalCluster:
             for i, n in enumerate(NODES)
         ]
         raw["cluster"] = {"num_shards": SHARDS, "replication_factor": len(NODES)}
-        if os.environ.get("DVS_NATIVE_RAFT") != "config":
+        if not self.production_timing and os.environ.get("DVS_NATIVE_RAFT") != "config":
             raw["raft"] = RAFT
         raw["storage"] = {"data_dir": str(self.root / "unused"), "fsync": True}
         raw["fault_injection"] = {"enabled": True}
