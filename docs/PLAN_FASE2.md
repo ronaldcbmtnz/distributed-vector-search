@@ -46,7 +46,7 @@
 
 ### Pendientes heredados de la Fase 1
 
-- [ ] **F1-a** — Comprobar que el issue de la Entrega 1 está abierto (tema, nombres y grupos,
+- [x] **F1-a** — Comprobar que el issue de la Entrega 1 está abierto (tema, nombres y grupos,
   enlace) y marcar la casilla que falta en [`fase1_ray/README.md`](fase1_ray/README.md).
 
 ---
@@ -669,14 +669,14 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
 ### 3.4 Informe (secciones de Ronald)
 
-- [ ] **R-17** ★ — Fichas completas (plantilla de `informe_arquitectura/03`) de **§3.3 proceso de
+- [x] **R-17** ★ — Fichas completas (plantilla de `informe_arquitectura/03`) de **§3.3 proceso de
   almacenamiento**, **§3.4 consenso por shard** y **§3.5 máquina de estados**:
   - responsabilidad, ubicación, entradas y salidas, estado, dependencias y protocolo;
   - cómo decide, por qué este diseño, fallo propio, fallo de una dependencia y evidencia.
-- [ ] **R-18** ★ — **§5.1 argumento general** (RF = 5: cualquier par deja ≥ 3 réplicas por shard
+- [x] **R-18** ★ — **§5.1 argumento general** (RF = 5: cualquier par deja ≥ 3 réplicas por shard
   y ≥ 3 gateways) y **§5.2 tabla de clases de pares**, con por qué cada agrupación es válida
   (dep: R-17).
-- [ ] **R-19** ★ — **§6 registro de decisiones** final y `00_introduccion.md` al día:
+- [x] **R-19** ★ — **§6 registro de decisiones** final y `00_introduccion.md` al día:
   - D05, D10 (log sin compactar y sin InstallSnapshot), D11, C1;
   - las 17 decisiones de la metodología con respuesta o justificación de omisión;
   - el registro de sugerencias de IA en `fase3_verificacion/04`.

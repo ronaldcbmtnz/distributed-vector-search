@@ -29,7 +29,7 @@ o máquinas?"*.
 - [x] El experimento inicial tiene evidencia legible por máquina (logs/CSV), no solo capturas.
 - [x] Están `ai_use.yaml` y el aviso de terceros en el README.
 - [x] Tag `v1-ray`.
-- [ ] Issue en GitHub con tema, nombres completos + grupos y enlace.
+- [x] Issue en GitHub con tema, nombres completos + grupos y enlace.
 
 ## Puerta de salida (respondida el 2026-11-28)
 
