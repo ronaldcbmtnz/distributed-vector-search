@@ -34,7 +34,7 @@ Las filas marcadas con ★ son las 17 decisiones de la metodología, en su orden
 | Ordenación de escrituras | `seq` del primario (Ray no ordena las llamadas) | Relojes / vectores de versión / secuencia del líder | Índice del log por shard = `seq` del token (D06) | Un escritor por shard: orden total sin relojes |
 | Lecturas `strong` | Solo el primario | Lease de líder / ReadIndex / pasar por el log | ReadIndex tras la no-op del término | No depende de relojes, a diferencia de un lease |
 | Error de disco | No aplicaba | Seguir vivo rechazando / detener el proceso | Detener el proceso (salida 70): es un crash más (C4-1) | Tras un `fsync` fallido no se sabe qué hay en disco; seguir es el error "fsyncgate" |
-| Compactación del log | No aplicaba | Snapshots + `InstallSnapshot` / sin compactar | Sin compactar; snapshot local opcional (J-07) solo para arrancar antes (A5) | A esta escala el log cabe en disco y memoria (≈ 640 MB por nodo con 130 000 escrituras, R-16). Coste: memoria y arranque crecen con la historia |
+| Compactación del log | No aplicaba | Snapshots + `InstallSnapshot` / snapshot local solo para arrancar / sin compactar | Sin compactar y sin snapshot local (A5; J-07 descartada) | A esta escala el log cabe en disco y memoria (≈ 640 MB por nodo con 130 000 escrituras, R-16), y reaplicarlo es rápido: un nodo con 132 000 entradas está listo en 2,5 s. Un snapshot solo acortaría ese arranque, a cambio de un segundo formato durable y más riesgo en la recuperación. Coste: memoria y arranque crecen con la historia |
 | Concurrencia en la réplica | Actor async + `seq` | Locks / copy-on-write / un hilo por réplica | Un hilo de máquina de estados por réplica; el bucle asyncio solo para E/S (D12) | Lecturas coherentes sin locks. Coste medido: las búsquedas de un nodo comparten el GIL (~30–35 búsquedas/s con 100 000 vectores) |
 | Degradación de las búsquedas | `asyncio.wait_for` + `ray.cancel` | Esperar / fallar / parcial | Plazo global + timeout por intento + un *hedge* + parcial marcado (D09) | Por encima de la capacidad, las respuestas siguen dentro del plazo y marcadas |
 | Colecciones | Actor `Catalog` cargado de la config | Config estática / catálogo replicado | Config estática (C3) | Sin un grupo de consenso de metadatos; la API ya admite añadirlo |
@@ -48,6 +48,7 @@ Las filas marcadas con ★ son las 17 decisiones de la metodología, en su orden
 | Gossip / SWIM, DHT (Chord, Kademlia) | Con 5 nodos todos conocen el mapa completo y el lookup es de un salto; gossip sería una segunda fuente de verdad junto a Raft |
 | Cambio de membresía de Raft y transferencia de liderazgo | La membresía es fija (D11). Declarado: un nodo perdido para siempre deja su grupo con 4 réplicas; los líderes pueden concentrarse en un nodo (observado y medido, R-16) |
 | `InstallSnapshot` | El log no se compacta (A5): un nodo atrasado se pone al día con `AppendEntries` |
+| Snapshot local para arrancar antes (J-07) | El arranque ya tarda 2,5 s con 132 000 entradas; no mejora ninguna garantía ni ahorra memoria |
 | 2PC / sagas | Ninguna operación toca más de un shard (D01) |
 | Relojes vectoriales, CRDT | Un único escritor por shard; la minoría no acepta escrituras desconectadas |
 | Leases de líder, sincronización de relojes | La corrección no depende de relojes: `strong` usa ReadIndex y el orden lo dan término e índice |

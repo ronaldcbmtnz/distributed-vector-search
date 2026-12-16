@@ -687,7 +687,7 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
 ### 4.1 Preparación
 
-- [ ] **J-01** — SDD de las features **005 (gateway nativo + cliente con failover)** y **006
+- [x] **J-01** — SDD de las features **005 (gateway nativo + cliente con failover)** y **006
   (persistencia, despliegue, inyección de fallos y verificación)**: spec, plan y tasks, en su
   copia local de `.sdd/` · hecho cuando: los dos planes están aprobados y citan los acuerdos de
   la §2.
@@ -764,12 +764,25 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
   - test que corta el fichero en **cada byte** de la última entrada y recupera el prefijo válido;
   - test con un subproceso matado con `kill -9` en mitad de appends;
   - test de que el `fsync` se llama antes de volver.
-- [ ] **J-06** — **Coste del `fsync`:** medir su latencia en el contenedor sobre el volumen. La
+- [x] **J-06** — **Coste del `fsync`:** medir su latencia en el contenedor sobre el volumen. La
   unidad que importa es un `Ready` del núcleo: hasta tres llamadas durables seguidas
   (`truncate_from`, `append` de un lote y `save_hard_state`), aunque lo normal en el líder es un
   solo `append` con todas las propuestas acumuladas. Si hace falta, *group commit* (varias
   entradas por `fsync`). Resultado anotado para RJ-04 (P1) (dep: J-05).
-- [ ] **J-07** — **Snapshot local** (P1):
+
+  Medido con `python -m experiments.fsync_cost` (`FileLogStore` real, comandos reales de 575 B,
+  300 repeticiones) en un contenedor sobre un volumen con nombre, como `/data`; evidencia en
+  `experiments/results/f2/j06-fsync/`. p50 (p99) con `fsync`:
+  - `append` de 1 entrada: 0,41 ms (0,79); de 64 entradas en una llamada: 0,61 ms (1,06);
+  - `save_hard_state` (fichero temporal + rename + `fsync` del directorio): 1,0 ms (1,4);
+  - un `Ready` de término nuevo (hard state + entrada): 1,4 ms (1,8).
+
+  Sin `fsync`, todo por debajo de 0,2 ms: casi todo el coste es el `fsync`. Meter 64 entradas en
+  un `fsync` cuesta casi lo mismo que una, así que el *group commit* natural del driver (un
+  `append` por `Ready`) basta y no hace falta más. Muy por debajo del latido (100 ms) y del
+  objetivo de escritura; R-16 midió escrituras con p99 de 49 ms con `fsync`. Declarado: el
+  volumen está en el mismo disco que el host (en el host da lo mismo).
+- [x] **J-07** — **Snapshot local** (P1) — **descartada con justificación**:
   - `export_state`/`import_state` de `ShardCore` y `VectorStore` (vectores, metadatos, tabla de
     dedup, `applied_seq`);
   - `SnapshotStore` atómico;
@@ -777,6 +790,14 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
   Sin `InstallSnapshot`, porque el log no se compacta (A5) · hecho cuando: restaurar da un
   estado idéntico (búsquedas bit a bit) (dep: J-05).
+
+  **Cerrada sin implementar.** El snapshot local solo acelera el arranque, y el arranque ya es
+  rápido: un nodo reiniciado con 132 000 entradas lee su log en 0,33 s y tiene sus 8 réplicas
+  listas en 2,5 s (R-16, RNF-4). No mejora ninguna garantía, y tampoco ahorra memoria ni disco,
+  porque el log no se compacta (A5). A cambio añadiría un segundo formato durable, reglas para
+  tomarlo sin bloquear lecturas y un arranque de Raft desde una posición intermedia: más riesgo
+  justo en la recuperación. `storage.snapshot_every` queda en 0. Registrado en el informe
+  (`informe_arquitectura/06_registro_decisiones.md`, fila "Compactación del log").
 
 ### 4.3 Bloque J-B — Gateway nativo (sin Raft: contra el clúster falso)
 
