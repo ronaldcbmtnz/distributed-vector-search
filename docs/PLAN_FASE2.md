@@ -876,12 +876,23 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
     - `docker stop` de un nodo termina limpio en 3,3 s;
     - con `DVS_STORAGE_IMPL=real`, `kill -9` del storage de n1 (líder de 6 de 8 shards): nuevos
       líderes, n1 se recupera desde `/data` y el checker de historias da 0 violaciones.
+  - Revisado también en Linux (imagen `Dockerfile.offline`, `DVS_STORAGE_IMPL=real`):
+    - 5 nodos sanos en 6 s, 40 de 40 réplicas listas y líderes repartidos;
+    - contrato **sin cambios** verde contra los gateways de n1 y n4;
+    - 4 clientes del SDK con failover entre los 5 gateways durante **dos fallos a la vez**
+      (`kill -9` del storage de n3, que lideraba 3 shards, y `docker kill` del nodo n5): 8593
+      escrituras confirmadas, 2 desconocidas y **0 violaciones** del checker; el supervisor
+      relanzó el storage de n3, n5 volvió con `docker compose start` y las 40 réplicas quedaron
+      listas otra vez.
 
   Arranca con `DVS_STORAGE_IMPL=fake` hasta tener el nodo real · cubre: REQ-11.1, D19 · hecho
   cuando: 5 nodos sanos, gateways en `:8081`..`:8085` y `import ray` falla dentro de la imagen
   (dep: J-08, J-11).
 - [ ] **J-14** ★ — **Inyector de fallos F2** (generalizar `experiments/faults.py` o crear
   `faults_native.py`):
+  - Nota de la revisión de J-13: los procesos del contenedor corren como `dvs`, así que `tc` e
+    `iptables` fallan con "Operation not permitted"; funcionan con `docker compose exec -u root`
+    (el contenedor ya tiene `NET_ADMIN`). El `kill -9` por pidfile sí funciona como `dvs`.
   - `node-kill`, `node-pause`, `proc-kill` (storage o gateway de un nodo), `netem` (retraso y
     pérdida), `partition` por grupos + `heal` (iptables) y `native-delay` (CLI
     `python -m dvs.native.faults`, cliente del `Admin`);
