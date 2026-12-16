@@ -10,12 +10,19 @@ from pathlib import Path
 from typing import Any
 
 
-def check_observations(path: str | Path, *, tolerance: float = 1e-6) -> dict[str, Any]:
-    """Check JSONL GET snapshots; a snapshot is mixed when metadata.ver != vector[0]."""
+def check_observations(
+    path: str | Path, *, tolerance: float = 1e-6, skip_failed_reads: bool = False
+) -> dict[str, Any]:
+    """Check JSONL GET snapshots; a snapshot is mixed when metadata.ver != vector[0].
+
+    With ``skip_failed_reads``, a failed read (a record with a ``status`` and no ``response``)
+    saw nothing: it is counted in ``failed_reads`` instead of as an invalid snapshot. Runs with
+    injected faults expect such reads.
+    """
     if not math.isfinite(tolerance) or tolerance < 0:
         raise ValueError("tolerance must be finite and non-negative")
 
-    checked = mixed = invalid = 0
+    checked = mixed = invalid = failed_reads = 0
     examples: list[dict[str, Any]] = []
     with Path(path).open(encoding="utf-8") as stream:
         for line_number, raw in enumerate(stream, start=1):
@@ -27,6 +34,9 @@ def check_observations(path: str | Path, *, tolerance: float = 1e-6) -> dict[str
                 raise ValueError(f"invalid JSON on line {line_number}") from exc
             if not isinstance(record, dict):
                 invalid += 1
+                continue
+            if skip_failed_reads and "status" in record and "response" not in record:
+                failed_reads += 1
                 continue
             snapshot = record.get("response", record)
             vector = snapshot.get("vector") if isinstance(snapshot, dict) else None
@@ -58,10 +68,11 @@ def check_observations(path: str | Path, *, tolerance: float = 1e-6) -> dict[str
                         }
                     )
     return {
-        "observations": checked + invalid,
+        "observations": checked + invalid + failed_reads,
         "checked": checked,
         "mixed": mixed,
         "invalid": invalid,
+        "failed_reads": failed_reads,
         "tolerance": tolerance,
         "ok": mixed == 0 and invalid == 0,
         "examples": examples,

@@ -11,11 +11,12 @@ DATA_CLUSTERS ?= 32
 DATA_QUERIES ?= 200
 DATA_K ?= 10
 COMPOSE ?= docker compose -f deploy/ray/docker-compose.yml
+COMPOSE_NATIVE ?= docker compose -f deploy/native/docker-compose.yml
 
 .DEFAULT_GOAL := help
 .PHONY: help venv install test lint format typecheck check clean \
         test-integration test-raft-long test-native perf-native run-ray-local \
-        data stub test-contract up-ray down-ray exp proto run-native-fake run-native-local
+        data stub test-contract up-ray down-ray exp proto run-native-fake run-native-local up-native down-native
 
 help: ## Lista los targets
 	@grep -hE '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  %-18s %s\n",$$1,$$2}'
@@ -95,3 +96,10 @@ run-native-fake: ## Clúster falso de 5 nodos en local, sin Raft (J-08)
 run-native-local: ## Gateway nativo de n1 en :8081 (J-11); storage aparte: run-native-fake
 	DVS_CONFIG=deploy/native/config.local.yaml DVS_NODE_ID=n1 DVS_RUN_DIR=runs/native-local \
 		"$(PY)" -m uvicorn dvs.api.main_native:app --host 127.0.0.1 --port 8081
+
+up-native: ## 5 nodos nativos en Docker (proyecto dvs-f2), gateways en :8081..:8085 (J-13)
+	$(COMPOSE_NATIVE) up --build --detach --wait --wait-timeout 300
+	$(COMPOSE_NATIVE) exec -T n1 python /workspace/deploy/native/check_cluster.py
+
+down-native: ## Para los 5 nodos nativos (los volúmenes /data se conservan; -v los borra)
+	$(COMPOSE_NATIVE) down --remove-orphans $(DOWN_ARGS)

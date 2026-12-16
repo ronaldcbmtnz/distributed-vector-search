@@ -1,0 +1,99 @@
+# Phase 2 cluster: 5 nodes n1..n5, one container each with storage + gateway (agreement A1).
+#   make up-native / make down-native
+#   DVS_STORAGE_IMPL=real make up-native      Raft storage node instead of the fake one
+#   DVS_DOCKERFILE=deploy/native/Dockerfile.offline make up-native   slow network
+# Faults (J-14) act only on containers of this project; `kill -9` of one process uses the
+# pidfiles /run/dvs/{storage,gateway}.pid written by the supervisor.
+name: dvs-f2
+
+x-node: &node
+  image: dvs-native:py312
+  init: true  # PID 1 reaps the supervisor's children if it dies
+  restart: unless-stopped
+  cap_add:
+    - NET_ADMIN  # tc netem and iptables (J-14)
+  networks:
+    - dvs
+  healthcheck:
+    # Only this node (storage answers Status, gateway answers HTTP); `make up-native` then waits
+    # for the whole cluster with check_cluster.py.
+    test: ["CMD", "python", "-m", "dvs.native.probe"]
+    interval: 5s
+    timeout: 5s
+    retries: 3
+    start_period: 60s
+
+x-environment: &environment
+  DVS_CONFIG: /workspace/deploy/native/config.native.yaml
+  DVS_RUN_DIR: /runs/${DVS_RUN_ID:-compose}
+  DVS_STORAGE_IMPL: ${DVS_STORAGE_IMPL:-fake}
+  PYTHONUNBUFFERED: "1"
+
+services:
+  n1:
+    <<: *node
+    build:
+      context: ../..
+      dockerfile: ${DVS_DOCKERFILE:-deploy/native/Dockerfile}
+    hostname: n1
+    environment: {<<: *environment, DVS_NODE_ID: n1}
+    ports: ["127.0.0.1:8081:8080"]
+    volumes:
+      - n1-data:/data
+      - ../../runs:/runs
+      - ./config.native.yaml:/workspace/deploy/native/config.native.yaml:ro
+
+  n2:
+    <<: *node
+    hostname: n2
+    environment: {<<: *environment, DVS_NODE_ID: n2}
+    ports: ["127.0.0.1:8082:8080"]
+    volumes:
+      - n2-data:/data
+      - ../../runs:/runs
+      - ./config.native.yaml:/workspace/deploy/native/config.native.yaml:ro
+    depends_on: [n1]  # n1 builds the shared image
+
+  n3:
+    <<: *node
+    hostname: n3
+    environment: {<<: *environment, DVS_NODE_ID: n3}
+    ports: ["127.0.0.1:8083:8080"]
+    volumes:
+      - n3-data:/data
+      - ../../runs:/runs
+      - ./config.native.yaml:/workspace/deploy/native/config.native.yaml:ro
+    depends_on: [n1]
+
+  n4:
+    <<: *node
+    hostname: n4
+    environment: {<<: *environment, DVS_NODE_ID: n4}
+    ports: ["127.0.0.1:8084:8080"]
+    volumes:
+      - n4-data:/data
+      - ../../runs:/runs
+      - ./config.native.yaml:/workspace/deploy/native/config.native.yaml:ro
+    depends_on: [n1]
+
+  n5:
+    <<: *node
+    hostname: n5
+    environment: {<<: *environment, DVS_NODE_ID: n5}
+    ports: ["127.0.0.1:8085:8080"]
+    volumes:
+      - n5-data:/data
+      - ../../runs:/runs
+      - ./config.native.yaml:/workspace/deploy/native/config.native.yaml:ro
+    depends_on: [n1]
+
+volumes:  # one per node: its Raft logs survive the container (A1)
+  n1-data:
+  n2-data:
+  n3-data:
+  n4-data:
+  n5-data:
+
+networks:
+  dvs:
+    driver: bridge

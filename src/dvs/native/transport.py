@@ -152,9 +152,7 @@ class GrpcShardTransport:
         try:
             codec.check_version(reply.version, "SearchReply")
             if reply.status == "not_leader":
-                raise self._redirect(
-                    replica_id, shard, reply.leader_hint, reply.term, write=False
-                )
+                raise self._redirect(replica_id, shard, reply.leader_hint, reply.term, write=False)
             return codec.decode_search_reply(reply)
         except CodecError as e:
             raise _outside_a4(replica_id, f"unreadable reply: {e}", write=False) from e

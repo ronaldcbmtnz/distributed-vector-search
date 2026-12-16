@@ -119,7 +119,9 @@ dvs load demo --data-dir data/demo --batch-size 500
 
 Los vectores deben coincidir con la dimensión configurada para la colección. El SDK también
 ofrece `AsyncDVSClient`; ambos clientes aceptan varios gateways en `DVS_BASE_URL`, tokens RYW e
-historial JSONL mediante `history_path` o `DVS_HISTORY_PATH`.
+historial JSONL mediante `history_path` o `DVS_HISTORY_PATH`. Con varios gateways, uno que no
+contesta se salta durante un enfriamiento creciente (`FailoverPolicy`, de 1 s a 10 s) y la
+petición se reintenta en otro con el mismo `request_id`.
 
 ## Despliegue Ray con Docker Compose
 
@@ -147,6 +149,38 @@ La configuración de despliegue está en [`deploy/ray/README.md`](deploy/ray/REA
 Con una red lenta, la imagen base de Ray (~1 GB) puede tardar horas en descargarse. En ese caso,
 `DVS_DOCKERFILE=deploy/ray/Dockerfile.offline make up-ray` construye la misma imagen reutilizando
 el `.venv` local (ver [`deploy/ray/README.md`](deploy/ray/README.md)).
+
+## Despliegue nativo (Fase 2) con Docker Compose
+
+Cinco nodos `n1`..`n5`, un contenedor por nodo con dos procesos (storage y gateway) bajo un
+supervisor que guarda sus PIDs en `/run/dvs/{storage,gateway}.pid` y relanza el que muere. Cada
+nodo tiene su volumen `/data` con los logs de Raft. La imagen no lleva Ray: su construcción falla
+si `ray` se puede importar.
+
+```powershell
+$env:DVS_RUN_ID = "f2-local"
+docker compose -f deploy/native/docker-compose.yml up --build --detach --wait --wait-timeout 600
+docker compose -f deploy/native/docker-compose.yml exec -T n1 python /workspace/deploy/native/check_cluster.py
+```
+
+Los gateways quedan en `http://127.0.0.1:8081` a `:8085`. El healthcheck de cada contenedor mira
+solo su nodo (`python -m dvs.native.probe`); `check_cluster.py` espera a que los cinco gateways
+vean una réplica lista de cada shard. Para apagar (los volúmenes se conservan; `-v` los borra):
+
+```powershell
+docker compose -f deploy/native/docker-compose.yml down --remove-orphans
+```
+
+Con GNU Make: `make up-native` y `make down-native` (`make down-native DOWN_ARGS=-v` borra los
+volúmenes). Variables:
+- `DVS_STORAGE_IMPL=real` arranca el nodo Raft (`python -m dvs.native.node`) en lugar del storage
+  falso, que es el valor por defecto.
+- `DVS_DOCKERFILE=deploy/native/Dockerfile.offline` construye la imagen con el `.venv` local de
+  Linux, para redes lentas.
+
+El supervisor relanza un proceso caído tras 0,5 s, 1 s, 2 s… hasta 5 s. No relanza el storage si
+sale con 2 (configuración inválida) o 3 (log corrupto): el contenedor queda no sano y se ve en
+`docker compose ps`.
 
 ## Pruebas y verificaciones
 
@@ -234,6 +268,16 @@ antes / durante / después del fallo
 ejecución existente. La evidencia que cita el informe se copia a `experiments/results/` con
 `python -m experiments.archive runs/<run_id> ...`: resúmenes en claro, y latencias, logs e
 historias comprimidos. El dataset no se copia: se regenera con la semilla de `run.json`.
+
+`python -m experiments.history_checker runs/<run_id>/client` comprueba las historias del SDK
+contra las garantías del contrato:
+- escrituras confirmadas perdidas (G1) y lecturas `strong` atrasadas (G7);
+- read-your-writes (G6);
+- resurrecciones tras un delete y versiones que ninguna escritura dejó;
+- reaplicaciones de un `request_id` (G2) y dos escrituras en la misma posición de un shard (G4).
+
+Con `--observations`, añade las mezclas de E3 (G3). Supone historias completas desde un clúster
+vacío y clientes en un mismo anfitrión, porque compara sus relojes monotónicos.
 
 La campaña completa de la Fase 1 (E1–E3 con sus fallos, un clúster nuevo por ejecución) se
 reproduce con `experiments/campaign_f1.sh` (o `experiments/campaign_f1.sh <run_id> ...` para
