@@ -1,6 +1,7 @@
 """T112b — scatter-gather: plazo global, hedge, redirección RYW, parciales y cancelación."""
 
 import asyncio
+import logging
 
 import numpy as np
 import pytest
@@ -140,6 +141,25 @@ async def test_read_your_writes_redirects_stale_backup_to_primary() -> None:
     assert resp.shards[1].replica == "s1/r0" and resp.shards[1].applied_seq == 12
     assert resp.redirects == 1
     assert t.calls_to("search").count("s1/r0") == 1
+
+
+async def test_search_events_carry_the_query_id_and_a_per_shard_summary(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A8 (RJ-08): the gateway half of a search's trace, joinable by `query_id`."""
+    caplog.set_level(logging.INFO, logger="dvs.coordinator")
+    t, sg = setup()
+    sg.router.read_order(t.smap.shard(1), "eventual")  # starts at the backup r1
+    t.r("s1/r1").applied_seq = 5
+    t.r("s1/r0").applied_seq = 12
+    await sg.search(t.smap, req("read_your_writes", tokens={1: 12}))
+    events = {getattr(r, "event", ""): r for r in caplog.records}
+    redirect, done = events["search.stale_redirect"], events["search.done"]
+    assert redirect.query_id == "q1" and redirect.replica == "s1/r1"  # type: ignore[attr-defined]
+    assert redirect.applied_seq == 5 and redirect.primary == "s1/r0"  # type: ignore[attr-defined]
+    assert done.consistency == "read_your_writes" and done.redirects == 1  # type: ignore[attr-defined]
+    assert done.shards["1"] == ["s1/r0", "ok", 12]  # type: ignore[attr-defined]
+    assert sorted(done.shards) == ["0", "1", "2"]  # type: ignore[attr-defined]
 
 
 async def test_tokens_only_apply_to_their_shard_and_level() -> None:

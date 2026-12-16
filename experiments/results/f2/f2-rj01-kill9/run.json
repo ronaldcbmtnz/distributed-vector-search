@@ -1,0 +1,4 @@
+{"run_id": "f2-rj01-kill9", "task": "RJ-01", "git_commit": "50a640b+dirty",
+ "started": "2026-12-16T22:34:16.205Z", "command": "experiments/rj01_kill9.sh f2-rj01-kill9",
+ "dockerfile": "deploy/native/Dockerfile.offline", "clients": 4, "ids_per_client": 100,
+ "load_s": 60, "kill_at_s": 15, "fault": "kill -9 of the storage process of the node leading the most shards"}

@@ -1,0 +1,3 @@
+{"ts":"2026-12-16T22:34:39.280Z","mono":7538.794417,"fault":"proc-kill","phase":"sent","target":"n1/storage","pid":23,"signal":"KILL"}
+{"ts":"2026-12-16T22:34:39.449Z","mono":7538.956417,"fault":"proc-kill","phase":"done","target":"n1/storage","pid":23}
+{"ts":"2026-12-16T22:34:41.101Z","mono":7540.608322,"event":"recovered","target":"n1/storage","waited_s":1.57}

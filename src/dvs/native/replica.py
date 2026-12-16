@@ -31,7 +31,7 @@ import random
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Coroutine, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -336,10 +336,20 @@ class ShardReplica:
                 "ok", self.shard, self.replica_id, applied, tuple(hits), elapsed
             )
 
-        res = await self._read("search", consistency, req.min_seq, timeout_s, run)
-        if isinstance(res, ReplicaRead):
-            return res
-        return self._read_reply("ok", res.applied_seq, search=res)
+        async def read() -> ReplicaRead:
+            res = await self._read("search", consistency, req.min_seq, timeout_s, run)
+            if isinstance(res, ReplicaRead):
+                return res
+            return self._read_reply("ok", res.applied_seq, search=res)
+
+        return await self._traced(
+            read(),
+            "search",
+            consistency,
+            req.min_seq,
+            query_id=req.query_id,
+            filtered=req.filter is not None,
+        )
 
     async def get(
         self, collection: str, vid: str, consistency: Consistency, min_seq: int, timeout_s: float
@@ -349,10 +359,63 @@ class ShardReplica:
             status: Literal["ok", "not_found"] = "ok" if item is not None else "not_found"
             return GetResult(status, self.shard, self.replica_id, applied, item)
 
-        res = await self._read("get", consistency, min_seq, timeout_s, run)
-        if isinstance(res, ReplicaRead):
-            return res
-        return self._read_reply("ok", res.applied_seq, get=res)
+        async def read() -> ReplicaRead:
+            res = await self._read("get", consistency, min_seq, timeout_s, run)
+            if isinstance(res, ReplicaRead):
+                return res
+            return self._read_reply("ok", res.applied_seq, get=res)
+
+        return await self._traced(read(), "get", consistency, min_seq)
+
+    async def _traced(
+        self,
+        read: Coroutine[Any, Any, ReplicaRead],
+        op: Op,
+        consistency: Consistency,
+        min_seq: int,
+        **ids: object,
+    ) -> ReplicaRead:
+        """Run one read and, at DEBUG, log how it ended (`read.served`, agreement A8).
+
+        One line per read that reaches this replica, whatever its outcome, so that a search can
+        be followed by its `query_id` into every replica it touched (REQ-10.1). Neither the
+        vector nor the filter is logged (REQ-9.3), only whether there was a filter.
+        """
+        if not log.isEnabledFor(logging.DEBUG):
+            return await read
+        start = time.monotonic()
+
+        def served(status: str, applied: int, hits: int | None = None) -> None:
+            self._log(
+                logging.DEBUG,
+                "read.served",
+                "read served",
+                op=op,
+                consistency=consistency,
+                min_seq=min_seq,
+                applied_seq=applied,
+                status=status,
+                hits=hits,
+                latency_ms=round((time.monotonic() - start) * 1000, 3),
+                **ids,
+            )
+
+        try:
+            reply = await read
+        except asyncio.CancelledError:  # the caller left: a hedge that lost, a gateway deadline
+            served("abandoned", self.core.applied_seq)
+            raise
+        except ReplicaQueueFull:
+            served("overloaded", self.core.applied_seq)
+            raise
+        status: str = reply.status
+        hits = None
+        if reply.search is not None:
+            hits = len(reply.search.hits)
+        elif reply.get is not None:
+            status = reply.get.status  # ok / not_found
+        served(status, reply.applied_seq, hits)
+        return reply
 
     def status(self) -> ReplicaState:
         raft = self.raft

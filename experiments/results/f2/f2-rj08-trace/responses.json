@@ -1,0 +1,557 @@
+[
+  {
+    "id": "trace-0",
+    "request_id": "d87aa49c-f64d-4053-a7d5-c6eec8c05b64",
+    "write": {
+      "id": "trace-0",
+      "token": {
+        "shard": 3,
+        "seq": 13
+      },
+      "created": true
+    },
+    "search": {
+      "query_id": "q-56769c287147",
+      "results": [
+        {
+          "id": "trace-0",
+          "distance": 0.0,
+          "metadata": {
+            "lang": "es",
+            "price": 40
+          }
+        },
+        {
+          "id": "seed-038",
+          "distance": 9.355751291648689,
+          "metadata": {
+            "lang": "es",
+            "price": 94
+          }
+        },
+        {
+          "id": "seed-024",
+          "distance": 9.384908743338853,
+          "metadata": {
+            "lang": "es",
+            "price": 12
+          }
+        },
+        {
+          "id": "seed-025",
+          "distance": 9.392718872818458,
+          "metadata": {
+            "lang": "es",
+            "price": 54
+          }
+        },
+        {
+          "id": "seed-016",
+          "distance": 9.396144483637265,
+          "metadata": {
+            "lang": "es",
+            "price": 75
+          }
+        }
+      ],
+      "partial": false,
+      "coverage": 1.0,
+      "missing_shards": [],
+      "consistency": "read_your_writes",
+      "shards": {
+        "0": {
+          "replica": "s0/n1",
+          "status": "ok",
+          "latency_ms": 5.0,
+          "applied_seq": 6
+        },
+        "1": {
+          "replica": "s1/n1",
+          "status": "ok",
+          "latency_ms": 4.0,
+          "applied_seq": 7
+        },
+        "2": {
+          "replica": "s2/n1",
+          "status": "ok",
+          "latency_ms": 4.0,
+          "applied_seq": 5
+        },
+        "3": {
+          "replica": "s3/n4",
+          "status": "ok",
+          "latency_ms": 6.0,
+          "applied_seq": 13
+        },
+        "4": {
+          "replica": "s4/n1",
+          "status": "ok",
+          "latency_ms": 5.0,
+          "applied_seq": 5
+        },
+        "5": {
+          "replica": "s5/n1",
+          "status": "ok",
+          "latency_ms": 6.0,
+          "applied_seq": 6
+        },
+        "6": {
+          "replica": "s6/n1",
+          "status": "ok",
+          "latency_ms": 7.0,
+          "applied_seq": 4
+        },
+        "7": {
+          "replica": "s7/n1",
+          "status": "ok",
+          "latency_ms": 7.0,
+          "applied_seq": 3
+        }
+      }
+    }
+  },
+  {
+    "id": "trace-1",
+    "request_id": "5020e668-df6e-4823-ac62-edcb5af7b8da",
+    "write": {
+      "id": "trace-1",
+      "token": {
+        "shard": 3,
+        "seq": 14
+      },
+      "created": true
+    },
+    "search": {
+      "query_id": "q-be35e39781e8",
+      "results": [
+        {
+          "id": "trace-1",
+          "distance": 0.0,
+          "metadata": {
+            "lang": "es",
+            "price": 41
+          }
+        },
+        {
+          "id": "seed-020",
+          "distance": 8.573575061309135,
+          "metadata": {
+            "lang": "es",
+            "price": 52
+          }
+        },
+        {
+          "id": "seed-025",
+          "distance": 8.690662795462543,
+          "metadata": {
+            "lang": "es",
+            "price": 54
+          }
+        },
+        {
+          "id": "seed-026",
+          "distance": 8.812224539818878,
+          "metadata": {
+            "lang": "es",
+            "price": 6
+          }
+        },
+        {
+          "id": "seed-024",
+          "distance": 8.83991661159502,
+          "metadata": {
+            "lang": "es",
+            "price": 12
+          }
+        }
+      ],
+      "partial": false,
+      "coverage": 1.0,
+      "missing_shards": [],
+      "consistency": "read_your_writes",
+      "shards": {
+        "0": {
+          "replica": "s0/n2",
+          "status": "ok",
+          "latency_ms": 3.0,
+          "applied_seq": 6
+        },
+        "1": {
+          "replica": "s1/n2",
+          "status": "ok",
+          "latency_ms": 4.0,
+          "applied_seq": 7
+        },
+        "2": {
+          "replica": "s2/n2",
+          "status": "ok",
+          "latency_ms": 4.0,
+          "applied_seq": 5
+        },
+        "3": {
+          "replica": "s3/n4",
+          "status": "ok",
+          "latency_ms": 7.0,
+          "applied_seq": 14
+        },
+        "4": {
+          "replica": "s4/n2",
+          "status": "ok",
+          "latency_ms": 7.0,
+          "applied_seq": 5
+        },
+        "5": {
+          "replica": "s5/n2",
+          "status": "ok",
+          "latency_ms": 7.0,
+          "applied_seq": 6
+        },
+        "6": {
+          "replica": "s6/n2",
+          "status": "ok",
+          "latency_ms": 8.0,
+          "applied_seq": 4
+        },
+        "7": {
+          "replica": "s7/n2",
+          "status": "ok",
+          "latency_ms": 9.0,
+          "applied_seq": 3
+        }
+      }
+    }
+  },
+  {
+    "id": "trace-2",
+    "request_id": "0e77d1f1-cb86-49be-b191-f6de9a90e963",
+    "write": {
+      "id": "trace-2",
+      "token": {
+        "shard": 3,
+        "seq": 15
+      },
+      "created": true
+    },
+    "search": {
+      "query_id": "q-56829a6df371",
+      "results": [
+        {
+          "id": "trace-2",
+          "distance": 0.0,
+          "metadata": {
+            "lang": "es",
+            "price": 42
+          }
+        },
+        {
+          "id": "seed-029",
+          "distance": 8.222463372602858,
+          "metadata": {
+            "lang": "es",
+            "price": 85
+          }
+        },
+        {
+          "id": "seed-022",
+          "distance": 8.64596857348352,
+          "metadata": {
+            "lang": "es",
+            "price": 37
+          }
+        },
+        {
+          "id": "seed-000",
+          "distance": 8.900595991697925,
+          "metadata": {
+            "lang": "es",
+            "price": 95
+          }
+        },
+        {
+          "id": "seed-027",
+          "distance": 8.933044761513974,
+          "metadata": {
+            "lang": "es",
+            "price": 88
+          }
+        }
+      ],
+      "partial": false,
+      "coverage": 1.0,
+      "missing_shards": [],
+      "consistency": "read_your_writes",
+      "shards": {
+        "0": {
+          "replica": "s0/n3",
+          "status": "ok",
+          "latency_ms": 3.0,
+          "applied_seq": 6
+        },
+        "1": {
+          "replica": "s1/n3",
+          "status": "ok",
+          "latency_ms": 3.0,
+          "applied_seq": 7
+        },
+        "2": {
+          "replica": "s2/n3",
+          "status": "ok",
+          "latency_ms": 4.0,
+          "applied_seq": 5
+        },
+        "3": {
+          "replica": "s3/n4",
+          "status": "ok",
+          "latency_ms": 6.0,
+          "applied_seq": 15
+        },
+        "4": {
+          "replica": "s4/n3",
+          "status": "ok",
+          "latency_ms": 6.0,
+          "applied_seq": 5
+        },
+        "5": {
+          "replica": "s5/n3",
+          "status": "ok",
+          "latency_ms": 6.0,
+          "applied_seq": 6
+        },
+        "6": {
+          "replica": "s6/n3",
+          "status": "ok",
+          "latency_ms": 8.0,
+          "applied_seq": 4
+        },
+        "7": {
+          "replica": "s7/n3",
+          "status": "ok",
+          "latency_ms": 8.0,
+          "applied_seq": 3
+        }
+      }
+    }
+  },
+  {
+    "id": "trace-3",
+    "request_id": "49370aff-5fa2-4200-af11-48d0fa485b76",
+    "write": {
+      "id": "trace-3",
+      "token": {
+        "shard": 2,
+        "seq": 6
+      },
+      "created": true
+    },
+    "search": {
+      "query_id": "q-e69ef556145d",
+      "results": [
+        {
+          "id": "trace-3",
+          "distance": 0.0,
+          "metadata": {
+            "lang": "es",
+            "price": 43
+          }
+        },
+        {
+          "id": "trace-2",
+          "distance": 8.898358618408288,
+          "metadata": {
+            "lang": "es",
+            "price": 42
+          }
+        },
+        {
+          "id": "seed-029",
+          "distance": 8.96116311365696,
+          "metadata": {
+            "lang": "es",
+            "price": 85
+          }
+        },
+        {
+          "id": "seed-025",
+          "distance": 9.149942031563029,
+          "metadata": {
+            "lang": "es",
+            "price": 54
+          }
+        },
+        {
+          "id": "seed-020",
+          "distance": 9.193846178116406,
+          "metadata": {
+            "lang": "es",
+            "price": 52
+          }
+        }
+      ],
+      "partial": false,
+      "coverage": 1.0,
+      "missing_shards": [],
+      "consistency": "read_your_writes",
+      "shards": {
+        "0": {
+          "replica": "s0/n4",
+          "status": "ok",
+          "latency_ms": 3.0,
+          "applied_seq": 6
+        },
+        "1": {
+          "replica": "s1/n4",
+          "status": "ok",
+          "latency_ms": 4.0,
+          "applied_seq": 7
+        },
+        "2": {
+          "replica": "s2/n1",
+          "status": "ok",
+          "latency_ms": 6.0,
+          "applied_seq": 6
+        },
+        "3": {
+          "replica": "s3/n4",
+          "status": "ok",
+          "latency_ms": 5.0,
+          "applied_seq": 15
+        },
+        "4": {
+          "replica": "s4/n4",
+          "status": "ok",
+          "latency_ms": 6.0,
+          "applied_seq": 5
+        },
+        "5": {
+          "replica": "s5/n4",
+          "status": "ok",
+          "latency_ms": 8.0,
+          "applied_seq": 6
+        },
+        "6": {
+          "replica": "s6/n4",
+          "status": "ok",
+          "latency_ms": 9.0,
+          "applied_seq": 4
+        },
+        "7": {
+          "replica": "s7/n4",
+          "status": "ok",
+          "latency_ms": 10.0,
+          "applied_seq": 3
+        }
+      }
+    }
+  },
+  {
+    "id": "trace-4",
+    "request_id": "a07049d9-4c67-4bba-90c2-51fc0c75580f",
+    "write": {
+      "id": "trace-4",
+      "token": {
+        "shard": 1,
+        "seq": 8
+      },
+      "created": true
+    },
+    "search": {
+      "query_id": "q-7e850902f977",
+      "results": [
+        {
+          "id": "trace-4",
+          "distance": 0.0,
+          "metadata": {
+            "lang": "es",
+            "price": 44
+          }
+        },
+        {
+          "id": "seed-002",
+          "distance": 8.839948984423298,
+          "metadata": {
+            "lang": "es",
+            "price": 76
+          }
+        },
+        {
+          "id": "seed-034",
+          "distance": 9.233770373949804,
+          "metadata": {
+            "lang": "es",
+            "price": 75
+          }
+        },
+        {
+          "id": "trace-0",
+          "distance": 9.301690678502936,
+          "metadata": {
+            "lang": "es",
+            "price": 40
+          }
+        },
+        {
+          "id": "seed-027",
+          "distance": 9.314369919413902,
+          "metadata": {
+            "lang": "es",
+            "price": 88
+          }
+        }
+      ],
+      "partial": false,
+      "coverage": 1.0,
+      "missing_shards": [],
+      "consistency": "read_your_writes",
+      "shards": {
+        "0": {
+          "replica": "s0/n5",
+          "status": "ok",
+          "latency_ms": 3.0,
+          "applied_seq": 6
+        },
+        "1": {
+          "replica": "s1/n5",
+          "status": "ok",
+          "latency_ms": 4.0,
+          "applied_seq": 8
+        },
+        "2": {
+          "replica": "s2/n5",
+          "status": "ok",
+          "latency_ms": 5.0,
+          "applied_seq": 6
+        },
+        "3": {
+          "replica": "s3/n5",
+          "status": "ok",
+          "latency_ms": 6.0,
+          "applied_seq": 15
+        },
+        "4": {
+          "replica": "s4/n5",
+          "status": "ok",
+          "latency_ms": 6.0,
+          "applied_seq": 5
+        },
+        "5": {
+          "replica": "s5/n5",
+          "status": "ok",
+          "latency_ms": 8.0,
+          "applied_seq": 6
+        },
+        "6": {
+          "replica": "s6/n5",
+          "status": "ok",
+          "latency_ms": 8.0,
+          "applied_seq": 4
+        },
+        "7": {
+          "replica": "s7/n5",
+          "status": "ok",
+          "latency_ms": 8.0,
+          "applied_seq": 3
+        }
+      }
+    }
+  }
+]

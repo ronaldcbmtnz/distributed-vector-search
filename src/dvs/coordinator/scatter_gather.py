@@ -84,6 +84,7 @@ async def read_one_shard[R: _ReadResult](
     terminal: frozenset[str] = frozenset({"ok"}),
     max_hedges: int = 1,
     context: str = "",
+    query_id: str | None = None,
     current_leader: Callable[[int], Awaitable[str]] | None = None,
     max_leader_retries: int = 1,
 ) -> ShardRead[R]:
@@ -91,7 +92,9 @@ async def read_one_shard[R: _ReadResult](
 
     `current_leader(shard)` gives the shard's leader replica after a NotPrimary (phase 2: the
     transport has already passed the hint on); without it a NotPrimary is a transport error.
+    `query_id` (a search) goes into the hedge, redirect and leader-retry events (agreement A8).
     """
+    ids = {"query_id": query_id} if query_id is not None else {}
     loop = asyncio.get_running_loop()
     start = loop.time()
     order = deque(router.read_order(info, consistency))
@@ -145,7 +148,12 @@ async def read_one_shard[R: _ReadResult](
                     hedges += 1
                     log.info(
                         "hedge",
-                        extra={"event": "search.hedge", "shard": info.shard, "ctx": context},
+                        extra={
+                            "event": "search.hedge",
+                            "shard": info.shard,
+                            "ctx": context,
+                            **ids,
+                        },
                     )
                 attempt_deadline = loop.time() + attempt_s
                 continue
@@ -171,6 +179,7 @@ async def read_one_shard[R: _ReadResult](
                                     "shard": info.shard,
                                     "replica": e.replica_id,
                                     "leader": leader,
+                                    **ids,
                                 },
                             )
                     continue
@@ -192,7 +201,14 @@ async def read_one_shard[R: _ReadResult](
                         redirects += 1
                         log.info(
                             "stale redirect",
-                            extra={"event": "search.stale_redirect", "shard": info.shard},
+                            extra={
+                                "event": "search.stale_redirect",
+                                "shard": info.shard,
+                                "replica": rid,
+                                "applied_seq": res.applied_seq,
+                                "primary": info.primary,
+                                **ids,
+                            },
                         )
                 else:
                     seen.add("unserved")
@@ -268,8 +284,16 @@ class ScatterGather:
             extra={
                 "event": "search.done",
                 "query_id": req.query_id,
+                "consistency": req.consistency,
                 "partial": bool(missing),
                 "coverage": (n - len(missing)) / n if n else 1.0,
+                "hedges": sum(r.hedges for r in reads),
+                "redirects": sum(r.redirects for r in reads),
+                # per shard: [replica that answered or null, status or missing reason, applied_seq]
+                "shards": {
+                    str(s): [rep.replica, rep.status, rep.applied_seq]
+                    for s, rep in sorted(reports.items())
+                },
             },
         )
         return SearchResponse(
@@ -311,6 +335,7 @@ class ScatterGather:
             self.attempt_s,
             max_hedges=self.max_hedges,
             context=req.query_id,
+            query_id=req.query_id,
             current_leader=self.current_leader,
             max_leader_retries=self.max_leader_retries,
         )

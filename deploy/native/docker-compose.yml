@@ -1,6 +1,7 @@
 # Phase 2 cluster: 5 nodes n1..n5, one container each with storage + gateway (agreement A1).
 #   make up-native / make down-native
-#   DVS_STORAGE_IMPL=real make up-native      Raft storage node instead of the fake one
+#   DVS_STORAGE_IMPL=fake make up-native      fake storage (no Raft) instead of the real node
+#   DVS_LOG_LEVEL=DEBUG make up-native        also log every read on the storage (A8 read.served)
 #   DVS_DOCKERFILE=deploy/native/Dockerfile.offline make up-native   slow network
 # Faults (J-14) act only on containers of this project; `kill -9` of one process uses the
 # pidfiles /run/dvs/{storage,gateway}.pid written by the supervisor.
@@ -26,7 +27,8 @@ x-node: &node
 x-environment: &environment
   DVS_CONFIG: /workspace/deploy/native/config.native.yaml
   DVS_RUN_DIR: /runs/${DVS_RUN_ID:-compose}
-  DVS_STORAGE_IMPL: ${DVS_STORAGE_IMPL:-fake}
+  DVS_STORAGE_IMPL: ${DVS_STORAGE_IMPL:-real}
+  DVS_LOG_LEVEL: ${DVS_LOG_LEVEL:-INFO}
   PYTHONUNBUFFERED: "1"
 
 services:

@@ -170,9 +170,9 @@ async def test_stop_ends_every_process(tmp_path: Path) -> None:
 
 
 def test_programs_follow_a6() -> None:
-    fake, gateway = sup.programs_from_env({"DVS_NODE_ID": "n3"})
-    assert fake.command[1:] == ("-m", "tools.fake_cluster", "--node-id", "n3")
-    assert fake.fatal_exit_codes == frozenset()
+    real, gateway = sup.programs_from_env({"DVS_NODE_ID": "n3"})  # the real node by default (RJ-02)
+    assert real.command[1:] == ("-m", "dvs.native.node")
+    assert real.fatal_exit_codes == frozenset({2, 3})  # bad config, corrupt log
     assert gateway.command[1:] == (
         "-m",
         "uvicorn",
@@ -182,9 +182,9 @@ def test_programs_follow_a6() -> None:
         "--port",
         "8080",
     )
-    real, _ = sup.programs_from_env({"DVS_NODE_ID": "n3", "DVS_STORAGE_IMPL": "real"})
-    assert real.command[1:] == ("-m", "dvs.native.node")
-    assert real.fatal_exit_codes == frozenset({2, 3})  # bad config, corrupt log
+    fake, _ = sup.programs_from_env({"DVS_NODE_ID": "n3", "DVS_STORAGE_IMPL": "fake"})
+    assert fake.command[1:] == ("-m", "tools.fake_cluster", "--node-id", "n3")
+    assert fake.fatal_exit_codes == frozenset()
     with pytest.raises(ValueError, match="DVS_NODE_ID"):
         sup.programs_from_env({})
     with pytest.raises(ValueError, match="DVS_STORAGE_IMPL"):
@@ -297,7 +297,8 @@ def test_the_compose_has_five_nodes_as_agreed_in_a1() -> None:
         service = data["services"][node]
         assert service["image"] == "dvs-native:py312"
         assert service["environment"]["DVS_NODE_ID"] == node
-        assert service["environment"]["DVS_STORAGE_IMPL"] == "${DVS_STORAGE_IMPL:-fake}"
+        assert service["environment"]["DVS_STORAGE_IMPL"] == "${DVS_STORAGE_IMPL:-real}"
+        assert service["environment"]["DVS_LOG_LEVEL"] == "${DVS_LOG_LEVEL:-INFO}"
         assert service["ports"] == [f"127.0.0.1:808{i}:8080"]  # loopback only
         assert f"{node}-data:/data" in service["volumes"]
         assert "NET_ADMIN" in service["cap_add"]

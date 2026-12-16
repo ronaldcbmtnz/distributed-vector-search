@@ -1,0 +1,9 @@
+{
+  "run_id": "f2-rj02-default",
+  "task": "RJ-02",
+  "git_commit": "50a640b (+ working tree of RJ-02a)",
+  "command": "make down-native DOWN_ARGS=-v; env -u DVS_STORAGE_IMPL DVS_DOCKERFILE=deploy/native/Dockerfile.offline DVS_RUN_ID=f2-rj02-default make up-native",
+  "image": "deploy/native/Dockerfile.offline",
+  "storage_impl": "default (no DVS_STORAGE_IMPL set)",
+  "config": "deploy/native/config.native.yaml (S=8, RF=5, production timing)"
+}
