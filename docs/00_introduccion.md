@@ -380,7 +380,8 @@ lo comprobamos**.
     alcanza.
   - **El log no se compacta (2026-12-12):** con la escala del proyecto cabe entero en disco y en
     memoria, así que no hace falta `InstallSnapshot`; un nodo atrasado se pone al día con
-    `AppendEntries` normales. El snapshot local (J-07) es opcional y solo acelera el arranque.
+    `AppendEntries` normales. Tampoco hay snapshot local (J-07, descartada): solo acortaría un
+    arranque que ya tarda 2,5 s con 132 000 entradas.
   - **Error de disco (C4-1, 2026-12-12):** si falla una escritura durable (incluido el `fsync`),
     el proceso se detiene como en un crash, sin responder nada que dependa de ella.
   - **Recuperación de una réplica:**
@@ -396,7 +397,8 @@ lo comprobamos**.
   mentirle al cliente. Docker usa volúmenes, nunca la capa del contenedor.
 - **Qué cuesta:** `fsync` en el camino crítico de cada escritura, amortizado: cada lote del
   núcleo de Raft se persiste con un solo `fsync`, así que las propuestas que llegan mientras se
-  escribe van juntas en el siguiente (*group commit* sin código extra). Sin compactación, la
+  escribe van juntas en el siguiente (*group commit* sin código extra). Medido (J-06): un `fsync`
+  cuesta ~0,4 ms y 64 entradas en un solo `fsync`, ~0,6 ms. Sin compactación, la
   memoria y el arranque crecen con la historia: ≈ 640 MB por nodo con 130 000 escrituras.
 - **Comprobación:** `kill -9` en mitad de una carga de escrituras sin perder nada confirmado;
   corte de la última entrada en cada byte; error de disco real (salida 70). Medido: un nodo
@@ -597,7 +599,7 @@ El **contrato observable** es igual en las dos fases. Cambia quién hace cada co
 | Responsabilidad | Fase 1 (Ray) | Fase 2 (nativo) |
 |---|---|---|
 | Ejecución remota | Métodos de actor (`.remote()`) | RPC gRPC explícitas |
-| Estado del shard | Actor `ShardReplica` en memoria | Réplica dentro del proceso del nodo: log persistente sin compactar (snapshot local opcional) |
+| Estado del shard | Actor `ShardReplica` en memoria | Réplica dentro del proceso del nodo: log persistente sin compactar y sin snapshot local |
 | Directorio (dónde está cada réplica) | Named actors (GCS de Ray) | Configuración estática |
 | Quién manda en cada shard | Primario fijo por shard, publicado por el actor `Catalog` | Elección de Raft por grupo |
 | Replicación | El primario asigna `seq`, reenvía a los backups y confirma con W acks; un bombeo por backup reenvía desde su prefijo, así que el que se atrasa se pone al día (todo en memoria) | Log de Raft persistente, mayoría 3/5 |
