@@ -1024,14 +1024,22 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
 ### 4.6 Informe (secciones de Josué)
 
-- [ ] **J-18** ★ — **§1 Servicio y garantías:** clientes, operaciones, garantías como historias
+- [x] **J-18** ★ — **§1 Servicio y garantías:** clientes, operaciones, garantías como historias
   observables, lo que **no** se garantiza, modelo de fallos y de confianza (amenazas) y la tabla
   safety / liveness / rendimiento.
-- [ ] **J-19** ★ — **§2 Arquitectura sin Ray:**
+  - Decidido en J-18: cada garantía (G1–G9) como historia, lo que el cliente nunca observa, por qué
+    y su evidencia (tests y checkers con su ruta); las debilidades de seguridad se declaran (HTTP
+    sin TLS, gRPC interno sin autenticar, ganchos `Admin` activos para la campaña); las filas de
+    **rendimiento quedan pendientes de RJ-04**, que debe completarlas.
+- [x] **J-19** ★ — **§2 Arquitectura sin Ray:**
   - diagrama de nodos, procesos y canales, con mensajes y timeouts de cada canal;
   - tabla "lo que hacía Ray → quién lo hace ahora";
   - capacidades que no se reconstruyen y por qué;
   - despliegue.
+  - Decidido en J-19: diagrama en texto con cajas (se ve igual en GitHub y en el PDF); la tabla
+    de plazos dice qué hace cada uno al vencer y deja los **valores pendientes de RJ-04**; la
+    tabla de Ray parte del mapa de dependencias de F1 y señala dónde está cada mecanismo en el
+    código; no se afirma un reparto de liderazgos (Raft elige; ver el hallazgo de J-16).
 - [ ] **J-20** ★ — Fichas **§3.1 cliente/SDK**, **§3.2 gateway**, **§3.6 almacenamiento
   persistente** y **§3.7 configuración/bootstrap**, más una nota sobre las herramientas de
   verificación (inyector y checker).
@@ -1109,6 +1117,8 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
   Incluye recalibrar el objetivo de latencia de búsqueda (RNF-2 de la spec del contrato) en
   **búsquedas/s** según la capacidad medida: R-16 la situó en ~30–35/s con 100 000 vectores en
   local; por encima, parciales marcados dentro del plazo (F16).
+  Al terminar, completa las filas de **rendimiento** de §1.6 del informe y la columna **Valor**
+  de la tabla de plazos de §2.1 (J-18 y J-19 las dejaron pendientes).
 
 ### 7.2 Dos fallos y recuperación (evidencia para el informe y la defensa)
 
