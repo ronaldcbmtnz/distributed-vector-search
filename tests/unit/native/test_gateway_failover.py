@@ -160,19 +160,21 @@ async def test_two_of_five_gateways_die_and_every_write_is_applied_once(
     history = tmp_path / "history.jsonl"
     in_flight = asyncio.Semaphore(6)
     completed = 0
+    killed_at = float("inf")  # monotonic, like the history's t_inv_mono
 
     async with AsyncDVSClient(
         [g.url for g in gateways], api_key=RW_KEY, history_path=str(history)
     ) as client:
 
         async def write(position: int, item: str) -> dict[str, Any]:
-            nonlocal completed
+            nonlocal completed, killed_at
             async with in_flight:
                 result = await client.upsert("demo", item, vector(float(position)))
             completed += 1
             if completed == 20:  # a third of the way, with writes in flight: crash two gateways
                 for gateway in victims:
                     gateway.kill()
+                killed_at = time.monotonic()
             return result
 
         results = await asyncio.gather(*(write(i, item) for i, item in enumerate(ids)))
@@ -194,8 +196,10 @@ async def test_two_of_five_gateways_die_and_every_write_is_applied_once(
     failed = [a for r in records for a in r["failed_attempts"]]
     assert any(a["gateway"] in victim_urls for a in failed), "no request met a dead gateway"
     assert all(a["gateway"] in victim_urls for a in failed), "a live gateway failed"
-    # every write finished after the crash was answered by one of the three survivors
-    assert not {r["gateway"] for r in records[20:]} & victim_urls
+    # every write that started after the crash was answered by one of the three survivors. Not
+    # "recorded after": a write answered by a victim just before the kill may be recorded later.
+    late = [r for r in records if r["t_inv_mono"] > killed_at]
+    assert late and not {r["gateway"] for r in late} & victim_urls
 
 
 class LoseFirstWriteAnswer(httpx.AsyncBaseTransport):

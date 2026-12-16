@@ -1,8 +1,9 @@
 """Supervisor of one native node (one container): `python deploy/native/supervisor.py`.
 
 It starts the node's two processes (agreement A6) and keeps them running:
-- storage: `python -m dvs.native.node`, or the fake storage (`python -m tools.fake_cluster
-  --node-id $DVS_NODE_ID`) when DVS_STORAGE_IMPL=fake, the default;
+- storage: `python -m dvs.native.node` (the Raft node, the default), or the fake storage
+  (`python -m tools.fake_cluster --node-id $DVS_NODE_ID`) when DVS_STORAGE_IMPL=fake, to try the
+  gateway without Raft;
 - gateway: `uvicorn dvs.api.main_native:app` on 0.0.0.0:8080 ($DVS_GATEWAY_PORT).
 
 Each process's pid is written to $DVS_PID_DIR/<name>.pid (default /run/dvs, agreement A1), so a
@@ -61,7 +62,7 @@ def programs_from_env(env: Mapping[str, str]) -> list[Program]:
     node = env.get("DVS_NODE_ID", "")
     if not node:
         raise ValueError("DVS_NODE_ID is required")
-    impl = env.get("DVS_STORAGE_IMPL", "fake")
+    impl = env.get("DVS_STORAGE_IMPL", "real")
     python = sys.executable
     if impl == "fake":
         storage = Program("storage", (python, "-m", "tools.fake_cluster", "--node-id", node))

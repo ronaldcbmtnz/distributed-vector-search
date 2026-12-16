@@ -178,6 +178,84 @@ async def test_logs_carry_the_agreed_events_and_ids(
     assert "vector" not in caplog.text  # REQ-6.2: no vector is ever logged
 
 
+def served(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    return [r for r in caplog.records if getattr(r, "event", "") == "read.served"]
+
+
+async def test_every_read_is_traced_at_debug_with_its_query_id(
+    cluster: Cluster, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A8 (RJ-08): one `read.served` per read that reaches a replica, whatever its outcome, with
+    the search's `query_id` (REQ-10.1), and never the vector or the filter (REQ-9.3)."""
+    caplog.set_level(logging.DEBUG, logger="dvs.storage")
+    leader = cluster.replica(await cluster.elect())
+    token = (await leader.write([upsert("a", 1.0)])).outcomes[0].seq  # type: ignore[union-attr]
+    follower = next(r for r in cluster.running() if r is not leader)
+    cluster.bus.partition({follower.node_id}, {m for m in cluster.members if m != follower.node_id})
+    await leader.write([upsert("b", 2.0)])
+    caplog.clear()
+
+    def req(qid: str, min_seq: int = 0) -> ShardSearchRequest:
+        return ShardSearchRequest(qid, 0, "demo", cluster.vector(1.0), 3, None, min_seq)
+
+    await leader.search(req("q-ok", token), "read_your_writes", 1.0)
+    await follower.search(req("q-stale", token + 1), "read_your_writes", 1.0)
+    await follower.search(req("q-strong"), "strong", 1.0)
+    await leader.get("demo", "a", "strong", 0, 1.0)
+    await leader.get("demo", "nope", "eventual", 0, 1.0)
+    got = {(r.op, getattr(r, "query_id", None), r.status) for r in served(caplog)}  # type: ignore[attr-defined]
+    assert got == {
+        ("search", "q-ok", "ok"),
+        ("search", "q-stale", "stale"),
+        ("search", "q-strong", "not_leader"),
+        ("get", None, "ok"),
+        ("get", None, "not_found"),
+    }
+    by_qid = {getattr(r, "query_id", None): r for r in served(caplog)}
+    ok, stale = by_qid["q-ok"], by_qid["q-stale"]
+    assert (ok.min_seq, ok.hits, ok.filtered) == (token, 2, False)  # type: ignore[attr-defined]
+    assert ok.applied_seq >= token and ok.replica_id == leader.replica_id  # type: ignore[attr-defined]
+    assert stale.applied_seq < stale.min_seq  # type: ignore[attr-defined]  # the token check
+    for rec in served(caplog):
+        assert rec.levelno == logging.DEBUG and rec.latency_ms >= 0  # type: ignore[attr-defined]
+        for f in ("node_id", "incarnation", "shard", "term", "consistency"):
+            assert hasattr(rec, f)
+    assert "vector" not in caplog.text
+
+
+async def test_a_read_whose_caller_left_is_traced_as_abandoned(
+    cluster: Cluster, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="dvs.storage")
+    node = await cluster.elect()
+    replica = cluster.replica(node)
+    cluster.faults[node].set_delay([0], ["search"], 300, "block")
+    req = ShardSearchRequest("q-slow", 0, "demo", cluster.vector(1.0), 3)
+    slow = asyncio.create_task(replica.search(req, "eventual", 2.0))
+    await asyncio.sleep(0.05)
+    lost = asyncio.create_task(
+        replica.search(
+            ShardSearchRequest("q-lost", 0, "demo", cluster.vector(1.0), 3), "eventual", 2.0
+        )
+    )
+    await asyncio.sleep(0.01)
+    lost.cancel()  # a hedge that lost
+    with pytest.raises(asyncio.CancelledError):
+        await lost
+    assert (await slow).status == "ok"
+    status = {r.query_id: r.status for r in served(caplog)}  # type: ignore[attr-defined]
+    assert status == {"q-lost": "abandoned", "q-slow": "ok"}
+
+
+async def test_reads_are_not_traced_at_info(
+    cluster: Cluster, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="dvs.storage")
+    leader = cluster.replica(await cluster.elect())
+    await leader.search(ShardSearchRequest("q", 0, "demo", cluster.vector(1.0), 3), "eventual", 1.0)
+    assert served(caplog) == []
+
+
 async def test_status_reports_the_agreed_fields(cluster: Cluster) -> None:
     leader = cluster.replica(await cluster.elect())
     await leader.write([upsert("a", 1.0)])

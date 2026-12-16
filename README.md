@@ -173,8 +173,10 @@ docker compose -f deploy/native/docker-compose.yml down --remove-orphans
 
 Con GNU Make: `make up-native` y `make down-native` (`make down-native DOWN_ARGS=-v` borra los
 volúmenes). Variables:
-- `DVS_STORAGE_IMPL=real` arranca el nodo Raft (`python -m dvs.native.node`) en lugar del storage
-  falso, que es el valor por defecto.
+- Por defecto cada contenedor arranca el nodo Raft real (`python -m dvs.native.node`).
+  `DVS_STORAGE_IMPL=fake` arranca en su lugar el storage falso, sin Raft, para probar el gateway.
+- `DVS_LOG_LEVEL=DEBUG` registra además cada lectura en el storage (`read.served`, con el
+  `query_id`): para seguir una búsqueda de extremo a extremo; no se usa bajo carga.
 - `DVS_DOCKERFILE=deploy/native/Dockerfile.offline` construye la imagen con el `.venv` local de
   Linux, para redes lentas.
 

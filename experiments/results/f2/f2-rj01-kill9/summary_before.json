@@ -1,0 +1,25 @@
+{
+  "replicas": 40,
+  "ready": 40,
+  "unreachable": [],
+  "shards": 8,
+  "leader_of_shard": {
+    "0": "n2",
+    "1": "n1",
+    "2": "n1",
+    "3": "n2",
+    "4": "n1",
+    "5": "n3",
+    "6": "n1",
+    "7": "n4"
+  },
+  "leaders_per_node": {
+    "n1": 4,
+    "n2": 2,
+    "n3": 1,
+    "n4": 1
+  },
+  "terms": [
+    1
+  ]
+}

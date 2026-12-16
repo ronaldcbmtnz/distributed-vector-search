@@ -36,6 +36,9 @@
 | 2026-12-15 | Atribuir la saturación de búsquedas a la amplificación por *hedge* | ❌ | Hipótesis refutada midiendo sin hedge: mismo rendimiento |
 | 2026-12-15 | Un candado por nodo para calcular una búsqueda a la vez | ❌ | Medido: mismo rendimiento con la mitad de CPU; no compensa la complejidad. El límite es el cálculo en serie por el GIL |
 | 2026-12-15 | Expresar el objetivo de latencia de búsqueda en búsquedas/s y recalibrarlo en RJ-04 | ✅ | Los "16 clientes" eran un objetivo inicial propio; la capacidad medida es ~30–35 búsquedas/s con 100 000 vectores |
+| 2026-12-16 | Registrar cada lectura en la réplica (`read.served`, con el `query_id`) a nivel DEBUG, activable con `DVS_LOG_LEVEL` | ✅ | El `query_id` no llegaba a los logs del storage (REQ-10.1). A nivel INFO serían ~240 líneas/s con la carga de R-16; tests de que cada estado de lectura emite el evento y de que en INFO no sale. La traza de §4 muestra la decisión `stale` de una réplica real |
+| 2026-12-16 | Hacer RJ-01 en el Compose en vez de con procesos locales | ✅ | El `kill -9` local ya lo cubría R-15; en Docker se prueban también el supervisor y el volumen. 0 violaciones del checker con 34 131 escrituras |
+| 2026-12-16 | Un test del SDK (J-12) fallaba a ratos: ¿fallo del failover? | ❌ (era el test) | Reproducido en el árbol limpio (2 de 3). El test confundía "registrada después de la caída" con "iniciada después"; corregido con el `t_inv_mono` de la historia, 6 de 6 en verde |
 
 ## Ensayos
 

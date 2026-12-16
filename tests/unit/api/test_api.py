@@ -390,3 +390,22 @@ async def test_logs_carry_ids_but_never_the_api_key(
     assert any(x.get("request_id") == "req-visible-123" for x in lines)  # REQ-10.1
     assert any(x.get("event") == "search.done" and x.get("query_id") for x in lines)
     assert all({"ts", "mono", "component", "pid"} <= set(x) for x in lines)
+
+
+def test_dvs_log_level_sets_our_loggers_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A6 (RJ-08): DVS_LOG_LEVEL=DEBUG shows our per-read events, not the libraries' noise."""
+    import logging
+
+    from dvs.obs import dvs_log_level, setup_logging
+
+    assert dvs_log_level({}) == logging.INFO
+    assert dvs_log_level({"DVS_LOG_LEVEL": "debug"}) == logging.DEBUG
+    assert dvs_log_level({"DVS_LOG_LEVEL": "loud"}) == logging.INFO  # a typo never stops a node
+    monkeypatch.delenv("DVS_RUN_DIR", raising=False)
+    monkeypatch.setenv("DVS_LOG_LEVEL", "DEBUG")
+    try:
+        setup_logging("gateway-test")
+        assert logging.getLogger("dvs.storage").isEnabledFor(logging.DEBUG)
+        assert not logging.getLogger("grpc").isEnabledFor(logging.DEBUG)
+    finally:
+        logging.getLogger("dvs").setLevel(logging.NOTSET)

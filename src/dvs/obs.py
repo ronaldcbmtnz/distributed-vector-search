@@ -50,14 +50,30 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(doc, default=str, ensure_ascii=False)
 
 
+def dvs_log_level(env: dict[str, str] | None = None) -> int:
+    """Level of the `dvs.*` loggers: DVS_LOG_LEVEL (agreement A6), INFO by default.
+
+    DEBUG adds the per-read events of agreement A8 (`read.served`). An unknown name falls back to
+    INFO: a typo must not stop a node.
+    """
+    name = (os.environ if env is None else env).get("DVS_LOG_LEVEL", "INFO").strip().upper()
+    level = logging.getLevelName(name or "INFO")
+    return level if isinstance(level, int) else logging.INFO
+
+
 def setup_logging(component: str, level: int = logging.INFO) -> Path | None:
-    """Configure the root logger for this process. Returns the log file path, if any."""
+    """Configure the root logger for this process. Returns the log file path, if any.
+
+    `level` applies to every library; our own `dvs.*` loggers follow DVS_LOG_LEVEL instead, so
+    DEBUG shows our events without the libraries' (gRPC, asyncio, uvicorn) debug noise.
+    """
     static = {"component": component, "pid": os.getpid()}
     fmt = JsonFormatter(static)
     root = logging.getLogger()
     for h in list(root.handlers):
         root.removeHandler(h)
     root.setLevel(level)
+    logging.getLogger("dvs").setLevel(dvs_log_level())
     stream = logging.StreamHandler(sys.stdout)
     stream.setFormatter(fmt)
     root.addHandler(stream)

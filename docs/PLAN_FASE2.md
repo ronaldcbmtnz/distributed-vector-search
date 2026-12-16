@@ -458,7 +458,10 @@ AppendEntries normales. El snapshot local (J-07, P1) solo acelera el arranque.
 |---|---|---|
 | storage | `python -m dvs.native.node` | `DVS_CONFIG`, `DVS_NODE_ID`, `DVS_RUN_DIR`, `DVS_DATA_DIR` (opcional: sustituye a `storage.data_dir`) |
 | gateway | `uvicorn dvs.api.main_native:app --host 0.0.0.0 --port 8080` | `DVS_CONFIG`, `DVS_NODE_ID`, `DVS_RUN_DIR` |
-| storage falso (hasta RJ-02) | `python -m tools.fake_cluster --node-id nX` | Mismo entorno; lo elige `DVS_STORAGE_IMPL=fake` en el supervisor |
+| storage falso (para probar el gateway sin Raft) | `python -m tools.fake_cluster --node-id nX` | Mismo entorno; lo elige `DVS_STORAGE_IMPL=fake` en el supervisor (desde RJ-02 el defecto es `real`) |
+
+- Los dos procesos leen además `DVS_LOG_LEVEL` (opcional, por defecto `INFO`): el nivel de los
+  loggers `dvs.*`. `DEBUG` añade los eventos de lectura de A8; las librerías siguen en `INFO`.
 
 - El gateway habla con los **5** storage, no solo con el de su nodo.
 - **Salud del gateway** (`/v1/health`): 200 si, según su último sondeo, cada shard tiene al menos
@@ -500,9 +503,23 @@ Cambios en `core/model.py` y `coordinator/` (los hace Josué en J-03 y J-10, sin
 | Proceso | Eventos |
 |---|---|
 | storage (Ronald) | `storage.started` (con `recovered_entries` y `recovery_ms`), `raft.pre_vote_started`, `raft.election_started`, `raft.vote_granted`, `raft.leader_elected`, `raft.stepped_down` (con `reason`: `check_quorum` = líder sin mayoría, `higher_term` = vio un término mayor), `raft.append_rejected`, `raft.truncated` (con `from_index`: **evidencia de reconciliación**), `replica.ready`, `replica.not_ready`, `write.committed`, `write.dedup_hit`, `write.timeout`, `write.leadership_lost`, `fault.set`, `fault.cleared` |
-| gateway (Josué) | `gateway.ready`, `leader.changed` (shard, viejo, nuevo, término), `write.done`, `write.not_leader_retry`, `search.done`, `search.hedge`, `search.stale_redirect`, `map.refresh_failed` |
+| gateway (Josué) | `gateway.ready`, `leader.changed` (shard, viejo, nuevo, término), `write.done`, `write.not_leader_retry`, `search.done`, `search.hedge`, `search.stale_redirect`, `search.leader_retry`, `map.refresh_failed` |
 
-Nunca se registran claves de API ni vectores completos (REQ-9.3).
+**Lecturas (añadido en RJ-08, para que el `query_id` llegue a todos los componentes que tocan
+una búsqueda, REQ-10.1):**
+- storage: `read.served`, a nivel **DEBUG**, una vez por lectura que llega a una réplica, con
+  `op` (`search` \| `get`), `query_id` (solo `search`), `consistency`, `min_seq`, `applied_seq`
+  (la posición desde la que se respondió), `filtered` (si había filtro), `status` (`ok`, `not_found`, `stale`, `unserved`,
+  `not_leader`, `overloaded` o `abandoned` si el solicitante se fue), `hits` y `latency_ms`. A
+  nivel DEBUG porque con ~30 búsquedas/s y 8 shards serían ~240 líneas/s en el clúster: lo
+  activan la traza del informe y la depuración (`DVS_LOG_LEVEL`, A6), no la carga normal;
+- gateway: `search.hedge`, `search.stale_redirect` y `search.leader_retry` llevan `query_id`;
+  `search.done` añade `consistency`, `hedges`, `redirects` y `shards` (por shard: réplica que
+  respondió o `null`, estado o motivo de la falta y `applied_seq`, como `shards` en la respuesta
+  HTTP).
+
+Nunca se registran claves de API ni vectores completos (REQ-9.3); de un filtro solo se registra
+que lo hay, no su contenido.
 
 ### A9. Ganchos de fallos
 
@@ -865,6 +882,11 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
       su gateway y motivo);
     - corregido de paso: el resultado desconocido mira **todos** los intentos, no solo el último.
       Un timeout seguido de una conexión rechazada en otro gateway sigue siendo desconocido.
+  - Corregido en RJ-01: `test_two_of_five_gateways_die_and_every_write_is_applied_once` fallaba
+    ~2 de cada 3 veces sin ningún error del sistema. Exigía que las escrituras **registradas**
+    después de la caída las respondiera un superviviente, pero una escritura que respondió una
+    víctima justo antes del `kill` puede registrarse después. Ahora mira las escrituras
+    **iniciadas** después de la caída; 6 de 6 en verde.
   - Pruebas: `tests/unit/test_client_failover.py` (la política) y
     `tests/unit/native/test_gateway_failover.py` (5 gateways reales, 2 muertos con SIGKILL a mitad
     de carga, y una escritura aplicada cuya respuesta se pierde).
@@ -1011,16 +1033,40 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
 
 ### 7.1 Integración
 
-- [ ] **RJ-01** ★ — **Persistencia real en el nodo:** `FileLogStore` (J-05) dentro del Raft de
+- [x] **RJ-01** ★ — **Persistencia real en el nodo:** `FileLogStore` (J-05) dentro del Raft de
   Ronald. Raft persiste antes de responder a un voto o a un AppendEntries, y el líder cuenta su
   propia copia solo después del `fsync` · hecho cuando: `kill -9` de un proceso nodo local en
   mitad de escrituras → al reiniciar recupera el log, se pone al día y hay **0 escrituras
   confirmadas perdidas** (checker J-15). Cubre: REQ-7.3, D10 (dep: R-15, J-05, J-15).
-- [ ] **RJ-02** ★ — **Nodo real en el Compose:** fuera el clúster falso. `make up-native` con 5
+
+  Hecho en el Compose con el nodo real y no en local: el `kill -9` local ya lo cubre R-15, y así
+  se prueban además el relanzamiento del supervisor y la recuperación desde el volumen.
+  `experiments/rj01_kill9.sh`, evidencia en `experiments/results/f2/f2-rj01-kill9/`:
+  - 4 clientes del SDK con failover entre los 5 gateways durante 60 s
+    (`experiments/sdk_writers.py`: sobrescriben y borran ids propios y terminan con una lectura
+    `strong` de cada id); a los 15 s, `kill -9` del storage de n1, que lideraba 4 de 8 shards;
+  - **0 violaciones** del checker con 34 131 escrituras confirmadas, 25 de resultado desconocido
+    (503 tras agotar los reintentos durante la elección) y 400 lecturas finales;
+  - el supervisor lo relanzó: leyó 9 118 entradas del disco en 37 ms y sus 8 réplicas estaban
+    listas 1,6 s después del `kill -9`; al final, en cada shard, alcanza el compromiso del líder;
+  - `T_FAILOVER` visto por el cliente en los 4 shards afectados: 1,3–1,6 s (R-15 en local:
+    1,1–1,5 s).
+- [x] **RJ-02** ★ — **Nodo real en el Compose:** fuera el clúster falso. `make up-native` con 5
   nodos, líderes repartidos y todas las réplicas listas en `/v1/admin/status` (dep: RJ-01, J-13).
+
+  `DVS_STORAGE_IMPL` vale `real` por defecto (Compose, supervisor, tests y README); `fake` sigue
+  disponible para probar el gateway sin Raft. Arranque en frío sin la variable: 40 de 40 réplicas
+  listas, un líder por shard en el término 1 (repartidos entre 3 nodos: lo decide qué réplica
+  agota antes su temporizador), los 5 `/v1/health` en 200 y `import ray` falla en la imagen.
+  Evidencia en `experiments/results/f2/f2-rj02-default/`. Además, contrato **sin cambios** en
+  verde contra los 5 gateways (parte sin fallos de RJ-03, en `f2-rj03-contract/`).
 - [ ] **RJ-03** ★ — **Contrato sin cambios contra F2 (hito H4):** `make test-contract` contra cada
   gateway, más `-m faults` con `native-delay` sobre las 5 réplicas de un shard (parcial marcado y
   503 con `allow_partial=false`) (dep: RJ-02).
+
+  Hecha la parte sin fallos: los 5 gateways con el nodo real, 8 tests en verde y los 2 `-m faults`
+  saltados (`experiments/results/f2/f2-rj03-contract/`). Falta la parte con fallos (usa: J-14, o
+  `Admin.InjectDelay` directo como en R-15).
 - [ ] **RJ-04** ★ — **Calibración de timeouts** con mediciones (R-16 y J-06): heartbeat, rango de
   elección, `attempt`, `write`, sondeo del gateway y S. Hecho cuando: **0 elecciones espurias**
   en carga normal sostenida y los valores justificados por escrito (D09, D11) (dep: RJ-02).
@@ -1049,8 +1095,17 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
 
 ### 7.3 Informe y Entrega 2
 
-- [ ] **RJ-08** ★ — **Informe §4 de extremo a extremo** (un upsert y una búsqueda RYW con filtro)
+- [x] **RJ-08** ★ — **Informe §4 de extremo a extremo** (un upsert y una búsqueda RYW con filtro)
   con **traza real** de logs JSON ordenada por `term`/`seq`/`query_id` (dep: RJ-02).
+
+  Decidido en RJ-08: el `query_id` no llegaba a los logs del storage (la réplica no registraba
+  lecturas) y la traza de una búsqueda se quedaba en el `search.done` del gateway, contra REQ-10.1.
+  Se amplió A8: evento `read.served` del storage a nivel DEBUG (activado con `DVS_LOG_LEVEL`, A6),
+  `query_id` en `search.stale_redirect` y `search.leader_retry`, y un resumen por shard en
+  `search.done`. Traza con `experiments/rj08_trace.sh` (evidencia en
+  `experiments/results/f2/f2-rj08-trace/`): se ve `write.committed` en `seq 13` del shard 3, la
+  réplica seguidora que responde `stale` (12 < 13) sin esperar, la redirección al líder y la
+  respuesta completa con `redirects = 1`; escritura en 8,5 ms y búsqueda en 11 ms.
 - [ ] **RJ-09** ★ — **Informe §5.3–5.5:** el par representativo (nodo con el líder del shard + otro
   nodo) traza a traza, con lo que ve el cliente, cómo se comprueba y qué pasa con más de 2 fallos,
   con la evidencia de RJ-05 y RJ-06. **Corte:** si a pocos días de la entrega RJ-05 no está, se

@@ -1,0 +1,43 @@
+{
+  "histories": [
+    "runs/f2-rj01-kill9/client/history-c00.jsonl",
+    "runs/f2-rj01-kill9/client/history-c01.jsonl",
+    "runs/f2-rj01-kill9/client/history-c02.jsonl",
+    "runs/f2-rj01-kill9/client/history-c03.jsonl"
+  ],
+  "observations": [],
+  "records": 34556,
+  "writes": {
+    "ok": 34131,
+    "timeout": 25
+  },
+  "reads": {
+    "eventual": 0,
+    "read_your_writes": 0,
+    "strong": 400,
+    "final": 400,
+    "failed": 0,
+    "unchecked": 0
+  },
+  "ids": 400,
+  "violations": {
+    "lost_write": 0,
+    "stale_strong_read": 0,
+    "read_your_writes": 0,
+    "resurrection": 0,
+    "phantom": 0,
+    "duplicate_applied": 0,
+    "token_collision": 0,
+    "mixed": 0
+  },
+  "total_violations": 0,
+  "examples": {},
+  "invalid": 0,
+  "invalid_examples": [],
+  "assumptions": [
+    "every client reads the same monotonic clock (all run on one host), so the start and end times of different clients can be compared",
+    "a stored vector's version is the seq of the write that left it",
+    "the histories hold every write since the store was empty (a fresh cluster per run)"
+  ],
+  "ok": true
+}

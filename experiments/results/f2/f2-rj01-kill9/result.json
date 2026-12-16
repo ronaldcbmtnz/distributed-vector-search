@@ -1,0 +1,118 @@
+{
+  "victim": "n1",
+  "killed_pid": 23,
+  "restart": {
+    "ok": true,
+    "waited_s": 1.57
+  },
+  "caught_up": {
+    "ok": true,
+    "waited_s": 0.02
+  },
+  "after_restart": {
+    "storage.started": [
+      {
+        "event": "storage.started",
+        "pid": 307,
+        "incarnation": "f9ed12a37f0543d29c5ffcafecdf0e9e",
+        "shard": null,
+        "recovered_entries": 9118,
+        "recovery_ms": 36.6
+      }
+    ],
+    "replica.ready": 8
+  },
+  "writers": {
+    "final_reads": {
+      "not_found": 22,
+      "ok": 378
+    },
+    "final_s": 0.582,
+    "ids_touched": 400,
+    "load_s": 60.005,
+    "writes": {
+      "APIError": 25,
+      "ok": 34131
+    }
+  },
+  "failover_per_shard": {
+    "0": {
+      "leader_before": "n2",
+      "leader_after": "n2",
+      "longest_write_gap_s": 0.695,
+      "gap_starts_after_sent_s": 0.843
+    },
+    "1": {
+      "leader_before": "n1",
+      "leader_after": "n3",
+      "longest_write_gap_s": 1.64,
+      "gap_starts_after_sent_s": 0.128
+    },
+    "2": {
+      "leader_before": "n1",
+      "leader_after": "n3",
+      "longest_write_gap_s": 1.391,
+      "gap_starts_after_sent_s": 0.134
+    },
+    "3": {
+      "leader_before": "n2",
+      "leader_after": "n2",
+      "longest_write_gap_s": 0.71,
+      "gap_starts_after_sent_s": 0.821
+    },
+    "4": {
+      "leader_before": "n1",
+      "leader_after": "n2",
+      "longest_write_gap_s": 1.304,
+      "gap_starts_after_sent_s": -0.04
+    },
+    "5": {
+      "leader_before": "n3",
+      "leader_after": "n3",
+      "longest_write_gap_s": 0.448,
+      "gap_starts_after_sent_s": 0.839
+    },
+    "6": {
+      "leader_before": "n1",
+      "leader_after": "n5",
+      "longest_write_gap_s": 1.39,
+      "gap_starts_after_sent_s": 0.147
+    },
+    "7": {
+      "leader_before": "n4",
+      "leader_after": "n4",
+      "longest_write_gap_s": 0.548,
+      "gap_starts_after_sent_s": 0.703
+    }
+  },
+  "write_errors": {
+    "timeout/503/unavailable": 25
+  },
+  "checker": {
+    "writes": {
+      "ok": 34131,
+      "timeout": 25
+    },
+    "reads": {
+      "eventual": 0,
+      "read_your_writes": 0,
+      "strong": 400,
+      "final": 400,
+      "failed": 0,
+      "unchecked": 0
+    },
+    "violations": {
+      "lost_write": 0,
+      "stale_strong_read": 0,
+      "read_your_writes": 0,
+      "resurrection": 0,
+      "phantom": 0,
+      "duplicate_applied": 0,
+      "token_collision": 0,
+      "mixed": 0
+    },
+    "total_violations": 0,
+    "ok": true
+  },
+  "checker_exit": 0
+}
