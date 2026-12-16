@@ -21,5 +21,10 @@ ai_use:
     - property-based tests (hypothesis)
     - contract tests against the stub and against the Ray gateway
     - fault/workload campaign (experiments/)
-    - static checks (ruff, mypy --strict on core and coordinator)
+    - phase 2 integration tests with 5 real node processes (make test-native)
+    - randomized Raft tests with many seeds (make test-raft-long)
+    - history checker over the client histories (experiments/history_checker.py)
+    - phase 2 fault injection and experiment runs on the 5-node Docker cluster
+    - fsync cost measurement on the node volume (python -m dvs.native.persistence.bench)
+    - static checks (ruff, mypy --strict on core, coordinator and native)
     - manual review

@@ -1,15 +1,19 @@
-# Interfaces internas de la Fase 1
+# Interfaces internas
 
 Acuerdos técnicos entre las piezas del repositorio:
 - el sistema (`src/dvs/`);
 - el cliente y el SDK (`src/dvs/client/`);
 - los tests de contrato (`tests/contract/`);
-- el despliegue (`deploy/ray/`);
+- el despliegue (`deploy/ray/` en la Fase 1, `deploy/native/` en la Fase 2);
 - los experimentos (`experiments/`).
 
-La interfaz **externa** es el contrato ([`fase1_ray/01_contrato_api.md`](fase1_ray/01_contrato_api.md)).
-Esto describe lo que hay alrededor: claves de prueba, arranque, ganchos de fallos, formatos de
-datos, logs, métricas y estructura de las ejecuciones.
+La interfaz **externa** es el contrato ([`fase1_ray/01_contrato_api.md`](fase1_ray/01_contrato_api.md)),
+el mismo en las dos fases. Esto describe lo que hay alrededor: claves de prueba, arranque, ganchos
+de fallos, formatos de datos, logs, métricas y estructura de las ejecuciones.
+
+Las secciones 1 a 9 nacieron con la Fase 1. Las de la API (§1), los tests de contrato (§2), el
+dataset (§5) y las historias del cliente (§6) valen igual para la Fase 2. Las secciones 10 a 15
+describen lo propio de la Fase 2 (sistema nativo, sin Ray).
 
 ## 1. API HTTP: entorno, colecciones y claves de prueba
 
@@ -172,3 +176,184 @@ runs/<run_id>/                  # no se versiona; la evidencia citada se archiva
   status_*.json, metrics_*.json, health_before.json
   dataset/                      # dataset generado con la semilla
 ```
+
+## 10. Fase 2: topología, nombres y datos
+
+| Pieza | Valor |
+|---|---|
+| Nodos | 5: `n1`..`n5`, un contenedor por nodo con dos procesos, `storage` y `gateway` |
+| Shards | `cluster.num_shards` (8 en `deploy/native/config.native.yaml`). Cada nodo aloja una réplica de cada shard: RF = 5, un grupo Raft por shard |
+| Identificadores | `replica_id = "s{shard}/{node_id}"` (p. ej. `s3/n2`). `node_id` es estable; `incarnation` es un UUID nuevo en cada arranque del proceso storage |
+| Posiciones | `seq` (el token del contrato) = índice del log de Raft; `commit_seq` = índice confirmado; `applied_seq` = último aplicado |
+| Descubrimiento | Estático: la sección `nodes` del YAML lista los 5 nodos con sus direcciones; no hay gossip ni registro |
+| Puertos dentro del contenedor | storage gRPC `7000`, gateway HTTP `8080` |
+| Puertos publicados | gateways en `127.0.0.1:8081`..`8085` (`n1`..`n5`); el storage no se publica |
+| Datos | Volumen por nodo en `/data`: `/data/s{shard}/raft.log`, `hardstate.json` y `snapshot.bin` |
+| Proyecto Compose | `dvs-f2`; el inyector de fallos solo actúa sobre sus contenedores |
+
+El contrato gRPC entre procesos está en `proto/dvs/v1/internal.proto`: `ShardNode` (gateway →
+storage: `Write`, `Search`, `Get`, `Status`), `Raft` (storage ↔ storage: `RequestVote`,
+`AppendEntries`) y `Admin` (ganchos de fallos, §12). Todos los mensajes llevan `version = 1`; los
+vectores viajan como bytes float32 little-endian.
+
+## 11. Fase 2: arranque (Docker Compose)
+
+| Pieza | Valor |
+|---|---|
+| Imagen | `python:3.12-slim` + `iproute2`, `iptables` y `procps` + el paquete del repo, **sin Ray** (`deploy/native/Dockerfile`; la construcción falla si `ray` se puede importar). Versiones exactas en `deploy/native/constraints-image.txt`. Con red lenta, `Dockerfile.offline` |
+| Proceso principal | `python /workspace/deploy/native/supervisor.py`: arranca storage y gateway, escribe sus pids en `/run/dvs/{storage,gateway}.pid` y relanza el que muere |
+| Storage | `python -m dvs.native.node` (`DVS_STORAGE_IMPL=real`) o el storage falso `python -m tools.fake_cluster --node-id nX` (`fake`, el valor por defecto) |
+| Gateway | `uvicorn dvs.api.main_native:app --host 0.0.0.0 --port 8080`. Habla con el storage de los 5 nodos, no solo con el suyo |
+| Configuración | `DVS_CONFIG` = `deploy/native/config.native.yaml`, el mismo fichero en los 5 nodos; cada proceso sabe quién es por `DVS_NODE_ID` |
+| Evidencia | `./runs` montado en `/runs`; `DVS_RUN_DIR=/runs/${DVS_RUN_ID:-compose}` |
+| Recursos | `cap_add: [NET_ADMIN]` (`tc netem`, `iptables`); `init: true`; `restart: unless-stopped`; usuario `dvs` (uid 1000) |
+| Salud del contenedor | `python -m dvs.native.probe`: el storage de ese nodo responde `Status` y su gateway responde HTTP. Solo mira su nodo |
+| Salud del clúster | `GET /v1/health` → 200 si, según el último sondeo de `Status` del gateway, cada shard tiene una réplica lista; si no, 503. `deploy/native/check_cluster.py` espera a que los 5 gateways den 200 |
+
+**Variables de entorno:**
+
+| Variable | Quién la lee | Significado |
+|---|---|---|
+| `DVS_CONFIG` | storage, gateway | Ruta del YAML (obligatoria; debe tener la sección `nodes`) |
+| `DVS_NODE_ID` | supervisor, storage, gateway | Nodo de este proceso (`n1`..`n5`); obligatoria para el storage |
+| `DVS_RUN_DIR` | los tres procesos | Si existe, los logs JSONL van a `$DVS_RUN_DIR/logs/` |
+| `DVS_DATA_DIR` | storage | Sustituye a `storage.data_dir` |
+| `DVS_STORAGE_IMPL` | supervisor | `fake` (por defecto) o `real` |
+| `DVS_GATEWAY_PORT` | supervisor | Puerto del gateway dentro del contenedor (`8080`) |
+| `DVS_PID_DIR` | supervisor | Carpeta de los pidfiles (`/run/dvs`) |
+| `DVS_RUN_ID` | Compose y runner, en el anfitrión | Nombre de la ejecución: los logs del clúster van a `runs/<id>/logs` |
+| `DVS_DOCKERFILE` | Compose | Dockerfile de la imagen (`deploy/native/Dockerfile.offline` para redes lentas) |
+
+**Códigos de salida del storage y reacción del supervisor:**
+
+| Código | Significado | Supervisor |
+|---|---|---|
+| 0 | Parado con SIGTERM / SIGINT | — (solo ocurre al parar el contenedor) |
+| 2 | Configuración inválida o `DVS_NODE_ID` desconocido | No lo relanza: el contenedor queda no sano |
+| 3 | Log corrupto: el nodo no arranca (una réplica vacía podría votar) | No lo relanza: el contenedor queda no sano |
+| 70 | Error de disco o de `fsync` en marcha: el proceso se detiene al instante | Lo relanza, como cualquier otra caída |
+
+Un proceso relanzado espera 0,5 s, 1 s, 2 s… hasta 5 s entre intentos, y vuelve a 0,5 s cuando
+una ejecución dura 10 s. Al parar el contenedor, el supervisor envía SIGTERM a los dos procesos y
+SIGKILL a los 10 s.
+
+**Sin Docker** (desarrollo): `make run-native-fake` levanta los 5 storage falsos en un proceso y
+`make run-native-local` el gateway de `n1` en `:8081`, ambos con `deploy/native/config.local.yaml`.
+`make test-native` (Linux) arranca 5 procesos `python -m dvs.native.node` reales en localhost.
+
+## 12. Fase 2: ganchos de fallos
+
+**Dentro del nodo** (servicio gRPC `Admin`; el nodo solo lo acepta con
+`fault_injection.enabled: true`). Se ejecuta en el contenedor del nodo, que es donde llega al
+puerto 7000:
+
+```
+docker compose -f deploy/native/docker-compose.yml exec n2 \
+  python -m dvs.native.faults delay --ms 500 [--shards 0 1] [--ops search get write append vote] [--mode async|block]
+docker compose -f deploy/native/docker-compose.yml exec n2 python -m dvs.native.faults clear
+```
+
+Códigos de salida: 0 hecho, 1 rechazado por el nodo, 2 nodo inalcanzable. `Admin.DropPeers` corta
+el tráfico Raft hacia otros nodos; solo lo usan los tests locales sin Docker.
+
+**A nivel de Docker y del sistema operativo:** `python -m experiments.faults_native --run-dir
+runs/<id> info|run|heal`. Un fallo se escribe `TIPO:OBJETIVO[;clave=valor]`:
+
+| Tipo | Objetivo (parámetros) | Efecto → recuperación |
+|---|---|---|
+| `node-kill` | nodo | `docker kill` → `docker start`, mismo volumen |
+| `node-pause` | nodo | `docker pause` → `docker unpause` |
+| `proc-kill` | `nodo/storage` o `nodo/gateway` | `kill -9` por pidfile → lo relanza el supervisor |
+| `netem` | nodo (`delay_ms`, `loss_pct`) | `tc netem` en `eth0` → se quita la regla |
+| `partition` | `n1,n2\|n3,n4,n5` | iptables `DROP` entre los grupos, en los dos sentidos → se quitan las reglas |
+| `native-delay` | nodo o `all` (`ms`, `shards`, `ops`, `mode`) | `Admin.InjectDelay` → `Admin.ClearFaults` |
+
+- **Objetivo por rol:** `leader:s0` (el líder del shard 0) o `follower:s0` (su primer seguidor
+  listo), resuelto en el momento de aplicar el fallo. Las listas dentro de un parámetro usan `+`
+  (`shards=0+1`).
+- **Tolerancia:** varios `--fault` en una orden empiezan a la vez. Más de 2 componentes caídos (un
+  nodo, un proceso, o cada nodo del lado menor de una partición) se rechazan salvo con
+  `--beyond-tolerance`. `netem` y `native-delay` ralentizan, no cuentan como caídos.
+- **Registro:** cada paso va a `faults.jsonl` con `ts` (pared) y `mono`. Eventos:
+  `faults_started`, `fault_requested`, `fault_applied`, `fault_failed`, `fault_recovered`,
+  `fault_recovery_failed`, `faults_recovered` y `faults_healed`.
+- **Recuperación:** espera a que los 5 nodos estén sanos y todos los gateways vean una réplica
+  lista de cada shard. `heal` limpia lo que deje un experimento interrumpido.
+
+## 13. Fase 2: logs del servidor
+
+- **Dónde:** JSONL en `${DVS_RUN_DIR}/logs/<componente>-<pid>.jsonl`, con componente
+  `storage-nX`, `gateway-nX` o `supervisor-nX`. En el Compose, `runs/<DVS_RUN_ID>/logs/` del
+  anfitrión.
+- **Campos comunes:** `ts` (pared, solo para leer), `mono`, `level`, `logger`, `component`,
+  `pid`, `event`, `msg`.
+- **Campos según el evento:** los del storage llevan `node_id` e `incarnation`; los de una réplica
+  añaden `shard`, `replica_id`, `role`, `term` y `applied_seq`. Otros: `seq`, `commit_seq`,
+  `request_id`, `query_id`, `leader_hint`, `reason`, `from_index`, `exit_code`.
+- **Eventos emitidos:**
+  - **Storage, proceso:** `storage.started` (con `recovered_entries` y `recovery_ms`),
+    `storage.stopped`, `storage.corrupt` (sale con 3), `storage.fatal` y `storage.exit` (sale
+    con 70).
+  - **Storage, réplica:** `replica.ready`, `replica.not_ready`, `write.committed`,
+    `write.dedup_hit`, `write.timeout`, `write.leadership_lost`.
+  - **Storage, Raft:** `raft.pre_vote_started`, `raft.election_started`, `raft.vote_granted`,
+    `raft.leader_elected`, `raft.stepped_down` (con `reason`: `check_quorum` = líder sin mayoría,
+    `higher_term` = vio un término mayor), `raft.append_rejected`, `raft.truncated` (con
+    `from_index`: evidencia de que un seguidor descartó entradas no confirmadas).
+  - **Storage, red entre nodos:** `raft.peer_unreachable`, `raft.peer_backlog`,
+    `raft.peer_recovered`.
+  - **Storage, ganchos:** `fault.set`, `fault.cleared`.
+  - **Storage, snapshot:** `snapshot.saved`, `snapshot.restored`, `snapshot.ignored`,
+    `snapshot.failed`. El código existe en `src/dvs/native/persistence/snapshot.py`, pero la
+    réplica todavía no lo usa, así que hoy no aparecen.
+  - **Gateway:** `gateway.ready`, `leader.changed` (shard, líder viejo y nuevo, término),
+    `write.done`, `write.not_leader_retry`, `search.done`, `search.hedge`,
+    `search.leader_retry`, `search.stale_redirect`, `map.refresh_failed`, `api.internal_error`.
+  - **Supervisor:** `supervisor.started`, `supervisor.stopped`, `supervisor.config_error`,
+    `process.started` (con `child_pid`), `process.restart` (con `exit_code`, `uptime_s` y
+    `delay_s`), `process.given_up`, `process.error`.
+- **Privacidad:** como en la Fase 1, nunca se registran claves de API ni vectores completos.
+
+## 14. Fase 2: estado y métricas
+
+`/v1/metrics` tiene la misma forma que en la Fase 1 (§8). `replication_lag` es el `commit_seq`
+del líder del shard menos el `applied_seq` de cada réplica.
+
+`/v1/admin/status` conserva los campos de la Fase 1 y **añade** los de Raft y la lista de nodos:
+
+```json
+{"map_version": 7,
+ "nodes": [{"node_id": "n1", "pid": 0, "incarnation": "...", "reachable": true}],
+ "replicas": [{"replica_id": "s0/n1", "shard": 0, "role": "leader|follower|pre_candidate|candidate",
+               "ready": true, "node_id": "n1", "pid": 0, "incarnation": "...",
+               "applied_seq": 0, "commit_seq": 0, "term": 3, "leader_hint": "n1",
+               "last_index": 0, "elections": 0, "queue_depth": 0}]}
+```
+
+- `map_version` sube cada vez que el gateway ve cambiar el líder de un shard.
+- `nodes` sale del último sondeo de `Status`; `reachable: false` si ese nodo no contestó.
+- `elections` cuenta las elecciones que inició la réplica.
+- `queue_depth` son los comandos en cola de la réplica.
+- Una réplica que no responde aparece como `{"replica_id": ..., "shard": ..., "error": "..."}`.
+
+## 15. Fase 2: estructura de una ejecución de experimento
+
+`python -m experiments.runner_native` escribe lo mismo que el runner de la Fase 1 (§9), y además:
+
+```
+runs/<run_id>/
+  status_before.json, status_at_fault.json, status_after.json
+  client/history-loader.jsonl          # carga inicial (reintenta con el mismo request_id)
+  client/history-probe-s<shard>.jsonl  # sonda de escritura por shard durante el fallo
+  client/history-final-<n>.jsonl       # lecturas strong finales de cada id escrito
+  logs/*.jsonl                         # copiados de runs/<DVS_RUN_ID>/logs al terminar
+```
+
+`run.json` añade:
+- `server_run_id`, `server_logs`;
+- `load`, `faults_applied`, `fault_applied_offsets_s`, `leaders_at_fault`;
+- `failover` (por shard, desde que todos los fallos están aplicados);
+- `ready_after_recovery`, `elections_from_status`;
+- `raft_events` (eventos de Raft y de las réplicas contados en los logs del storage, con las
+  renuncias por motivo);
+- `history_check` (resultado del checker de historias, §6).

@@ -1018,9 +1018,24 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
   - **Hallazgos para las conjuntas:** elecciones espurias durante la carga (RJ-04: un seguidor
     deja de oír al líder más de 1 s con los 5 nodos compartiendo CPU) y líderes concentrados
     (n1 lideraba 7 de 8 shards; RJ-02 pide líderes repartidos).
-- [ ] **J-17** — **Documentación operativa:** sección F2 de `docs/interfaces_internas.md` (los
+- [x] **J-17** — **Documentación operativa:** sección F2 de `docs/interfaces_internas.md` (los
   acuerdos tal como quedaron), README (cómo levantar y probar F2, aviso de terceros) y
   `ai_use.yaml` al día.
+  - Decidido en J-17:
+    - `docs/interfaces_internas.md` pasa a cubrir las dos fases: §1–§9 siguen igual y §10–§15
+      describen la F2 (topología, arranque y supervisor, ganchos de fallos, logs, estado y
+      ejecuciones), sin números de tarea ni etiquetas de acuerdo;
+    - los eventos de log listados son los que el código emite (algunos más que en A8);
+    - README completo: introducción y arquitectura de las dos fases, carpetas nuevas,
+      limitaciones actuales de F2 y aviso de terceros de la imagen nativa (`python:3.12-slim`,
+      `iproute2`, `iptables`, `procps`);
+    - `ai_use.yaml`: mismas herramientas y verificaciones de F2 añadidas; las menciones al
+      formato que ya había se conservan.
+  - Arreglado de paso: `replication_lag` de `/v1/metrics` buscaba la réplica `primary` y en F2
+    siempre daba 0; ahora cuenta desde el `leader` (test en `tests/unit/api/test_api.py`).
+  - Pendiente: Ronald confirma las herramientas de IA que usó en F2. Las limitaciones del README
+    se actualizan cuando cambien: storage real por defecto (RJ-02), plazos calibrados (RJ-04) y
+    snapshot conectado en `replica.py`.
 
 ### 4.6 Informe (secciones de Josué)
 
@@ -1121,7 +1136,8 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
   **búsquedas/s** según la capacidad medida: R-16 la situó en ~30–35/s con 100 000 vectores en
   local; por encima, parciales marcados dentro del plazo (F16).
   Al terminar, completa las filas de **rendimiento** de §1.6 del informe y la columna **Valor**
-  de la tabla de plazos de §2.1 (J-18 y J-19 las dejaron pendientes).
+  de la tabla de plazos de §2.1 (J-18 y J-19 las dejaron pendientes), y quita del README la
+  limitación de plazos sin calibrar.
 
 ### 7.2 Dos fallos y recuperación (evidencia para el informe y la defensa)
 

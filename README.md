@@ -1,13 +1,17 @@
 # Distributed Vector Search
 
-Prototipo académico de búsqueda vectorial para Sistemas Distribuidos. En la Fase 1, el gateway
-FastAPI enruta operaciones a réplicas de shards ejecutadas como actores Ray. El repositorio también
-incluye `tools/stub_server`, un servidor en memoria que permite desarrollar el cliente y probar el
-contrato HTTP sin desplegar Ray.
+Prototipo académico de búsqueda vectorial para Sistemas Distribuidos, con la misma API HTTP en
+dos implementaciones:
+- **Fase 1 (Ray):** el gateway FastAPI enruta operaciones a réplicas de shards ejecutadas como
+  actores Ray. Sirve para observar qué aporta el runtime Ray; no ofrece persistencia en disco ni
+  failover durable.
+- **Fase 2 (nativa, sin Ray):** 5 nodos, cada uno con un proceso de almacenamiento y un gateway.
+  Cada shard es un grupo Raft de 5 réplicas, una por nodo, con el log en disco. Una escritura se
+  confirma con mayoría (3 de 5): el diseño tolera 2 nodos caídos a la vez.
 
-La Fase 1 sirve para observar qué aporta el runtime Ray antes de diseñar una implementación sin
-Ray. No ofrece persistencia en disco ni failover durable. El stub no distribuye datos, no tiene
-shards y no simula fallos ni respuestas parciales.
+El repositorio también incluye `tools/stub_server`, un servidor en memoria que permite desarrollar
+el cliente y probar el contrato HTTP sin desplegar ningún clúster. El stub no distribuye datos, no
+tiene shards y no simula fallos ni respuestas parciales.
 
 ## Arquitectura de la Fase 1
 
@@ -24,6 +28,29 @@ shards y no simula fallos ni respuestas parciales.
 - **Experimentos (`experiments`)**: generación de datasets y ground truth, harness E1/E2/E3,
   análisis de latencia y recall, checker de E3 e inyector de fallos para el Compose del proyecto.
 
+## Arquitectura de la Fase 2
+
+- **SDK y CLI**: los mismos que en la Fase 1. Con varios gateways en `DVS_BASE_URL`, el SDK
+  reparte las peticiones y, si uno no contesta, reintenta en otro con el mismo `request_id`.
+- **Gateway (`src/dvs/native/gateway.py`, `transport.py`, `leaders.py`)**: la misma API y el
+  mismo coordinador de la Fase 1 sobre un transporte gRPC. Sondea el estado de los 5 nodos para
+  saber qué réplica lidera cada shard y habla con el storage de todos ellos, no solo con el suyo.
+- **Storage (`src/dvs/native/node/`, `replica.py`, `raft/`)**: un proceso por nodo con una réplica
+  de cada shard. Cada shard es un grupo Raft (pre-vote, check-quorum, ReadIndex para las lecturas
+  `strong`); la réplica aplica las entradas confirmadas al mismo núcleo de shard de la Fase 1.
+- **Persistencia (`src/dvs/native/persistence/`)**: log de Raft y estado duro en disco, con CRC y
+  `fsync` antes de responder; un log corrupto impide que el nodo arranque vacío.
+- **Contrato interno (`proto/dvs/v1/internal.proto`)**: servicios gRPC `ShardNode` (gateway →
+  storage), `Raft` (entre nodos) y `Admin` (ganchos de fallos).
+- **Despliegue (`deploy/native`)**: 5 contenedores con un supervisor que relanza los procesos
+  caídos y un volumen de datos por nodo.
+- **Experimentos**: inyector de fallos de la Fase 2, runner de los escenarios E1/E2/E3 contra los
+  5 gateways y checker de historias.
+
+La configuración incluida define 8 shards. Los detalles de arranque, puertos, logs y formatos están
+en [`docs/interfaces_internas.md`](docs/interfaces_internas.md) (secciones 10 a 15) y el diseño
+completo en el [informe de arquitectura](docs/informe_arquitectura/README.md).
+
 ## Estructura del repositorio
 
 | Ruta | Contenido |
@@ -31,20 +58,22 @@ shards y no simula fallos ni respuestas parciales.
 | `src/dvs/core/` | Núcleo de shard y modelos compartidos |
 | `src/dvs/api/`, `src/dvs/coordinator/` | API HTTP y coordinación |
 | `src/dvs/ray_impl/` | Actores y transporte de la Fase 1 |
-| `src/dvs/native/` | Fase 2 (sin Ray): núcleo Raft, réplica de shard y proceso nodo, persistencia, codec y código gRPC generado |
+| `src/dvs/native/` | Fase 2 (sin Ray): núcleo Raft, réplica de shard y proceso nodo, persistencia, gateway (transporte gRPC y seguimiento de líderes), sondas, cliente de los ganchos de fallos, codec y código gRPC generado |
 | `proto/` | Contrato gRPC interno de la Fase 2 (fuente de `src/dvs/native/proto/`) |
 | `src/dvs/client/` | SDK Python y CLI `dvs` |
 | `tools/stub_server/` | Servidor simulado del contrato |
-| `experiments/` | Datos, workloads, análisis y fault injection |
+| `tools/fake_cluster/` | Storage falso de la Fase 2 (responde el contrato gRPC sin Raft), para probar el gateway |
+| `experiments/` | Datos, workloads, análisis, fault injection y checker de historias de las dos fases |
 | `deploy/ray/` | Dockerfile, Compose y configuraciones Ray |
+| `deploy/native/` | Imagen, supervisor, Compose de 5 nodos y configuraciones de la Fase 2 |
 | `tests/unit/`, `tests/contract/`, `tests/integration/` | Pruebas unitarias, HTTP y de integración |
 | `docs/` | Documentación: introducción, Fase 1, informe de arquitectura y Fase 3 |
 | `runs/` | Evidencia de experimentos; los resultados locales no se añaden a Git |
 
 ## Requisitos e instalación
 
-Se requiere Python 3.12. Para el despliegue Ray se requiere Docker Engine o Docker Desktop con
-Docker Compose v2. GNU Make permite usar los atajos del `Makefile`; desde Windows PowerShell se
+Se requiere Python 3.12. Para los despliegues de las dos fases se requiere Docker Engine o Docker
+Desktop con Docker Compose v2. La Fase 2 no necesita el extra `ray`: basta con `.[dev]`. GNU Make permite usar los atajos del `Makefile`; desde Windows PowerShell se
 pueden usar los comandos Python y Docker mostrados abajo directamente.
 
 ### Windows PowerShell
@@ -165,7 +194,16 @@ docker compose -f deploy/native/docker-compose.yml exec -T n1 python /workspace/
 
 Los gateways quedan en `http://127.0.0.1:8081` a `:8085`. El healthcheck de cada contenedor mira
 solo su nodo (`python -m dvs.native.probe`); `check_cluster.py` espera a que los cinco gateways
-vean una réplica lista de cada shard. Para apagar (los volúmenes se conservan; `-v` los borra):
+vean una réplica lista de cada shard. El cliente se usa como en la Fase 1, con los cinco gateways
+para que el SDK pase a otro si uno cae:
+
+```powershell
+$env:DVS_BASE_URL = "http://127.0.0.1:8081,http://127.0.0.1:8082,http://127.0.0.1:8083,http://127.0.0.1:8084,http://127.0.0.1:8085"
+$env:DVS_API_KEY = "dev-key-rw"
+dvs health
+```
+
+Para apagar (los volúmenes se conservan; `-v` los borra):
 
 ```powershell
 docker compose -f deploy/native/docker-compose.yml down --remove-orphans
@@ -384,6 +422,7 @@ usa Docker Desktop en Windows.
   [interfaces internas](docs/interfaces_internas.md).
 - [Contrato HTTP](docs/fase1_ray/01_contrato_api.md), [arquitectura Ray](docs/fase1_ray/02_arquitectura_ray.md)
   y [registro del experimento inicial](docs/fase1_ray/04_experimento_inicial.md).
+- [Informe de arquitectura de la Fase 2](docs/informe_arquitectura/README.md).
 - [Despliegue Ray](deploy/ray/README.md), el [SDK y CLI](src/dvs/client/) y
   [stub del contrato](tools/stub_server/README.md).
 - [Declaración de uso de IA](ai_use.yaml).
@@ -421,6 +460,15 @@ fija las versiones permitidas por el proyecto.
 | [Ruff](https://pypi.org/project/ruff/0.17.6/) (desarrollo) | 0.17.6 | MIT |
 | [mypy](https://pypi.org/project/mypy/2.4.1/) (desarrollo) | 2.4.1 | MIT |
 
+La imagen de la Fase 2 (`deploy/native/Dockerfile`) parte de la imagen oficial de Docker
+`python:3.12-slim` (CPython, licencia PSF, sobre Debian) y no lleva Ray. Instala con `apt` tres
+herramientas del sistema que usan los ganchos de fallos: `iproute2` (`tc netem`), `iptables`
+(particiones) y `procps` (`kill` por pidfile). Son software libre distribuido por Debian bajo
+licencias GPL; el texto exacto está en `/usr/share/doc/<paquete>/copyright` dentro de la imagen.
+Se ejecutan como programas aparte: el código del proyecto no las enlaza. Las versiones exactas de
+los paquetes Python de esa imagen están en `deploy/native/constraints-image.txt` y pueden ser
+más nuevas que las de la tabla.
+
 La declaración del entorno no enumera exhaustivamente las dependencias transitivas ni reemplaza
 los avisos de licencia distribuidos con cada paquete. Faiss, Milvus y Weaviate aparecen en la
 documentación como referencias comparativas; no
@@ -440,6 +488,13 @@ licencia al código del proyecto.
   `ray://` debe arrancarse con `RAY_AUTH_MODE=token` para enviarlo. En los contenedores del
   Compose no hay token: la autenticación queda desactivada, coherente con el modelo de amenazas
   (red interna del clúster confiable).
+- **`netem` en Docker Desktop.** El núcleo de WSL2 que usa Docker Desktop en Windows no trae el
+  módulo `sch_netem`, así que los fallos `netem` de las dos fases solo funcionan en un Linux
+  normal.
+- **Cinco nodos en una sola máquina.** En Docker Desktop, con los 5 contenedores de la Fase 2
+  compartiendo CPU bajo carga, se observó que un seguidor deja de oír al líder más de un segundo y
+  empieza una elección innecesaria. Las mediciones de rendimiento y de failover en un solo
+  anfitrión deben leerse con eso en cuenta.
 
 ## Limitaciones conocidas
 
@@ -447,6 +502,16 @@ licencia al código del proyecto.
 - El stub es un proceso único y no permite probar distribución, pérdida de shards ni respuestas
   parciales.
 - Las propiedades de recuperación y degradación de red requieren ejecutar los escenarios contra
-  el Compose Ray real.
+  el clúster real (el Compose Ray en la Fase 1, el nativo con `DVS_STORAGE_IMPL=real` en la
+  Fase 2).
+- El Compose de la Fase 2 arranca por defecto el storage falso, que no replica: para Raft hay que
+  usar `DVS_STORAGE_IMPL=real`.
+- La réplica de la Fase 2 todavía no toma snapshots: el log crece sin compactarse y un nodo que
+  arranca vuelve a aplicar el log entero.
+- Los plazos de Raft de `deploy/native/config.native.yaml` (latido de 100 ms, elección entre 1 y
+  2 s) aún no están calibrados con mediciones.
+- El canal gRPC interno no usa TLS ni autenticación: supone una red interna de confianza.
+  `config.native.yaml` deja activos los ganchos de fallos (`Admin`), pensados solo para
+  desarrollo y experimentos, y sus claves de API son de prueba.
 - Los checks de metadatos de dependencias reflejan el entorno de validación. Las versiones no
   fijadas pueden resolver a versiones diferentes al instalar en otra fecha.
