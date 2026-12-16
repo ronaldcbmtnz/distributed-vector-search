@@ -708,6 +708,9 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
   (persistencia, despliegue, inyección de fallos y verificación)**: spec, plan y tasks, en su
   copia local de `.sdd/` · hecho cuando: los dos planes están aprobados y citan los acuerdos de
   la §2.
+  - Hecho en J-01 (breve): la spec es la 001, que ya cubría HU-1 a HU-11; 005 y 006 tienen
+    plan y tareas cortos que resumen y enlazan este plan, con su Constitution Check.
+    Además se cerró C1 en la spec y la constitución quedó aprobada.
 
 ### 4.2 Bloque J-A — Contrato en código y persistencia (va primero: Ronald lo usa en R-11)
 
@@ -931,7 +934,7 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
   Arranca con `DVS_STORAGE_IMPL=fake` hasta tener el nodo real · cubre: REQ-11.1, D19 · hecho
   cuando: 5 nodos sanos, gateways en `:8081`..`:8085` y `import ray` falla dentro de la imagen
   (dep: J-08, J-11).
-- [ ] **J-14** ★ — **Inyector de fallos F2** (generalizar `experiments/faults.py` o crear
+- [x] **J-14** ★ — **Inyector de fallos F2** (generalizar `experiments/faults.py` o crear
   `faults_native.py`):
   - Nota de la revisión de J-13: los procesos del contenedor corren como `dvs`, así que `tc` e
     `iptables` fallan con "Operation not permitted"; funcionan con `docker compose exec -u root`
@@ -944,6 +947,19 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
   Cubre: REQ-11.3, D19 · hecho cuando: cada tipo y un par doble probados contra el Compose con
   nodos falsos (dep: J-13).
+  - Decidido en J-14 (`experiments/faults_native.py` y el cliente `python -m dvs.native.faults`):
+    - módulo nuevo; el inyector de F1 no se toca, para que su evidencia se siga reproduciendo;
+    - las particiones usan iptables `DROP` en los dos sentidos: el otro lado lo descubre por
+      timeout, como con un cable cortado, sin un rechazo inmediato que no es realista;
+    - más de 2 componentes caídos (nodo, proceso, o cada nodo del lado pequeño de una
+      partición) se rechazan salvo con `--beyond-tolerance`; netem y `native-delay` ralentizan,
+      no cuentan;
+    - objetivos por rol (`leader:sN`, `follower:sN`) resueltos con `/v1/admin/status` al aplicar.
+  - Verificado contra el Compose (storage falso): node-kill, node-pause, proc-kill del storage del
+    líder y de un gateway, partición 2|3 (desde n1: n2 responde, n3 y n5 dan timeout; el heal lo
+    restablece), native-delay (búsqueda parcial marcada y luego completa) y un par simultáneo
+    (aplicado con 62 ms de diferencia). **netem pendiente en Linux:** el núcleo de WSL2 de Docker
+    Desktop no trae `sch_netem`; el inyector lo detecta y deshace lo aplicado.
 
 ### 4.5 Bloque J-D — Verificación
 

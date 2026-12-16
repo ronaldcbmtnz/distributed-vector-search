@@ -335,6 +335,35 @@ Sustituye `<replica_id>` por uno que haya devuelto `info`; consulta también
 resiliencia son distintas de los tests unitarios y no deben describirse como realizadas si no se
 ejecutaron en el clúster real.
 
+### Fallos de la Fase 2 (proyecto `dvs-f2`)
+
+`experiments/faults_native.py` actúa solo sobre los contenedores `n1`..`n5` del proyecto `dvs-f2`
+y escribe cada paso en `faults.jsonl`. Un fallo se escribe `TIPO:OBJETIVO[;clave=valor]`, y el
+objetivo puede ser un nodo o un rol que se resuelve al aplicarlo (`leader:s0`, `follower:s0`):
+
+| Tipo | Ejemplo | Efecto |
+|---|---|---|
+| `node-kill` | `node-kill:n2` | `docker kill` del nodo; se recupera con su volumen |
+| `node-pause` | `node-pause:leader:s0` | `docker pause` / `unpause` |
+| `proc-kill` | `proc-kill:n1/storage` | `kill -9` por pidfile; lo relanza el supervisor |
+| `netem` | `netem:n5;delay_ms=400;loss_pct=5` | `tc netem` en `eth0` del nodo |
+| `partition` | `partition:n1,n2\|n3,n4,n5` | iptables `DROP` entre los grupos, en los dos sentidos |
+| `native-delay` | `native-delay:all;ms=800;ops=search` | `Admin.InjectDelay` (`python -m dvs.native.faults`) |
+
+Varios `--fault` en una orden se aplican a la vez; más de 2 componentes caídos se rechazan salvo
+con `--beyond-tolerance`. Tras recuperar, espera a que los 5 nodos estén sanos y todos los gateways
+vean una réplica lista de cada shard.
+
+```powershell
+python -m experiments.faults_native --run-dir runs/f2-faults info
+python -m experiments.faults_native --run-dir runs/f2-faults run --fault proc-kill:leader:s0/storage --fault node-kill:n4 --duration-seconds 10
+python -m experiments.faults_native --run-dir runs/f2-faults heal
+```
+
+`heal` limpia lo que deje un experimento interrumpido (arranca, reanuda y quita reglas). `netem`
+necesita el módulo `sch_netem` del núcleo: lo tiene un Linux normal, pero no el núcleo de WSL2 que
+usa Docker Desktop en Windows.
+
 ## Documentación del proyecto
 
 - [Introducción: el problema y las decisiones de diseño](docs/00_introduccion.md) e
