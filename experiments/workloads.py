@@ -79,13 +79,14 @@ def _search_rows(
     run_id: str,
     history_path: Path,
     workload_started: threading.Event,
+    max_retries: int = 0,
 ) -> list[dict[str, Any]]:
     rows = []
     with DVSClient(
         base_url=base_url,
         api_key=api_key,
         timeout=10.0,
-        max_retries=0,
+        max_retries=max_retries,
         history_path=str(history_path),
         client_id=f"{run_id}-search-{client_index:02d}",
     ) as client:
@@ -151,6 +152,7 @@ def run_search_workload(
     clients: int,
     history_dir: Path,
     workload_started: threading.Event,
+    max_retries: int = 0,
 ) -> list[dict[str, Any]]:
     query_count = len(queries)
     rows: list[dict[str, Any]] = []
@@ -173,6 +175,7 @@ def run_search_workload(
                         run_id=run_id,
                         history_path=history_dir / f"history-c{client_index:02d}.jsonl",
                         workload_started=workload_started,
+                        max_retries=max_retries,
                     )
                 )
         for future in as_completed(futures):
@@ -193,6 +196,7 @@ def run_e3_workload(
     history_dir: Path,
     observations_path: Path,
     workload_started: threading.Event,
+    max_retries: int = 0,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Run concurrent GET/upsert operations over the same deterministic set of IDs."""
     if clients < 2 or clients % 2:
@@ -214,7 +218,7 @@ def run_e3_workload(
         base_url=base_url,
         api_key=api_key,
         timeout=10.0,
-        max_retries=0,
+        max_retries=max_retries,
         history_path=str(history_dir / "history-e3-setup.jsonl"),
         client_id=f"{run_id}-e3-setup",
     ) as setup:
@@ -234,7 +238,7 @@ def run_e3_workload(
             base_url=base_url,
             api_key=api_key,
             timeout=10.0,
-            max_retries=0,
+            max_retries=max_retries,
             history_path=str(history_path),
             client_id=f"{run_id}-e3-{role}{worker_index:02d}",
         ) as client:
@@ -330,6 +334,7 @@ def run_mixed_workload(
     run_id: str,
     history_dir: Path,
     workload_started: threading.Event,
+    max_retries: int = 0,
 ) -> list[dict[str, Any]]:
     """Run concurrent dataset searches and independent upserts for E1 crash experiments."""
     if clients < 2 or clients % 2:
@@ -343,7 +348,7 @@ def run_mixed_workload(
             base_url=base_url,
             api_key=api_key,
             timeout=10.0,
-            max_retries=0,
+            max_retries=max_retries,
             history_path=str(history_dir / f"history-e1-writer{worker_index:02d}.jsonl"),
             client_id=f"{run_id}-e1-writer{worker_index:02d}",
         ) as client:
@@ -403,6 +408,7 @@ def run_mixed_workload(
                         run_id=run_id,
                         history_path=history_dir / f"history-e1-search{worker_index:02d}.jsonl",
                         workload_started=workload_started,
+                        max_retries=max_retries,
                     )
                 )
         for worker_index in range(writer_count):

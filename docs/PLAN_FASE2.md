@@ -986,7 +986,7 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
   Las escrituras con resultado desconocido se tratan como "pudo aplicarse" · cubre: REQ-10.4,
   G1–G7 · hecho cuando: detecta cada violación inyectada en historias sintéticas.
-- [ ] **J-16** ★ — **Harness F2:**
+- [x] **J-16** ★ — **Harness F2:**
   - `runner --target-kind native` y estado de los 5 nodos antes y después;
   - `durability_check` con el formato de A7;
   - **tiempo de failover por shard** (fallo → primera escritura aceptada) y **tiempo hasta
@@ -998,6 +998,26 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
   Cubre: REQ-7.4, REQ-10.3 · hecho cuando: una ejecución completa contra el Compose con nodos
   falsos genera `report.md` (dep: J-14, J-15).
+  - Decidido en J-16 (`experiments/runner_native.py`, `experiments/campaign_f2.sh`):
+    - runner aparte; el de F1 no cambia (los workloads solo ganan un `max_retries` opcional, 0
+      por defecto) y el nativo usa el SDK con failover entre los 5 gateways;
+    - G1 con una lectura `strong` final de cada id escrito y el checker de J-15 sobre todas las
+      historias (además del `durability_check` de F1);
+    - el tiempo hasta `replica.ready` se mide sondeando `/v1/admin/status` desde el anfitrión
+      cada 0,2 s (mismo reloj que el fallo), justo tras las acciones de recuperación;
+    - failover por shard: desde que **todos** los fallos están aplicados hasta la primera
+      escritura que empezó después y se confirmó, medido con una sonda de escritura
+      independiente por shard (incluye lo que tarda el cliente en abandonar un gateway que no
+      responde);
+    - la carga reintenta los elementos no confirmados con el mismo `request_id` (con Raft hay
+      cambios de líder también durante la carga).
+  - Verificado: con storage falso (gateway de n2 muerto + n4 pausado) y con el Raft real
+    (storage del líder de s0 + nodo de un follower de s0): `report.md` completo, checker sin
+    violaciones, 0 confirmadas perdidas; con el real, 9 elecciones, failover de 2,6 a 3,1 s en
+    los 8 shards y réplicas listas 2,5 s tras recuperar.
+  - **Hallazgos para las conjuntas:** elecciones espurias durante la carga (RJ-04: un seguidor
+    deja de oír al líder más de 1 s con los 5 nodos compartiendo CPU) y líderes concentrados
+    (n1 lideraba 7 de 8 shards; RJ-02 pide líderes repartidos).
 - [ ] **J-17** — **Documentación operativa:** sección F2 de `docs/interfaces_internas.md` (los
   acuerdos tal como quedaron), README (cómo levantar y probar F2, aviso de terceros) y
   `ai_use.yaml` al día.

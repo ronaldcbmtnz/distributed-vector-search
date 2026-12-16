@@ -360,6 +360,20 @@ python -m experiments.faults_native --run-dir runs/f2-faults run --fault proc-ki
 python -m experiments.faults_native --run-dir runs/f2-faults heal
 ```
 
+El runner de la Fase 2 ejecuta los mismos escenarios (`e1`, `e2`, `e3`) contra los 5 nodos, con
+el SDK repartiendo entre los gateways y los fallos de arriba, uno o dos a la vez:
+
+```powershell
+$env:DVS_RUN_ID = "f2-e1-leader"   # el mismo que al levantar el clúster: sus logs van a runs/<id>
+python -m experiments.runner_native --scenario e1 --run-id f2-e1-leader --fault proc-kill:leader:s0/storage --fault node-kill:follower:s0 --fault-after 2 --fault-duration 8
+```
+
+Además del informe de F1, `report.md` da el failover por shard (una sonda de escritura por shard),
+el tiempo hasta que los nodos recuperados vuelven a estar listos, las elecciones, renuncias y
+truncados de los logs, la lectura `strong` final de cada id escrito y el checker de historias.
+`experiments/campaign_f2.sh` (Linux, GNU Make) repite cada ejecución sobre un clúster nuevo con
+los volúmenes vacíos.
+
 `heal` limpia lo que deje un experimento interrumpido (arranca, reanuda y quita reglas). `netem`
 necesita el módulo `sch_netem` del núcleo: lo tiene un Linux normal, pero no el núcleo de WSL2 que
 usa Docker Desktop en Windows.

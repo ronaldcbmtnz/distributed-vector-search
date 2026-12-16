@@ -355,8 +355,17 @@ class NativeFaultController:
             raise FaultError(f"could not apply every fault: {errors[0]}") from errors[0]
         return tokens
 
-    def recover_all(self, tokens: Sequence[dict[str, Any]]) -> None:
-        """Undo every fault (last applied first), then wait until the cluster is healthy."""
+    def recover_all(
+        self,
+        tokens: Sequence[dict[str, Any]],
+        *,
+        before_waiting: Callable[[], None] | None = None,
+    ) -> None:
+        """Undo every fault (last applied first), then wait until the cluster is healthy.
+
+        `before_waiting` runs right after the recovery actions, before that wait (the runner
+        measures there how long the nodes take to be ready: container health only refreshes
+        every few seconds)."""
         errors = []
         for token in reversed(tokens):
             try:
@@ -365,6 +374,8 @@ class NativeFaultController:
                 errors.append(exc)
         if errors:
             raise FaultError(f"could not recover every fault: {errors[0]}") from errors[0]
+        if before_waiting is not None:
+            before_waiting()
         self.wait_healthy()
         self._record("faults_recovered", {"faults": [t["fault"] for t in tokens]})
 
