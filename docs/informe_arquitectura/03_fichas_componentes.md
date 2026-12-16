@@ -1,6 +1,6 @@
 # 3. Fichas por componente
 
-> 🚧 **En redacción:** §3.3–3.5 completas (R-17); §3.1, §3.2, §3.6 y §3.7 pendientes (J-20).
+> ✅ **Completo:** §3.3–3.5 (R-17); §3.1, §3.2, §3.6, §3.7 y §3.8 (J-20).
 > Se repite la misma ficha por cada componente.
 > Componentes previstos (Raft por shard, RF = 5):
 > 1. Cliente / SDK de referencia
@@ -46,11 +46,105 @@ qué estado se pierde o se recupera)_
 
 ## 3.1 Cliente / SDK
 
-_(pendiente)_
+| Campo | Contenido |
+|---|---|
+| **Responsabilidad** | Dar a las aplicaciones el contrato (§1.2) sin que tengan que resolver lo difícil: generar el `request_id`, reintentar sin duplicar, cambiar de gateway cuando uno no contesta, guardar los tokens de `read_your_writes` y dejar una historia de cada operación. |
+| **Ubicación** | En el proceso de la aplicación, fuera del clúster: `DVSClient` y `AsyncDVSClient` ([`client/client.py`](../../src/dvs/client/client.py)) y la CLI `dvs` ([`client/cli.py`](../../src/dvs/client/cli.py)). Una instancia por aplicación o hilo de carga. |
+| **Entradas** | Las llamadas de la aplicación; la lista de gateways (`base_url` o `DVS_BASE_URL`, separada por comas) y la API key (`DVS_API_KEY`). |
+| **Salidas** | Peticiones HTTP/JSON a un gateway; los resultados o un error tipado (`APIError`, `TransportError` con `maybe_applied`, `ProtocolError`); opcionalmente una historia JSONL, una línea por operación (`history_path`, `DVS_HISTORY_PATH`). |
+| **Estado que posee** | Volátil y local: el último token por shard y por id (para `read_your_writes`), y la sospecha sobre cada gateway (hasta cuándo se salta y cuántos fallos seguidos lleva). No es autoritativo sobre nada del sistema. |
+| **Dependencias** | Al menos un gateway alcanzable. |
+| **Protocolo** | HTTP/JSON del contrato. Timeout por petición `timeout` (5 s); hasta `max_retries` reintentos (3) con espera exponencial con *jitter* (0,05 s a 1 s, `RetryPolicy`); enfriamiento de un gateway que no contesta de 1 s a 10 s (`FailoverPolicy`, [`client/retry.py`](../../src/dvs/client/retry.py)). |
+
+**Cómo toma decisiones:**
+- **Qué gateway.** Los usa por turnos, saltándose los que están en enfriamiento. Si todos lo
+  están, prueba el que antes lo termina: una sospecha puede ser falsa y el cliente nunca deja de
+  intentarlo.
+- **Cuándo sospechar.** Solo cuando el gateway **no contesta** (conexión rechazada, cortada o sin
+  respuesta en el timeout). Un 503, 504 o 429 significa que el gateway está vivo y el problema
+  está detrás: se reintenta en el siguiente sin marcarlo. El enfriamiento se duplica con cada
+  fallo seguido y se reinicia con la primera respuesta.
+- **Cuándo reintentar.** Ante 429, 503, 504 o un fallo de transporte, siempre con el **mismo**
+  `request_id`, en el mismo gateway o en otro.
+- **Qué resultado registrar.** Una escritura es **desconocida** si cualquiera de sus intentos pudo
+  llegar al clúster (timeout, corte después de enviar, 503 o 504), aunque el último intento fuera
+  una conexión rechazada. Solo es `error` si ningún intento pudo aplicarla.
+
+**Por qué este diseño:** la deduplicación por `request_id` (D07) hace seguro reintentar en
+cualquier gateway, y los gateways no tienen estado propio (D15): por eso el punto de entrada se
+replica 5 veces y el failover vive en el cliente, sin un balanceador que sería otro componente
+único. La sesión de `read_your_writes` (los tokens) la lleva el cliente, así que cambiar de
+gateway no la rompe. Coste: un cliente que no use el SDK tiene que hacer esto por su cuenta.
+
+**Fallo propio:** si la aplicación cae, solo se pierden sus peticiones en curso. Una escritura en
+vuelo queda con resultado desconocido; la aplicación la resuelve reintentándola con el mismo
+`request_id` cuando vuelva.
+
+**Fallo de una dependencia:** un gateway caído cuesta, como mucho, el timeout de un intento; luego
+el cliente lo aparta y usa otro. Con los 5 gateways caídos agota sus reintentos y devuelve
+`TransportError`.
+
+**Evidencia:**
+- `tests/unit/test_client_failover.py`: enfriamiento creciente, sospecha solo sin respuesta, mismo
+  `request_id` en el reintento, historia con el gateway y los intentos fallidos, y resultado
+  desconocido calculado sobre todos los intentos.
+- `tests/unit/native/test_gateway_failover.py`: 5 gateways reales, 2 muertos con SIGKILL a mitad de
+  carga sin duplicar ni perder escrituras; una respuesta perdida tras aplicarse se aplica una sola
+  vez.
 
 ## 3.2 Gateway
 
-_(pendiente)_
+| Campo | Contenido |
+|---|---|
+| **Responsabilidad** | Ser la API HTTP del contrato: autenticar y autorizar, validar, limitar la carga, dirigir cada escritura al líder de su shard y repartir cada búsqueda entre los 8 shards con plazo, fusionando los resultados. |
+| **Ubicación** | Un proceso por nodo, 5 en total (`uvicorn dvs.api.main_native:app`): montaje en [`native/gateway.py`](../../src/dvs/native/gateway.py), API en [`api/app.py`](../../src/dvs/api/app.py), coordinador en [`coordinator/`](../../src/dvs/coordinator/), transporte gRPC en [`native/transport.py`](../../src/dvs/native/transport.py) y seguimiento de líderes en [`native/leaders.py`](../../src/dvs/native/leaders.py). |
+| **Entradas** | Peticiones HTTP de los clientes; las respuestas de `ShardNode` de los 5 storage; la configuración (A2) y su `DVS_NODE_ID`. |
+| **Salidas** | Respuestas del contrato; `Write`, `Search`, `Get` y `Status` hacia los storage; logs JSON y métricas. |
+| **Estado que posee** | Solo caché, volátil y no autoritativa: quién lidera cada shard (término incluido) y la sospecha local sobre réplicas que no responden. Nada que se pierda al reiniciar. |
+| **Dependencias** | Los 5 storage (le basta, por shard, una réplica para leer y el líder para escribir); la configuración. |
+| **Protocolo** | HTTP/JSON hacia fuera; gRPC (A3) hacia dentro, un canal por nodo con reconexión de 0,1 s a 1 s. Plazos: búsqueda `deadline_ms` (300 ms por defecto, de 50 a 5000); por intento `timeouts_ms.attempt` (120 ms); escritura `timeouts_ms.write` (2000 ms); sondeo de líderes `gateway.status_poll_ms` (1000 ms); sospecha de una réplica `timeouts_ms.suspect_ttl` (2000 ms). |
+
+**Cómo toma decisiones:**
+- **A quién escribe.** Al líder del shard según su caché. Si la réplica responde `not_leader` con
+  una pista de un término mayor, actualiza la caché y reintenta (`gateway.leader_retry`, 1 vez).
+  Sin líder conocido, prueba el nodo `s mod 5`. Si el plazo vence, devuelve 504: resultado
+  desconocido (A4).
+- **A quién lee.** `eventual`, a cualquier réplica lista; `read_your_writes`, a una que haya
+  aplicado el token, y si va atrasada redirige al líder sin esperar; `strong`, al líder, que
+  confirma su liderazgo con una mayoría antes de leer.
+- **Plazo y *hedge*.** Consulta los 8 shards **en paralelo**. Si un intento tarda más de
+  `attempt`, lanza **un** intento más en otra réplica y gana la primera respuesta. Al vencer el
+  plazo global cancela lo pendiente (la cancelación llega al servidor) y marca los shards que
+  faltan con su motivo (`stale`, `unserved` o `unreachable`).
+- **Fusión.** Une los top-k de cada shard por (`distance`, `id`), con el mismo desempate en todas
+  partes ([`core/merge.py`](../../src/dvs/core/merge.py)).
+- **Admisión.** Antes de trabajar: API key y permiso de la colección (401/403,
+  [`api/auth.py`](../../src/dvs/api/auth.py)), límite por clave (`admission.rate_per_key`, 500/s,
+  ráfaga 1000) y concurrencia acotada (64 búsquedas y 256 escrituras): lo que excede recibe 429.
+
+**Por qué este diseño:** sin estado propio, cualquier gateway sirve cualquier petición y su
+caída no pierde nada (D15); por eso hay 5 y no un coordinador único. Se reutiliza el
+coordinador de la Fase 1 y solo cambia el transporte: el contrato y sus tests no cambian. La
+caché de líderes puede estar desactualizada, y no pasa nada: la réplica que ya no lidera lo
+dice y nombra al nuevo. Coste: tras un cambio de líder, la primera escritura paga un salto más.
+
+**Fallo propio:** se reinicia vacío y reconstruye la caché con el primer sondeo de `Status`. Las
+peticiones en curso se cortan: las escrituras quedan con resultado desconocido y el cliente las
+reintenta en otro gateway (§3.1).
+
+**Fallo de una dependencia:** una réplica lenta o caída se esquiva con el *hedge* y la sospecha
+local (que solo reordena réplicas, nunca cambia roles). Un shard sin líder devuelve 503 en
+escrituras durante la elección y sigue sirviendo `eventual` desde sus réplicas. Un shard sin
+ninguna réplica a tiempo aparece en `missing_shards`, o 503 con `allow_partial: false`.
+`/v1/health` responde 503 mientras algún shard no tenga una réplica lista.
+
+**Evidencia:**
+- `tests/unit/native/transport/test_grpc_transport.py`: cada fila de A4 contra el clúster falso.
+- `tests/unit/native/leaders/test_leaders.py`: término mayor, pistas sin término, lectura
+  `strong` que sigue al líder nuevo.
+- `tests/unit/coordinator/`: *hedge*, redirección de `stale`, parciales marcados y plazos.
+- `tests/unit/native/test_gateway.py`: el gateway nativo completo; la suite de contrato
+  (`tests/contract/`) pasa sin cambios contra él.
 
 ## 3.3 Proceso de almacenamiento
 
@@ -305,15 +399,110 @@ _(pendiente)_
 
 ## 3.6 Almacenamiento persistente
 
-_(pendiente)_
+| Campo | Contenido |
+|---|---|
+| **Responsabilidad** | Guardar el estado de Raft de cada réplica de forma que nada devuelto como guardado se pierda en un crash: el log de entradas y el estado duro (término y voto). Opcionalmente, un snapshot local que acelera el arranque. |
+| **Ubicación** | Dentro del proceso storage, una instancia por réplica: `FileLogStore` ([`persistence/file_store.py`](../../src/dvs/native/persistence/file_store.py)), que cumple la interfaz `RaftLogStore` (A5), y `SnapshotStore` ([`persistence/snapshot.py`](../../src/dvs/native/persistence/snapshot.py)). En disco, `<data_dir>/s{shard}/`. |
+| **Entradas** | Del hilo de disco de la réplica: `append`, `truncate_from`, `save_hard_state` y, al arrancar, `load`. |
+| **Salidas** | El estado recuperado al arrancar (estado duro y entradas) o `CorruptLogError`. |
+| **Estado que posee** | Durable: `raft.log` (registros `[longitud u32 · CRC32 u32 · índice u64 · término u64 · comando]`, little-endian), `hardstate.json` y `snapshot.bin`. Es autoritativo sobre la copia de **su** réplica; lo confirmado lo decide el grupo (§3.4). |
+| **Dependencias** | El sistema de archivos local y su `fsync`. |
+| **Protocolo** | Llamadas síncronas que vuelven solo cuando lo escrito es durable: **un `fsync` por llamada**, no por entrada (`storage.fsync`, activado). `hardstate.json` se reemplaza de forma atómica: archivo temporal, `fsync`, `rename` y `fsync` del directorio. |
 
-_A declarar aquí (revisión de J-05, 2026-12-15): (1) la regla de la cola rota supone fallos de
-proceso o de contenedor; un corte de luz podría verse como corrupción, y entonces la réplica no
-arranca sin perder nada confirmado. (2) Un log corrupto deja la réplica caída: arrancarla con el
-disco vacío no es seguro, porque votaría y podría elegir a un líder sin una escritura
-confirmada. Perder el disco queda fuera del modelo crash-recovery (detalle en
-`src/dvs/native/persistence/file_store.py`)._
+**Cómo toma decisiones:**
+- **Al arrancar**, lee el log registro a registro y comprueba cada CRC. Si el final está roto y
+  después no hay ningún registro válido, es una **cola rota** de una escritura que no terminó:
+  la corta en disco y sigue (nunca se devolvió como guardada). Si después del registro dañado
+  hay registros válidos, es **corrupción**: lanza `CorruptLogError` y la réplica no arranca
+  (salida 3 del proceso).
+- **Snapshot.** Solo lo usa si el log tiene su índice con el mismo término; si falta, está dañado
+  o no cuadra, lo ignora y la réplica reaplica el log entero. Uno nuevo se toma cada
+  `storage.snapshot_every` entradas aplicadas (10 000) y se escribe en un hilo propio.
+
+**Por qué este diseño:** Raft solo es seguro si un voto o una entrada aceptada sobreviven a un
+crash, así que la réplica no responde hasta que vuelve el `fsync` (§3.3). Un `fsync` por llamada
+deja que la réplica agrupe en una llamada todo lo acumulado (*group commit*). Medido en el
+contenedor: un `append` con `fsync` cuesta unos 5 ms frente a 0,02 ms sin él, y agrupar 256
+entradas por `fsync` multiplica el ritmo unas 150 veces
+([`experiments/results/f2/j06-fsync-wsl2/`](../../experiments/results/f2/j06-fsync-wsl2/)). El log
+no se compacta (A5): unas 12 500 entradas por shard caben en disco y en memoria, y un nodo
+atrasado se pone al día con `AppendEntries` normales, sin transferir snapshots.
+
+**Fallo propio:**
+- **Crash del proceso o del contenedor** a mitad de una escritura: queda una cola rota que se
+  corta al arrancar, sin perder nada devuelto como guardado. Esa regla supone fallos de proceso
+  o de contenedor: tras un corte de luz, un disco que reordene escrituras podría dejar un daño
+  con registros válidos detrás. Entonces se trata como corrupción y la réplica no arranca, pero
+  no pierde nada confirmado.
+- **Log corrupto:** la réplica queda caída a propósito. Arrancarla con el disco vacío **no es
+  seguro**: votaría sin recordar lo que aceptó y podría ayudar a elegir un líder al que le falta
+  una escritura confirmada. Perder o corromper el disco queda fuera del modelo crash-recovery
+  (§1.5); esa réplica cuenta como un fallo.
+- **Error de escritura en marcha** (incluido el `fsync`): el proceso termina como si cayera
+  (salida 70), porque ya no puede garantizar lo que responde.
+
+**Fallo de una dependencia:** un disco lento alarga cada `Ready`; lo que llega mientras tanto se
+agrupa en el siguiente `fsync`.
+
+**Evidencia:**
+- `tests/unit/native/persistence/test_file_store.py`: el contrato de A5, un corte en cada byte de
+  la última entrada, `kill -9` de un subproceso en mitad de escrituras, un espía que comprueba cada
+  `fsync`, corrupción en cada campo y una comparación con un modelo en memoria (Hypothesis).
+- `tests/unit/native/persistence/test_snapshot.py`: snapshot más el resto del log da el mismo
+  estado y las mismas búsquedas, bit a bit, que el log entero; un snapshot dañado o que no cuadra
+  se ignora.
+- `python -m dvs.native.persistence.bench`: el coste del `fsync` dentro del contenedor.
 
 ## 3.7 Configuración de clúster
 
-_(pendiente)_
+| Campo | Contenido |
+|---|---|
+| **Responsabilidad** | Decir a cada proceso cómo es el clúster: qué nodos hay y en qué direcciones, cuántos shards, los parámetros de Raft, del disco y del gateway, los plazos y límites, las colecciones y las API keys. Es el **directorio** del sistema. |
+| **Ubicación** | Un fichero YAML, el mismo en los 5 nodos (`deploy/native/config.native.yaml`, A2), cargado y validado por [`config.py`](../../src/dvs/config.py). No hay ningún proceso de configuración. |
+| **Entradas** | El fichero (`DVS_CONFIG`); la identidad del proceso (`DVS_NODE_ID`); opcionalmente `DVS_DATA_DIR`, que sustituye a `storage.data_dir`. |
+| **Salidas** | Una configuración validada, o un error y el proceso no arranca (el storage sale con código 2). |
+| **Estado que posee** | Ninguno en ejecución: se lee al arrancar. |
+| **Dependencias** | Ninguna. |
+| **Protocolo** | Se distribuye con el despliegue (el Compose monta el fichero en cada contenedor, solo lectura). |
+
+**Cómo toma decisiones:** valida al cargar y rechaza lo incoherente antes de que haga daño:
+- el factor de replicación tiene que ser igual al número de nodos (`replication_factor = 5`), y
+  el quórum de escritura, la mayoría (`write_quorum: null`): otro valor se rechaza;
+- los `node_id` (`[a-z0-9_-]{1,64}`) y las direcciones `host:puerto` tienen que ser válidos y
+  únicos, y `DVS_NODE_ID` tiene que ser uno de ellos;
+- los tiempos de Raft se comprueban en *ticks* redondeados, igual que los cuenta el núcleo: el
+  latido tiene que ser menor que el timeout mínimo de elección, y este menor que el máximo;
+- las API keys se guardan como `sha256`, nunca en claro.
+
+**Por qué este diseño:** con 5 nodos fijos, todos pueden conocer el mapa completo desde el
+arranque, y descubrirlo en ejecución (registro, *gossip*) añadiría otra fuente de verdad que
+también puede fallar (D11). La identidad lógica de un nodo (`node_id`) es estable; cada arranque
+de un proceso tiene una `incarnation` nueva, así que los logs y `Status` distinguen un proceso
+reiniciado del anterior. Coste: cambiar los nodos o los shards exige parar y redistribuir el
+fichero; el contrato no pide hacerlo en caliente.
+
+**Fallo propio:** no hay proceso que pueda caer. Un fichero inválido o un `node_id` que no está en
+él impiden arrancar a ese proceso, de forma visible (salida 2), en lugar de dejarlo funcionando con
+una visión distinta del clúster.
+
+**Fallo de una dependencia:** no aplica.
+
+**Evidencia:**
+- `tests/unit/test_config.py` y `tests/unit/test_config_native.py`: cada regla de validación,
+  incluidas las de los *ticks* y `DVS_DATA_DIR`.
+- `tests/unit/native/node/test_node_main.py`: `node_id` desconocido → salida 2.
+
+## 3.8 Herramientas de verificación
+
+No forman parte del sistema en marcha, pero producen la evidencia de las secciones 1 y 5.
+
+| Herramienta | Qué hace | Qué comprueba | Dónde |
+|---|---|---|---|
+| **Inyector de fallos** | Provoca fallos reproducibles sobre los 5 nodos del Compose: `node-kill`, `node-pause`, `proc-kill` (por pidfile), `netem`, `partition` (iptables `DROP` en los dos sentidos) y `native-delay` (`Admin.InjectDelay`); objetivos por rol (`leader:s0`); dos fallos a la vez; más de 2 componentes caídos solo con `--beyond-tolerance`. Anota cada paso en `faults.jsonl` y espera a que el clúster vuelva a estar sano. | Que el sistema mantiene sus garantías ante cada clase de fallo y de par (§5.2). | [`experiments/faults_native.py`](../../experiments/faults_native.py) |
+| **Checker de historias** | Lee las historias de todos los clientes y empareja cada lectura con la escritura que vio por su `seq`. Las escrituras con resultado desconocido se tratan como "pudo aplicarse". | G1 (escrituras perdidas), G2 (reaplicaciones), G3 (mezclas, con el checker de E3), G4 (dos escrituras en la misma posición), G5–G7 (lecturas atrasadas, resurrecciones y versiones que nadie escribió). | [`experiments/history_checker.py`](../../experiments/history_checker.py) |
+| **Harness** | Ejecuta un escenario completo: dataset, carga con el SDK sobre los 5 gateways, fallos a mitad, lectura `strong` final de cada id escrito, checker, y `report.md` con el failover por shard (una sonda de escritura por shard), el tiempo hasta que los nodos recuperados están listos y las elecciones de los logs. | La liveness medida (§1.6) y la safety de cada ejecución. | [`experiments/runner_native.py`](../../experiments/runner_native.py), [`experiments/campaign_f2.sh`](../../experiments/campaign_f2.sh) |
+
+Supuesto del checker: compara los tiempos de clientes distintos, así que todos tienen que correr
+en la misma máquina (un único reloj monotónico). Las tres tienen pruebas propias:
+`tests/unit/test_faults_native.py`, `tests/unit/test_history_checker.py` y
+`tests/unit/test_runner_native.py`.

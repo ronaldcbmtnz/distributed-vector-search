@@ -1040,9 +1040,12 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
     de plazos dice qué hace cada uno al vencer y deja los **valores pendientes de RJ-04**; la
     tabla de Ray parte del mapa de dependencias de F1 y señala dónde está cada mecanismo en el
     código; no se afirma un reparto de liderazgos (Raft elige; ver el hallazgo de J-16).
-- [ ] **J-20** ★ — Fichas **§3.1 cliente/SDK**, **§3.2 gateway**, **§3.6 almacenamiento
+- [x] **J-20** ★ — Fichas **§3.1 cliente/SDK**, **§3.2 gateway**, **§3.6 almacenamiento
   persistente** y **§3.7 configuración/bootstrap**, más una nota sobre las herramientas de
   verificación (inyector y checker).
+  - Decidido en J-20: mismo formato que las fichas de Ronald, con el parámetro de la configuración
+    y su valor actual (RJ-04 los actualiza aquí y en §2.1); las herramientas de verificación
+    van en un apartado breve §3.8; §3.6 incluye las dos declaraciones de la revisión de J-05.
 
 ---
 
