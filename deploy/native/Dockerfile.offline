@@ -1,0 +1,34 @@
+# Alternative image for slow or offline networks: reuses the Python packages of the local Linux
+# `.venv` (`make install`) instead of installing them from PyPI. Only `python:3.12-slim` and three
+# small Debian packages are downloaded.
+#   DVS_DOCKERFILE=deploy/native/Dockerfile.offline make up-native
+# The local .venv also holds Ray (phase 1): it is deleted here, and the build checks it is gone.
+# The official Dockerfile stays the reference for reproducibility on a clean machine.
+FROM python:3.12-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends iproute2 iptables procps \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN useradd --create-home --uid 1000 --shell /bin/bash dvs \
+    && mkdir -p /data /run/dvs /runs \
+    && chown dvs:dvs /data /run/dvs /runs
+
+COPY .venv/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
+RUN cd /usr/local/lib/python3.12/site-packages \
+    && rm -rf _editable_impl_dvs.pth __editable__*dvs* ray ray-*.dist-info
+
+WORKDIR /workspace
+COPY pyproject.toml README.md ./
+COPY src ./src
+COPY tools/__init__.py ./tools/__init__.py
+COPY tools/fake_cluster ./tools/fake_cluster
+COPY deploy/native/supervisor.py deploy/native/check_cluster.py deploy/native/config.native.yaml ./deploy/native/
+
+ENV PYTHONPATH=/workspace/src:/workspace PYTHONUNBUFFERED=1 \
+    DVS_CONFIG=/workspace/deploy/native/config.native.yaml
+
+RUN python -c "import importlib.util as u, dvs.native.gateway, dvs.native.node.process, dvs.native.probe, tools.fake_cluster, uvicorn; assert u.find_spec('ray') is None, 'Ray must not be installed'"
+
+USER dvs
+CMD ["python", "/workspace/deploy/native/supervisor.py"]

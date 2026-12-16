@@ -853,13 +853,29 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
 ### 4.4 Bloque J-C — Despliegue de 5 nodos e inyección de fallos
 
-- [ ] **J-13** ★ — **Imagen nativa sin Ray** (`deploy/native/Dockerfile` + variante offline para
+- [x] **J-13** ★ — **Imagen nativa sin Ray** (`deploy/native/Dockerfile` + variante offline para
   la red lenta):
   - supervisor por contenedor que lanza storage + gateway, escribe los pidfiles de A1 y
     relanza el proceso caído;
   - Compose `dvs-f2` de 5 nodos con un volumen por nodo, `NET_ADMIN`, `iproute2` e `iptables` y
     healthchecks;
   - `make up-native` y `make down-native`.
+  - Decidido en J-13:
+    - supervisor propio en Python (`deploy/native/supervisor.py`), sin dependencias nuevas;
+    - relanza con pausa creciente (0,5 s → 5 s; vuelve a 0,5 s tras 10 s vivo) y **no** relanza el
+      storage con salida 2 (configuración) o 3 (log corrupto: un nodo no vuelve vacío);
+    - `DVS_STORAGE_IMPL=fake` por defecto y `real` con una variable (RJ-02 cambia el defecto);
+    - el healthcheck de cada contenedor mira **solo su nodo** (`python -m dvs.native.probe`:
+      storage responde a `Status` y gateway responde HTTP); `make up-native` espera aparte a que
+      los 5 gateways den 200 (`deploy/native/check_cluster.py`);
+    - versiones de la imagen fijadas en `deploy/native/constraints-image.txt`; la variante offline
+      borra Ray del `.venv` copiado.
+  - Verificado en Docker Desktop (Windows), con el storage falso y con el real:
+    - 5 nodos sanos, gateways en `:8081`..`:8085` y `import ray` falla en la imagen;
+    - `kill -9` por pidfile de un storage y de un gateway: vuelven con otro PID;
+    - `docker stop` de un nodo termina limpio en 3,3 s;
+    - con `DVS_STORAGE_IMPL=real`, `kill -9` del storage de n1 (líder de 6 de 8 shards): nuevos
+      líderes, n1 se recupera desde `/data` y el checker de historias da 0 violaciones.
 
   Arranca con `DVS_STORAGE_IMPL=fake` hasta tener el nodo real · cubre: REQ-11.1, D19 · hecho
   cuando: 5 nodos sanos, gateways en `:8081`..`:8085` y `import ray` falla dentro de la imagen

@@ -150,6 +150,38 @@ Con una red lenta, la imagen base de Ray (~1 GB) puede tardar horas en descargar
 `DVS_DOCKERFILE=deploy/ray/Dockerfile.offline make up-ray` construye la misma imagen reutilizando
 el `.venv` local (ver [`deploy/ray/README.md`](deploy/ray/README.md)).
 
+## Despliegue nativo (Fase 2) con Docker Compose
+
+Cinco nodos `n1`..`n5`, un contenedor por nodo con dos procesos (storage y gateway) bajo un
+supervisor que guarda sus PIDs en `/run/dvs/{storage,gateway}.pid` y relanza el que muere. Cada
+nodo tiene su volumen `/data` con los logs de Raft. La imagen no lleva Ray: su construcción falla
+si `ray` se puede importar.
+
+```powershell
+$env:DVS_RUN_ID = "f2-local"
+docker compose -f deploy/native/docker-compose.yml up --build --detach --wait --wait-timeout 600
+docker compose -f deploy/native/docker-compose.yml exec -T n1 python /workspace/deploy/native/check_cluster.py
+```
+
+Los gateways quedan en `http://127.0.0.1:8081` a `:8085`. El healthcheck de cada contenedor mira
+solo su nodo (`python -m dvs.native.probe`); `check_cluster.py` espera a que los cinco gateways
+vean una réplica lista de cada shard. Para apagar (los volúmenes se conservan; `-v` los borra):
+
+```powershell
+docker compose -f deploy/native/docker-compose.yml down --remove-orphans
+```
+
+Con GNU Make: `make up-native` y `make down-native` (`make down-native DOWN_ARGS=-v` borra los
+volúmenes). Variables:
+- `DVS_STORAGE_IMPL=real` arranca el nodo Raft (`python -m dvs.native.node`) en lugar del storage
+  falso, que es el valor por defecto.
+- `DVS_DOCKERFILE=deploy/native/Dockerfile.offline` construye la imagen con el `.venv` local de
+  Linux, para redes lentas.
+
+El supervisor relanza un proceso caído tras 0,5 s, 1 s, 2 s… hasta 5 s. No relanza el storage si
+sale con 2 (configuración inválida) o 3 (log corrupto): el contenedor queda no sano y se ve en
+`docker compose ps`.
+
 ## Pruebas y verificaciones
 
 Desde un entorno con el paquete instalado:
