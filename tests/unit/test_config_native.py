@@ -43,16 +43,42 @@ def test_native_example_loads_with_the_a2_values() -> None:
     assert cfg.storage.fsync and cfg.storage.data_dir == "/data"
     assert (cfg.node.command_queue, cfg.gateway.status_poll_ms, cfg.gateway.leader_retry) == (
         1000,
-        1000,
+        500,
         1,
     )
 
 
+#: Phase 1 timeouts that the calibration (RJ-04) sets apart for phase 2, and why (agreement A2).
+CALIBRATED_FOR_PHASE_2 = {
+    "map_cache_ttl": "the phase 2 map is an in-memory read of the leader tracker",
+}
+
+
 def test_native_example_keeps_the_phase_1_sections() -> None:
     native, ray = load_config(NATIVE), load_config(RAY)
-    shared = ("timeouts_ms", "limits", "admission", "collections", "api_keys", "fault_injection")
+    shared = ("limits", "admission", "collections", "api_keys", "fault_injection")
     for section in shared:
         assert getattr(native, section) == getattr(ray, section), section
+    calibrated = set(CALIBRATED_FOR_PHASE_2)
+    assert native.timeouts_ms.model_dump(exclude=calibrated) == ray.timeouts_ms.model_dump(
+        exclude=calibrated
+    )
+
+
+def test_local_file_equals_the_deployed_one_but_for_addresses_and_data_dir() -> None:
+    native, local = load_config(NATIVE), load_config(NATIVE.with_name("config.local.yaml"))
+    assert native.model_dump(exclude={"nodes", "storage"}) == local.model_dump(
+        exclude={"nodes", "storage"}
+    )
+    assert native.storage.model_dump(exclude={"data_dir"}) == local.storage.model_dump(
+        exclude={"data_dir"}
+    )
+
+
+def test_phase_2_gateway_reads_the_leaders_without_a_cached_copy() -> None:
+    cfg = load_config(NATIVE)
+    assert cfg.timeouts_ms.map_cache_ttl == 0
+    assert cfg.gateway.status_poll_ms <= 500
 
 
 def test_phase_1_files_still_validate_without_nodes() -> None:

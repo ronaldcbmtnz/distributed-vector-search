@@ -1,0 +1,7 @@
+{
+  "command": "load",
+  "vectors": 100000,
+  "seconds": 68.2394438629999,
+  "loaded": 100000,
+  "retried_items": 0
+}

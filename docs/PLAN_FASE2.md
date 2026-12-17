@@ -111,7 +111,9 @@ idéntico), así que nadie espera al otro para empezar.
 Mismo fichero para todos los nodos (`deploy/native/config.native.yaml`). Las secciones de F1
 (`timeouts_ms`, `limits`, `admission`, `collections`, `api_keys`, `fault_injection`) se
 mantienen **iguales**. Las nuevas son opcionales en el modelo, así que el YAML de F1 sigue
-validando.
+validando. **Excepción (RJ-04):** los plazos de `timeouts_ms` que la calibración fija aparte para
+F2, cada uno con su motivo en `tests/unit/test_config_native.py` (`CALIBRATED_FOR_PHASE_2`); hoy
+`map_cache_ttl` (0 en F2: el mapa es una lectura en memoria del seguimiento de líderes).
 
 ```yaml
 cluster:
@@ -1195,7 +1197,7 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
   del fallo, y con `native-delay` de 500 ms en las búsquedas de las 5 réplicas del shard 1 (inyector
   de J-14) los 2 `-m faults` pasan: parcial con `coverage` 0,875 y el shard 1 en `missing_shards`, y
   503 con `allow_partial=false`. **Hito H4 cumplido.**
-- [ ] **RJ-04** ★ — **Calibración de timeouts** con mediciones (R-16 y J-06): heartbeat, rango de
+- [x] **RJ-04** ★ — **Calibración de timeouts** con mediciones (R-16 y J-06): heartbeat, rango de
   elección, `attempt`, `write`, sondeo del gateway y S. Hecho cuando: **0 elecciones espurias**
   en carga normal sostenida y los valores justificados por escrito (D09, D11) (dep: RJ-02).
   Incluye recalibrar el objetivo de latencia de búsqueda (RNF-2 de la spec del contrato) en
@@ -1209,6 +1211,31 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
   líderes, y el camino de escritura (`coordinator/writes.py`) solo lo invalida con `not_leader`, no
   cuando el líder no responde; (2) en una partición, un gateway que aún cree en el líder aislado espera el plazo de
   escritura entero; (3) netem sobre un nodo retrasa también a su gateway (G8 lo supone sano).
+
+  Hecho con `experiments/rj04_calibration.{sh,py}` (clúster nuevo por medición, carga una vez y
+  mide durante un tiempo fijo), con los criterios fijados antes de medir; registro experimental en
+  `experiments/results/f2/rj04-calibration/`:
+  - **cambian dos valores, solo en F2:** `map_cache_ttl` 2000 → 0 (era la causa del failover de
+    3,5–3,7 s de la clase E: el líder nuevo a +0,97 s, los gateways lo sabían a +1,87 s y la
+    primera escritura entraba a +3,77 s; test con el clúster falso que falla con 2000) y
+    `status_poll_ms` 1000 → 500 (+1,0 punto de CPU por nodo en reposo; 250 ms costaba +2,9). El
+    acuerdo A2 gana una excepción declarada para los plazos calibrados aparte en F2;
+  - **se quedan:** latido 100 ms, elección [1000, 2000), RPC 500 ms (0 elecciones en 10 min de
+    carga sostenida, con la carga de la campaña y en la capacidad de búsqueda); `write` 2000 ms
+    (p99,9 de 611 ms con netem de 200 ms en el líder); `attempt` 120 ms (< 2 % de *hedges* por
+    debajo de la capacidad); S = 8 (S = 16 peor; S = 4 sin ventaja consistente);
+  - **RNF-2** pasa a "hasta 25 búsquedas/s con 100 000 vectores, p99 ≤ 200 ms y sin parciales"
+    (medido: 27,4/s con p99 167 ms; 22/s con 99 escrituras/s a la vez, p99 182 ms);
+  - **validación:** las 12 ejecuciones de RJ-05…RJ-07 repetidas con estos valores y archivadas en
+    lugar de las anteriores: 0 violaciones, 0 perdidas, cobertura completa; clase E de 3,5–3,7 s a
+    1,6–1,9 s y partición de 3,4/2,8 s a 1,8/2,0 s; ninguna elección de más;
+  - entrada (2): el plazo de escritura acota esa espera y se queda en 2 s por la medida con
+    netem; con el sondeo más rápido, el failover de la partición ya es 1,8–2,0 s. Entrada (3):
+    declarada en el registro (netem en un nodo es un "nodo lento" entero);
+  - **declarado para la Fase 3:** por encima de la capacidad casi cada llamada a un shard lanza
+    su *hedge* (7,2 por búsqueda con 8 clientes; acotado a uno por shard), sin romper G8 (F16/F17);
+    y en la carga masiva por lotes los seguidores rechazan miles de `AppendEntries` enviados de
+    forma optimista que llegan desordenados (ya pasaba; sin efecto en las garantías).
 
 ### 7.2 Dos fallos y recuperación (evidencia para el informe y la defensa)
 
@@ -1230,7 +1257,8 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
   líder: 1,3 s si cae el proceso storage (B, D), 1,6 s con proceso + nodo (F) y 3,5–3,7 s si caen
   dos nodos enteros (E); el resto de shards, < 0,3 s. Hallazgo para RJ-04: en E la elección tarda
   0,94 s, pero los gateways lo aprenden con el sondeo (1 s) y el coordinador sigue usando su copia
-  del mapa hasta que caduca (`map_cache_ttl`, 2 s).
+  del mapa hasta que caduca (`map_cache_ttl`, 2 s). **Repetidas tras RJ-04** (las 12 de RJ-05…RJ-07,
+  con los tiempos calibrados, en lugar de las anteriores): E en 1,6–1,9 s; ver la nota de RJ-04.
 - [x] **RJ-06** ★ — **Recuperación:** el nodo caído vuelve, se pone al día solo y queda listo; se
   mide el tiempo hasta `replica.ready` con el dataset grande · cubre: REQ-7.4 (dep: RJ-05).
 

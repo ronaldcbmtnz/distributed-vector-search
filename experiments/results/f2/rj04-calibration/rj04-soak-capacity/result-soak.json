@@ -1,0 +1,81 @@
+{
+  "command": "soak",
+  "vectors": 100000,
+  "writers": 2,
+  "searchers": 2,
+  "duration_s": 600.0,
+  "search": {
+    "searches": 13261,
+    "per_second": 22.1,
+    "outcomes": {
+      "ok": 13258,
+      "partial": 3
+    },
+    "partial_pct": 0.02,
+    "over_deadline_g8": 0,
+    "p50_ms": 87.49,
+    "p95_ms": 112.29,
+    "p99_ms": 181.82,
+    "p999_ms": 267.89,
+    "max_ms": 305.7
+  },
+  "writes": {
+    "ok": 59537
+  },
+  "p50_ms": 7.98,
+  "p95_ms": 73.74,
+  "p99_ms": 89.43,
+  "p999_ms": 386.53,
+  "max_ms": 566.98,
+  "writers_summary": {
+    "writes": {
+      "ok": 59537
+    },
+    "final_reads": {
+      "ok": 189,
+      "not_found": 11
+    },
+    "ids_touched": 200,
+    "load_s": 600.007,
+    "final_s": 0.619
+  },
+  "elections_by_status": 0,
+  "mono_start": 4212.033380779,
+  "mono_end": 4812.660295837,
+  "events": {
+    "total": {
+      "raft.election_started": 0,
+      "raft.leader_elected": 0,
+      "raft.pre_vote_started": 0,
+      "raft.stepped_down": 0,
+      "search.hedge": 1736,
+      "write.leadership_lost": 0,
+      "write.timeout": 0
+    },
+    "by_process": {
+      "gateway-n1": {
+        "search.hedge": 235
+      },
+      "gateway-n2": {
+        "search.hedge": 330
+      },
+      "gateway-n3": {
+        "search.hedge": 423
+      },
+      "gateway-n4": {
+        "search.hedge": 378
+      },
+      "gateway-n5": {
+        "search.hedge": 370
+      }
+    }
+  },
+  "checker": {
+    "ok": true,
+    "violations": 0,
+    "writes": {
+      "ok": 59537
+    },
+    "final_reads": 200
+  }
+}

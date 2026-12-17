@@ -85,24 +85,27 @@ alguno.
 
 **Evidencia por clase.** Cada clase se ejecutó en el despliegue real (Compose de 5 nodos con el
 nodo Raft), con carga de 8 clientes del SDK repartidos entre los 5 gateways, una sonda de
-escritura por shard y el checker de historias al final (RJ-05 a RJ-07; detalle y registro
-experimental en `experiments/results/f2/rj05-07-summary/`). En todas: **0 violaciones del checker,
-0 escrituras confirmadas perdidas y todas las búsquedas de la ventana del fallo con cobertura
-completa**.
+escritura por shard y el checker de historias al final (RJ-05 a RJ-07, con los tiempos
+calibrados en RJ-04; detalle y registro experimental en `experiments/results/f2/rj05-07-summary/`).
+En todas: **0 violaciones del checker, 0 escrituras confirmadas perdidas y todas las búsquedas de
+la ventana del fallo con cobertura completa**; y ninguna elección más que una por shard que perdió
+su líder.
 
 | Clase | Par ejecutado | Shards que perdieron su líder | Escrituras de esos shards de nuevo aceptadas tras | Resto de shards |
 |---|---|---|---|---|
 | A | gateways de n2 y n4 | 0 | — | 0,08 s |
-| B | storage del líder de s1 + gateway de otro nodo | 2 | 1,3 s | 0,08 s |
-| C | storage de dos nodos que no lideraban nada | 0 | — | 0,17 s |
-| D | storage del líder y de un seguidor de s0 | 5 | 1,3 s | 0,15 s |
-| E | nodos n1 y n2; nodos del líder y de un seguidor de s0 | 6 y 7 | 3,7 y 3,5 s | ≤ 0,3 s |
-| F | gateway de n1 + nodo n3; storage del líder de s1 + otro nodo | 0 y 4 | — y 1,6 s | ≤ 0,1 s |
-| P | particiones 2\|3 de 15 s (dos) | 6 y 1 (aislados) | 3,4 y 2,8 s | — |
+| B | storage del líder de s1 + gateway de otro nodo | 3 | 1,1 s | 0,09 s |
+| C | storage de dos nodos que no lideraban nada | 0 | — | 0,11 s |
+| D | storage del líder y de un seguidor de s0 | 4 | 1,5 s | 0,23 s |
+| E | nodos n1 y n2; nodos del líder y de un seguidor de s0 | 4 y 4 | 1,9 y 1,6 s | ≤ 0,3 s |
+| F | gateway de n1 + nodo n3; storage del líder de s1 + otro nodo | 0 y 4 | — y 1,4 s | ≤ 0,3 s |
+| P | particiones 2\|3 de 15 s (dos) | 7 y 4 (aislados) | 1,8 y 2,0 s | — |
 
-Los tiempos son los que ve un cliente: incluyen la elección (≈ 1 s), lo que tarda el gateway en
-aprender el líder nuevo y, en E, la caducidad de su copia del mapa de shards (2 s, a calibrar en
-RJ-04). Todos quedan muy por debajo del techo declarado (`T_FAILOVER` ≤ 10 s). En la partición,
+Los tiempos son los que ve un cliente: incluyen la elección (≈ 1 s) y lo que tarda el gateway en
+aprender el líder nuevo (por la pista `not_leader` si el líder viejo sigue vivo; si no, por el
+sondeo de `Status`, cada 0,5 s). Antes de la calibración (RJ-04) la clase E tardaba 3,5–3,7 s:
+el gateway usaba además una copia del mapa de shards con caducidad de 2 s y seguía escribiendo al
+líder muerto. Todos quedan muy por debajo del techo declarado (`T_FAILOVER` ≤ 10 s). En la partición,
 además: la minoría no confirma nada, sus réplicas no inician elecciones (solo pre-votos), una
 lectura `strong` por un gateway de la minoría da 503 (nunca datos atrasados), las `eventual` y
 las búsquedas se siguen sirviendo, y al reparar las entradas sin confirmar se truncan en menos de

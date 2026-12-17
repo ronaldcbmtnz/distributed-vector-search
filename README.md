@@ -507,8 +507,10 @@ licencia al código del proyecto.
 - En la Fase 2 el log de Raft no se compacta y no hay snapshots: crece con cada escritura y un
   nodo que arranca vuelve a aplicarlo entero (con 132 000 entradas, listo en 2,5 s). Es una
   decisión registrada en el informe de arquitectura.
-- Los plazos de Raft de `deploy/native/config.native.yaml` (latido de 100 ms, elección entre 1 y
-  2 s) aún no están calibrados con mediciones.
+- Los plazos de `deploy/native/config.native.yaml` están calibrados (RJ-04) para esta máquina:
+  5 contenedores en un mismo anfitrión, que comparten CPU. La capacidad de búsqueda con 100 000
+  vectores es ~25 búsquedas/s sin parciales (índice exacto en Python); por encima, las respuestas
+  llegan dentro del plazo marcadas como parciales.
 - El canal gRPC interno no usa TLS ni autenticación: supone una red interna de confianza.
   `config.native.yaml` deja activos los ganchos de fallos (`Admin`), pensados solo para
   desarrollo y experimentos, y sus claves de API son de prueba.

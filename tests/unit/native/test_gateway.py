@@ -114,6 +114,56 @@ async def test_a_leader_change_is_followed(env: tuple[FakeCluster, httpx.AsyncCl
     assert put.status_code == 200, put.text
 
 
+@pytest.mark.parametrize(("map_cache_ttl", "follows"), [(None, True), (2000, False)])
+async def test_writes_follow_a_dead_leader_s_successor_within_one_poll(
+    map_cache_ttl: int | None, follows: bool
+) -> None:
+    """RJ-04: a leader that dies leaves no `not_leader` hint, so the gateway learns its successor
+    only from the Status poll. With the deployed timeouts (`map_cache_ttl` 0) a write reaches the
+    new leader about one poll later; with the phase 1 value (2000 ms, the cause of the 3.5 s
+    failover of class E in RJ-05) the coordinator keeps sending to the dead one."""
+    deployed = load_config(ROOT / "deploy" / "native" / "config.native.yaml")
+    fake = FakeCluster({n: "127.0.0.1:0" for n in NODES}, 2, load_config(LOCAL).collection_specs)
+    await fake.start()
+    base = config_for(fake)
+    ttl = deployed.timeouts_ms.map_cache_ttl if map_cache_ttl is None else map_cache_ttl
+    config = base.model_copy(
+        update={
+            "gateway": base.gateway.model_copy(
+                update={"status_poll_ms": deployed.gateway.status_poll_ms}
+            ),
+            "timeouts_ms": base.timeouts_ms.model_copy(update={"map_cache_ttl": ttl}),
+        }
+    )
+    app = build_app(config, node_id="n2", configure_logging=False)
+    vid = id_in_shard(0)
+    try:
+        async with app.router.lifespan_context(app):
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://gw") as client:
+
+                async def put(request_id: str) -> int:
+                    body = {"vector": vector(), "metadata": {}, "request_id": request_id}
+                    path = f"/v1/collections/demo/vectors/{vid}"
+                    return (await client.put(path, json=body, headers=RW)).status_code
+
+                assert await put("before") == 200  # the coordinator now holds a map: n1 leads
+                old = fake.leader(0)
+                await fake.stop_node(old)  # dies without naming anyone
+                fake.set_leader(0, next(n for n in NODES if n != old))
+                budget_s = 2 * deployed.gateway.status_poll_ms / 1000  # 1 s: half the old TTL
+                deadline = asyncio.get_running_loop().time() + budget_s
+                accepted = False
+                attempt = 0
+                while not accepted and asyncio.get_running_loop().time() < deadline:
+                    attempt += 1
+                    accepted = await put(f"after-{attempt}") == 200
+                    await asyncio.sleep(0.02)
+                assert accepted is follows
+    finally:
+        await fake.stop()
+
+
 async def test_health_follows_the_latest_poll(env: tuple[FakeCluster, httpx.AsyncClient]) -> None:
     fake, client = env
 

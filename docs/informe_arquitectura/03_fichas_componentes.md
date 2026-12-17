@@ -102,13 +102,15 @@ el cliente lo aparta y usa otro. Con los 5 gateways caídos agota sus reintentos
 | **Salidas** | Respuestas del contrato; `Write`, `Search`, `Get` y `Status` hacia los storage; logs JSON y métricas. |
 | **Estado que posee** | Solo caché, volátil y no autoritativa: quién lidera cada shard (término incluido) y la sospecha local sobre réplicas que no responden. Nada que se pierda al reiniciar. |
 | **Dependencias** | Los 5 storage (le basta, por shard, una réplica para leer y el líder para escribir); la configuración. |
-| **Protocolo** | HTTP/JSON hacia fuera; gRPC (A3) hacia dentro, un canal por nodo con reconexión de 0,1 s a 1 s y keepalive HTTP/2 (ping cada 1 s: una conexión que una partición dejó muerta se cierra y se rehace en ~2 s). Plazos: búsqueda `deadline_ms` (300 ms por defecto, de 50 a 5000); por intento `timeouts_ms.attempt` (120 ms); escritura `timeouts_ms.write` (2000 ms); sondeo de líderes `gateway.status_poll_ms` (1000 ms); sospecha de una réplica `timeouts_ms.suspect_ttl` (2000 ms). |
+| **Protocolo** | HTTP/JSON hacia fuera; gRPC (A3) hacia dentro, un canal por nodo con reconexión de 0,1 s a 1 s y keepalive HTTP/2 (ping cada 1 s: una conexión que una partición dejó muerta se cierra y se rehace en ~2 s). Plazos: búsqueda `deadline_ms` (300 ms por defecto, de 50 a 5000); por intento `timeouts_ms.attempt` (120 ms); escritura `timeouts_ms.write` (2000 ms); sondeo de líderes `gateway.status_poll_ms` (500 ms); sospecha de una réplica `timeouts_ms.suspect_ttl` (2000 ms); el coordinador lee el seguimiento de líderes sin copia con caducidad (`timeouts_ms.map_cache_ttl` = 0). Valores calibrados en RJ-04 (§2.1). |
 
 **Cómo toma decisiones:**
 - **A quién escribe.** Al líder del shard según su caché. Si la réplica responde `not_leader` con
   una pista de un término mayor, actualiza la caché y reintenta (`gateway.leader_retry`, 1 vez).
   Sin líder conocido, prueba el nodo `s mod 5`. Si el plazo vence, devuelve 504: resultado
-  desconocido (A4).
+  desconocido (A4). Un líder que muere no deja pista: el gateway sigue recibiendo 503 de él hasta
+  que el sondeo (cada 500 ms) le trae al nuevo, y desde ese momento escribe allí (RJ-04 quitó la
+  copia del mapa que lo retrasaba hasta 2 s más).
 - **A quién lee.** `eventual`, a cualquier réplica lista; `read_your_writes`, a una que haya
   aplicado el token, y si va atrasada redirige al líder sin esperar; `strong`, al líder, que
   confirma su liderazgo con una mayoría antes de leer.
@@ -368,10 +370,10 @@ ninguna réplica a tiempo aparece en `missing_shards`, o 503 con `allow_partial:
   las distancias dimensión a dimensión, para que sean bit a bit iguales en todas las réplicas, y
   solo libera el GIL dentro de cada operación de NumPy: en la práctica, las búsquedas de un nodo
   se calculan en serie. Con 100 000 vectores, una búsqueda dentro de la réplica tarda p99 11 ms y
-  el clúster se satura en ~30–35 búsquedas/s. Por encima, el contrato degrada como promete:
-  parciales marcados dentro del plazo, sin elecciones ni escrituras perdidas. El objetivo de
-  latencia se recalibra en RJ-04 en búsquedas/s. Las escrituras de una réplica esperan detrás
-  de sus búsquedas (y al revés).
+  el clúster de 5 contenedores da hasta ~27 búsquedas/s sin parciales y ~34 con alguno (RJ-04);
+  el objetivo declarado es 25 búsquedas/s con p99 ≤ 200 ms (§1.6). Por encima, el contrato
+  degrada como promete: parciales marcados dentro del plazo, sin elecciones ni escrituras
+  perdidas. Las escrituras de una réplica esperan detrás de sus búsquedas (y al revés).
 
 **Fallo propio:**
 - **Reinicio.** El estado se reconstruye aplicando el log desde el principio; hasta alcanzar al
