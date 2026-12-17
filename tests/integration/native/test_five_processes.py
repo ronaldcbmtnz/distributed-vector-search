@@ -202,6 +202,12 @@ async def test_a_restarted_node_recovers_from_disk_catches_up_and_gets_ready(
     ]
     assert {e["shard"] for e in ready} == set(range(SHARDS))
     assert all(e["recovery_ms"] >= 0 for e in ready)
+    restarted = [
+        e
+        for e in cluster.events(victim, "replica.not_ready")
+        if e["incarnation"] == started[1]["incarnation"]
+    ]
+    assert all(e["torn_tail_bytes"] >= 0 for e in restarted)  # a torn last append is visible
 
     for vid, res in {**before, **while_down}.items():  # its own copy has everything
         got = await cluster.transport.get(

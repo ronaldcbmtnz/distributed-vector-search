@@ -308,4 +308,7 @@ conectados**. El **rendimiento** son objetivos medidos.
 | Un cliente sigue teniendo punto de entrada | Liveness | ≤ 2 gateways caídos | `test_gateway_failover.py`; `test_client_failover.py` |
 | Un componente que vuelve se pone al día solo | Liveness | Su disco intacto | `test_five_processes.py::test_a_restarted_node_recovers_from_disk_catches_up_and_gets_ready`; §3.5 |
 | El lado de 3 de una partición sigue escribiendo; el de 2 solo sirve `eventual` | Liveness | Partición 3 \| 2 | `test_five_processes.py::test_partition_2_3_minority_commits_nothing_and_the_heal_converges`; campaña (§5) |
-| Latencia de búsqueda y de escritura, capacidad en búsquedas por segundo, visibilidad `eventual` | Rendimiento | Carga y tamaño de datos declarados | **Pendiente:** se fija con las mediciones de la calibración (RJ-04) |
+| Escritura: p99 49 ms con 8 clientes (984 escrituras/s) | Rendimiento | 5 procesos locales, 100 000 vectores de dimensión 128, `fsync` | `make perf-native` (R-16); se recalibra en el Compose (RJ-04) |
+| Búsqueda: ~30–35 búsquedas/s de capacidad con 100 000 vectores (p99 ≈ 100 ms con 2 clientes); por encima, parciales marcados dentro del plazo, sin elecciones ni escrituras perdidas | Rendimiento | Ídem; el límite es el índice exacto en Python (D12) | `make perf-native` (R-16); el objetivo se reescribe en búsquedas/s en RJ-04 |
+| `T_FAILOVER` de un shard cuyo líder cae: 1,1–1,6 s (techo declarado: 10 s) | Rendimiento | `kill -9` del proceso del líder | R-15 (local) y RJ-01 (Compose, `experiments/results/f2/f2-rj01-kill9/`) |
+| Un nodo reiniciado con 132 000 entradas está listo en 2,5 s | Rendimiento | Ídem que la escritura | `make perf-native` (R-16) |

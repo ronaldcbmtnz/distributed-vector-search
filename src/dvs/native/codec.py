@@ -56,6 +56,11 @@ from dvs.native.raft.messages import AppendReply, AppendRequest, VoteReply, Vote
 
 VERSION = 1
 NOOP_COMMAND = b""  # the empty command a newly elected leader appends (A3)
+#: gRPC metadata key with the node_id an internal call is addressed to (A3). A node refuses a
+#: call addressed to another node: addresses are names resolved to IPs, and Docker gives a
+#: restarted container whatever IP is free, maybe another node's old one. Without this check a
+#: reply of n1 could be counted as n2's (a vote or a copy counted twice).
+DESTINATION_HEADER = "dvs-to"
 
 #: Per-op outcome of a write (same as dvs.coordinator.transport.WriteOutcome).
 WriteOutcome = WriteResult | DVSError

@@ -138,9 +138,8 @@ async def test_kill_9_mid_writes_recovers_catches_up_and_the_checker_finds_nothi
         for client in clients:
             await client.aclose()
 
-    # it recovered its log from disk, not from the others (events() goes file by file, and the
-    # files are named by pid: order the two starts by time)
-    started = sorted(cluster.events(victim, "storage.started"), key=lambda e: e["mono"])
+    # it recovered its log from disk, not from the others
+    started = cluster.events(victim, "storage.started")  # in time order
     assert len(started) == 2, started
     assert started[0]["recovered_entries"] == 0, started[0]  # a fresh cluster
     assert started[1]["recovered_entries"] > 0, started[1]

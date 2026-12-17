@@ -11,6 +11,10 @@ leader retransmits on its next heartbeat, a candidate on its next election (REQ-
   value of its own `Raft` servicer (node/server.py).
 - At most `max_in_flight` requests per peer are pending; more are dropped at once (D13: every
   queue is bounded). A dead peer fails fast (UNAVAILABLE) or by deadline, so this rarely fills.
+- Every call names its destination (metadata `dvs-to`, A3). A node that is not the destination
+  refuses it (FAILED_PRECONDITION): the peer's name resolved to another node's address, as when
+  Docker restarts two containers and gives each the other's old IP. The channel is then dropped
+  and made again, which resolves the name again. Without this, a reply of n1 was counted as n2's.
 """
 
 from __future__ import annotations
@@ -54,6 +58,7 @@ class GrpcPeerBus:
         self.sent: Counter[str] = Counter()
         self.failed: Counter[str] = Counter()  # RPC error, deadline or unreadable reply
         self.dropped: Counter[str] = Counter()  # over max_in_flight: never sent
+        self.misaddressed: Counter[str] = Counter()  # answered by another node (stale address)
         self._streak: dict[str, int] = {}  # consecutive failures per peer (for the logs)
 
     def register(self, replica: ShardReplica) -> None:
@@ -100,20 +105,28 @@ class GrpcPeerBus:
 
     async def _call(self, shard: int, peer: str, body: VoteRequest | AppendRequest) -> None:
         reply: VoteReply | AppendReply
+        to = ((codec.DESTINATION_HEADER, peer),)
         try:
             stub = self._stub(peer)
             if isinstance(body, VoteRequest):
                 raw = await stub.RequestVote(
-                    codec.encode_vote_request(shard, body), timeout=self.rpc_timeout_s
+                    codec.encode_vote_request(shard, body), timeout=self.rpc_timeout_s, metadata=to
                 )
                 reply = codec.decode_vote_reply(raw)
             else:
                 raw = await stub.AppendEntries(
-                    codec.encode_append_request(shard, body), timeout=self.rpc_timeout_s
+                    codec.encode_append_request(shard, body),
+                    timeout=self.rpc_timeout_s,
+                    metadata=to,
                 )
                 reply = codec.decode_append_reply(raw)
         except (grpc.aio.AioRpcError, CodecError) as e:
             self._failed(peer, shard, e)
+            if (
+                isinstance(e, grpc.aio.AioRpcError)
+                and e.code() == grpc.StatusCode.FAILED_PRECONDITION
+            ):
+                await self._reset(peer, e)
             return
         finally:
             self._in_flight[peer] -= 1
@@ -134,6 +147,19 @@ class GrpcPeerBus:
             self._channels[peer] = channel
             stub = self._stubs[peer] = pb_grpc.RaftStub(channel)
         return stub
+
+    async def _reset(self, peer: str, error: grpc.aio.AioRpcError) -> None:
+        """`peer`'s address now reaches another node: drop the channel, so the next call makes a
+        new one and resolves the name again (A3, `codec.DESTINATION_HEADER`)."""
+        self.misaddressed[peer] += 1
+        channel = self._channels.pop(peer, None)
+        self._stubs.pop(peer, None)
+        log.warning(
+            "the peer's address reached another node: reconnecting",
+            extra={"event": "raft.peer_misaddressed", "peer": peer, "detail": error.details()},
+        )
+        if channel is not None:
+            await channel.close()
 
     def _failed(self, peer: str, shard: int, error: Exception) -> None:
         """A lost message. Logged once per streak of failures to that peer (and its end in

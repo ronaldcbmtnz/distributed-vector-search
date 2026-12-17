@@ -298,7 +298,13 @@ lo comprobamos**.
   - El tiempo **monotónico** solo se usa para timeouts y latencias; el de pared, solo para
     que los logs sean legibles.
   - En el informe: *"la corrección no depende de relojes físicos"*.
-- **Comprobación:** tests de que un líder con término viejo no logra confirmar nada.
+- **La identidad no es la dirección (2026-12-17).** Un nodo se nombra por `node_id`, y su
+  dirección (`n2:7000`) se resuelve a una IP que puede cambiar: Docker da a un contenedor
+  reiniciado la IP libre, quizá la vieja de otro nodo. Por eso cada llamada interna lleva el
+  `node_id` de destino y el receptor rechaza la que no es para él. Sin esto, el líder llegó a
+  contar la respuesta de n1 como de n2 (encontrado en la campaña de Docker; ver REQ-4.8).
+- **Comprobación:** tests de que un líder con término viejo no logra confirmar nada, y de que una
+  llamada dirigida a otro nodo se rechaza y no se cuenta.
 
 ### D07 — Idempotencia: `request_id` obligatorio y deduplicación replicada ✅
 

@@ -45,16 +45,18 @@ def test_writers_then_final_strong_reads_pass_the_checker(stub_url: str, tmp_pat
         run_id="t",
         clients=2,
         ids=5,
-        duration_s=5.0,
+        duration_s=10.0,
         delete_ratio=0.2,
         timeout_s=2.0,
         stop_file=stop,
     )
-    timer = threading.Timer(0.8, stop.touch)  # a fault script ends the load phase this way
+    # a fault script ends the load phase this way. 3 s: on Windows a refused connection to
+    # 127.0.0.1:1 takes ~2.1 s (SYN retries), so a shorter phase may confirm no write there
+    timer = threading.Timer(3.0, stop.touch)
     timer.start()
     summary = sdk_writers.run_writers(cfg)
     timer.cancel()
-    assert summary.load_s < 4.0 and summary.writes["ok"] > 10
+    assert summary.load_s < 8.0 and summary.writes["ok"] > 10  # ended by the stop file
     assert summary.final_reads["failed"] == 0
     assert summary.final_reads["ok"] + summary.final_reads["not_found"] == summary.ids_touched
     files = sorted(out.glob("history-*.jsonl"))

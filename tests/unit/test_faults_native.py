@@ -216,6 +216,8 @@ def test_up_to_two_failed_components_are_allowed(
     [
         ["node-kill:n1", "node-kill:n2", "node-pause:n3"],
         ["partition:n1,n2|n3,n4,n5", "node-kill:n3"],
+        ["partition:n1|n2|n3,n4,n5", "node-kill:n3"],  # 3 groups: n1 and n2 are both cut off
+        ["partition:n1,n2|n3,n4|n5"],  # no group has a majority
         ["proc-kill:n1/storage", "proc-kill:n2/storage", "proc-kill:n3/gateway"],
     ],
 )

@@ -42,7 +42,7 @@ reparto de liderazgos asignado de antemano.
 
 | Nodo | Procesos | Puertos | Disco |
 |---|---|---|---|
-| `n1`…`n5`, un contenedor cada uno | supervisor; gateway; storage con las réplicas `s0`…`s7` | gateway `8080`, publicado solo en `127.0.0.1:8081`…`8085`; storage `7000`, solo en la red interna | volumen propio en `/data`: por shard `s{k}/raft.log`, `hardstate.json` y `snapshot.bin` |
+| `n1`…`n5`, un contenedor cada uno | supervisor; gateway; storage con las réplicas `s0`…`s7` | gateway `8080`, publicado solo en `127.0.0.1:8081`…`8085`; storage `7000`, solo en la red interna | volumen propio en `/data`: por shard `s{k}/raft.log` y `hardstate.json` (sin snapshots: el log no se compacta) |
 
 **Canales:**
 
@@ -51,26 +51,27 @@ reparto de liderazgos asignado de antemano.
 | Cliente → gateway | SDK, CLI o HTTP → **cualquiera** de los 5 gateways | HTTP/JSON con API key | Las operaciones del contrato (§1.2), `/v1/health`, `/v1/metrics`, `/v1/admin/status` |
 | Gateway → storage | El gateway de un nodo → el storage de **los 5** nodos | gRPC, servicio `ShardNode` | `Write`: un lote de escrituras de un shard, al líder. `Search`: la búsqueda de un shard, a una réplica, con nivel de consistencia y token. `Get`: un id, con nivel y token. `Status`: rol, término, líder conocido y posiciones de cada réplica del nodo |
 | Storage ↔ storage | Las 5 réplicas de cada shard (8 grupos Raft independientes) | gRPC, servicio `Raft` | `RequestVote` (también la ronda de pre-voto) y `AppendEntries` (entradas y heartbeats) |
-| Operador → storage | `python -m dvs.native.faults` dentro de un nodo | gRPC, servicio `Admin` | `InjectDelay`, `DropPeers`, `ClearFaults`: solo para experimentos, con `fault_injection.enabled` |
+| Operador → storage | `python -m dvs.native.faults` dentro de un nodo | gRPC, servicio `Admin` | `InjectDelay` y `ClearFaults` (`DropPeers` solo lo usan los tests locales sin Docker): solo para experimentos, con `fault_injection.enabled` |
 
 Todos los mensajes internos están definidos en `proto/dvs/v1/internal.proto` y llevan un campo de
 versión; el codec (`src/dvs/native/codec.py`) traduce entre ellos y el modelo del núcleo. Los
 vectores viajan como bytes `float32` little-endian.
 
-**Plazos de cada canal.** Ninguna espera remota es ilimitada. Los valores son los de
-`deploy/native/config.native.yaml` y se fijan con las mediciones de la calibración (RJ-04); la
-tabla dice qué hace cada uno:
+**Plazos de cada canal.** Ninguna espera remota es ilimitada. Los valores son los actuales de
+`deploy/native/config.native.yaml` y del SDK; con ellos se midió el rendimiento de R-16 (0
+elecciones en 5 minutos de carga mixta) y se revisan con las mediciones de la calibración
+(RJ-04). La tabla dice qué hace cada uno al vencer:
 
 | Plazo | Canal | Qué pasa cuando vence | Valor |
 |---|---|---|---|
-| `deadline_ms` de la búsqueda | Cliente → gateway | El gateway responde con los shards que tenga, marcando los que faltan (G8) | Pendiente de la calibración |
-| Timeout de petición del SDK | Cliente → gateway | El SDK reintenta con el mismo `request_id`; si el gateway no contestó, lo aparta durante un enfriamiento creciente y prueba otro | Pendiente de la calibración |
-| Plazo por intento (`attempt`) | Gateway → storage | La búsqueda de ese shard se repite en otra réplica (*hedge*); gana la primera respuesta | Pendiente de la calibración |
-| Plazo de escritura (`write`) | Gateway → storage | 504: resultado desconocido, que el cliente resuelve reintentando (G2) | Pendiente de la calibración |
-| Sondeo de `Status` | Gateway → storage | El gateway actualiza a qué réplica lidera cada shard; entre sondeos, una respuesta `not_leader` con pista lo corrige al momento | Pendiente de la calibración |
-| Heartbeat | Storage ↔ storage | El líder manda `AppendEntries` aunque no haya entradas, para que los seguidores no lo den por caído | Pendiente de la calibración |
-| Timeout de elección (aleatorio en un rango) | Storage ↔ storage | Un seguidor que no oye al líder hace una ronda de pre-voto y, si una mayoría lo apoya, convoca una elección | Pendiente de la calibración |
-| Plazo por RPC de Raft | Storage ↔ storage | La llamada se da por perdida; el líder reintentará con el siguiente heartbeat | Pendiente de la calibración |
+| `deadline_ms` de la búsqueda | Cliente → gateway | El gateway responde con los shards que tenga, marcando los que faltan (G8) | 300 ms por defecto (el cliente elige entre 50 y 5000) |
+| Timeout de petición del SDK | Cliente → gateway | El SDK reintenta con el mismo `request_id`; si el gateway no contestó, lo aparta durante un enfriamiento creciente y prueba otro | 5 s; hasta 3 reintentos con espera de 0,05 a 1 s; enfriamiento de 1 a 10 s |
+| Plazo por intento (`attempt`) | Gateway → storage | La búsqueda de ese shard se repite en otra réplica (*hedge*); gana la primera respuesta | 120 ms |
+| Plazo de escritura (`write`) | Gateway → storage | 504: resultado desconocido, que el cliente resuelve reintentando (G2) | 2000 ms |
+| Sondeo de `Status` | Gateway → storage | El gateway actualiza a qué réplica lidera cada shard; entre sondeos, una respuesta `not_leader` con pista lo corrige al momento | cada 1000 ms |
+| Heartbeat | Storage ↔ storage | El líder manda `AppendEntries` aunque no haya entradas, para que los seguidores no lo den por caído | cada 100 ms (2 *ticks* de 50 ms) |
+| Timeout de elección (aleatorio en un rango) | Storage ↔ storage | Un seguidor que no oye al líder hace una ronda de pre-voto y, si una mayoría lo apoya, convoca una elección | aleatorio en [1000, 2000) ms |
+| Plazo por RPC de Raft | Storage ↔ storage | La llamada se da por perdida; el líder reintentará con el siguiente heartbeat | 500 ms |
 
 ## 2.2 Qué hacía Ray y quién lo hace ahora
 
@@ -81,7 +82,7 @@ que además registra qué hacía Ray realmente, medido con una sonda.
 | Responsabilidad que asumía Ray | Quién la asume ahora | Cómo, y dónde está en el código |
 |---|---|---|
 | **Ejecución remota** (métodos de actor con `.remote()`) | gRPC explícito | Llamadas unarias gateway → storage (`src/dvs/native/transport.py`) y entre réplicas (`src/dvs/native/node/grpc_bus.py`); servidor en `src/dvs/native/node/server.py` |
-| **Worker con estado** (actor `ShardReplica` en memoria) | El proceso storage de cada nodo | Una `ShardReplica` por shard (`src/dvs/native/replica.py`), con su log durable (`persistence/file_store.py`) y snapshot local opcional (`persistence/snapshot.py`) |
+| **Worker con estado** (actor `ShardReplica` en memoria) | El proceso storage de cada nodo | Una `ShardReplica` por shard (`src/dvs/native/replica.py`), con su log durable (`src/dvs/native/persistence/file_store.py`); al reiniciar, el estado se reconstruye reaplicando ese log (no hay snapshot local, §6) |
 | **Directorio** (actores con nombre en el GCS) | Configuración estática | La lista de nodos y direcciones es la misma en todos (`nodes` en `config.native.yaml`, `src/dvs/config.py`); el líder de cada shard se aprende con `Status` y con las pistas `not_leader` (`src/dvs/native/leaders.py`) |
 | **Quién manda en cada shard** (primario fijo elegido al arrancar por el actor `Catalog`; no cambiaba nunca) | Elección de Raft por shard | `src/dvs/native/raft/node.py`: términos, votos con pre-voto, y renuncia del líder que pierde la mayoría (*check quorum*); un líder por término (§3.4) |
 | **Replicación** (el primario reenviaba en memoria a los backups) | Log de Raft persistente | Una escritura se confirma cuando está guardada con `fsync` en 3 de 5 réplicas (§3.4, §3.6) |

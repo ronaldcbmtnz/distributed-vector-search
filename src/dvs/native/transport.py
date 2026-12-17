@@ -219,8 +219,18 @@ class GrpcShardTransport:
             stub = self._stubs[node] = pb_grpc.ShardNodeStub(channel)
         rpc = getattr(stub, method)
         try:
-            return await rpc(request, timeout=timeout_s)
+            return await rpc(
+                request, timeout=timeout_s, metadata=((codec.DESTINATION_HEADER, node),)
+            )
         except grpc.aio.AioRpcError as e:  # a cancelled await propagates: grpc.aio cancels the RPC
+            if e.code() == grpc.StatusCode.FAILED_PRECONDITION:
+                # `node`'s address reached another node (a restarted container took its old IP),
+                # which refused the call without doing anything: reconnect, resolving the name
+                # again, and report the replica unreachable (never "unknown": nothing ran).
+                self._stubs.pop(node, None)
+                if node in self._channels:
+                    await self._channels.pop(node).close()
+                raise ReplicaUnreachable(target, e.details() or "misaddressed") from e
             raise _rpc_error(target, e, write=write) from e
 
     def _redirect(
