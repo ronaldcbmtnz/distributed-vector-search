@@ -502,12 +502,10 @@ licencia al código del proyecto.
 - El stub es un proceso único y no permite probar distribución, pérdida de shards ni respuestas
   parciales.
 - Las propiedades de recuperación y degradación de red requieren ejecutar los escenarios contra
-  el clúster real (el Compose Ray en la Fase 1, el nativo con `DVS_STORAGE_IMPL=real` en la
-  Fase 2).
-- El Compose de la Fase 2 arranca por defecto el storage falso, que no replica: para Raft hay que
-  usar `DVS_STORAGE_IMPL=real`.
-- La réplica de la Fase 2 todavía no toma snapshots: el log crece sin compactarse y un nodo que
-  arranca vuelve a aplicar el log entero.
+  el clúster real (el Compose Ray en la Fase 1, el nativo en la Fase 2; no el storage falso).
+- En la Fase 2 el log de Raft no se compacta y no hay snapshots: crece con cada escritura y un
+  nodo que arranca vuelve a aplicarlo entero (con 132 000 entradas, listo en 2,5 s). Es una
+  decisión registrada en el informe de arquitectura.
 - Los plazos de Raft de `deploy/native/config.native.yaml` (latido de 100 ms, elección entre 1 y
   2 s) aún no están calibrados con mediciones.
 - El canal gRPC interno no usa TLS ni autenticación: supone una red interna de confianza.

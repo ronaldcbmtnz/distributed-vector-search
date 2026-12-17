@@ -8,7 +8,7 @@
 > 3. Proceso de almacenamiento (nodo)
 > 4. Réplica de shard: módulo de consenso (Raft)
 > 5. Réplica de shard: máquina de estados (`ShardCore` + dedup)
-> 6. Almacenamiento persistente (log + estado de Raft + snapshots)
+> 6. Almacenamiento persistente (log + estado de Raft)
 > 7. Configuración de clúster (bootstrap)
 >
 > Herramientas de verificación (fuera del runtime, pero se describen): inyector de fallos y
@@ -401,11 +401,11 @@ ninguna réplica a tiempo aparece en `missing_shards`, o 503 con `allow_partial:
 
 | Campo | Contenido |
 |---|---|
-| **Responsabilidad** | Guardar el estado de Raft de cada réplica de forma que nada devuelto como guardado se pierda en un crash: el log de entradas y el estado duro (término y voto). Opcionalmente, un snapshot local que acelera el arranque. |
-| **Ubicación** | Dentro del proceso storage, una instancia por réplica: `FileLogStore` ([`persistence/file_store.py`](../../src/dvs/native/persistence/file_store.py)), que cumple la interfaz `RaftLogStore` (A5), y `SnapshotStore` ([`persistence/snapshot.py`](../../src/dvs/native/persistence/snapshot.py)). En disco, `<data_dir>/s{shard}/`. |
+| **Responsabilidad** | Guardar el estado de Raft de cada réplica de forma que nada devuelto como guardado se pierda en un crash: el log de entradas y el estado duro (término y voto). No hay snapshot local: el log no se compacta (§6). |
+| **Ubicación** | Dentro del proceso storage, una instancia por réplica: `FileLogStore` ([`persistence/file_store.py`](../../src/dvs/native/persistence/file_store.py)), que cumple la interfaz `RaftLogStore` (A5). En disco, `<data_dir>/s{shard}/`. |
 | **Entradas** | Del hilo de disco de la réplica: `append`, `truncate_from`, `save_hard_state` y, al arrancar, `load`. |
 | **Salidas** | El estado recuperado al arrancar (estado duro y entradas) o `CorruptLogError`. |
-| **Estado que posee** | Durable: `raft.log` (registros `[longitud u32 · CRC32 u32 · índice u64 · término u64 · comando]`, little-endian), `hardstate.json` y `snapshot.bin`. Es autoritativo sobre la copia de **su** réplica; lo confirmado lo decide el grupo (§3.4). |
+| **Estado que posee** | Durable: `raft.log` (registros `[longitud u32 · CRC32 u32 · índice u64 · término u64 · comando]`, little-endian) y `hardstate.json`. Es autoritativo sobre la copia de **su** réplica; lo confirmado lo decide el grupo (§3.4). |
 | **Dependencias** | El sistema de archivos local y su `fsync`. |
 | **Protocolo** | Llamadas síncronas que vuelven solo cuando lo escrito es durable: **un `fsync` por llamada**, no por entrada (`storage.fsync`, activado). `hardstate.json` se reemplaza de forma atómica: archivo temporal, `fsync`, `rename` y `fsync` del directorio. |
 
@@ -415,18 +415,17 @@ ninguna réplica a tiempo aparece en `missing_shards`, o 503 con `allow_partial:
   la corta en disco y sigue (nunca se devolvió como guardada). Si después del registro dañado
   hay registros válidos, es **corrupción**: lanza `CorruptLogError` y la réplica no arranca
   (salida 3 del proceso).
-- **Snapshot.** Solo lo usa si el log tiene su índice con el mismo término; si falta, está dañado
-  o no cuadra, lo ignora y la réplica reaplica el log entero. Uno nuevo se toma cada
-  `storage.snapshot_every` entradas aplicadas (10 000) y se escribe en un hilo propio.
 
 **Por qué este diseño:** Raft solo es seguro si un voto o una entrada aceptada sobreviven a un
 crash, así que la réplica no responde hasta que vuelve el `fsync` (§3.3). Un `fsync` por llamada
-deja que la réplica agrupe en una llamada todo lo acumulado (*group commit*). Medido en el
-contenedor: un `append` con `fsync` cuesta unos 5 ms frente a 0,02 ms sin él, y agrupar 256
-entradas por `fsync` multiplica el ritmo unas 150 veces
-([`experiments/results/f2/j06-fsync-wsl2/`](../../experiments/results/f2/j06-fsync-wsl2/)). El log
-no se compacta (A5): unas 12 500 entradas por shard caben en disco y en memoria, y un nodo
-atrasado se pone al día con `AppendEntries` normales, sin transferir snapshots.
+deja que la réplica agrupe en una llamada todo lo acumulado (*group commit*). Medido en un
+contenedor sobre un volumen con nombre, como `/data`: un `append` de 1 entrada con `fsync` tarda
+0,41 ms de mediana, y uno de 64 entradas, 0,61 ms; sin `fsync`, todo queda por debajo de 0,2 ms
+([`experiments/results/f2/j06-fsync/`](../../experiments/results/f2/j06-fsync/)). Casi todo el
+coste es el `fsync`, y meter muchas entradas en uno cuesta casi lo mismo que una: el *group
+commit* natural basta. El log no se compacta y no hay snapshot local (A5; §6): unas 12 500
+entradas por shard caben en disco y en memoria, un nodo con 132 000 entradas está listo en 2,5 s,
+y uno atrasado se pone al día con `AppendEntries` normales, sin transferir snapshots.
 
 **Fallo propio:**
 - **Crash del proceso o del contenedor** a mitad de una escritura: queda una cola rota que se
@@ -448,10 +447,8 @@ agrupa en el siguiente `fsync`.
 - `tests/unit/native/persistence/test_file_store.py`: el contrato de A5, un corte en cada byte de
   la última entrada, `kill -9` de un subproceso en mitad de escrituras, un espía que comprueba cada
   `fsync`, corrupción en cada campo y una comparación con un modelo en memoria (Hypothesis).
-- `tests/unit/native/persistence/test_snapshot.py`: snapshot más el resto del log da el mismo
-  estado y las mismas búsquedas, bit a bit, que el log entero; un snapshot dañado o que no cuadra
-  se ignora.
-- `python -m dvs.native.persistence.bench`: el coste del `fsync` dentro del contenedor.
+- `python -m experiments.fsync_cost` (`tests/unit/test_fsync_cost.py`): el coste del `fsync` con
+  el log real, en el anfitrión y en el contenedor.
 
 ## 3.7 Configuración de clúster
 

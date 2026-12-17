@@ -116,9 +116,10 @@ problema. Lo que Ray ofrecía y el problema no necesita no se reimplementa:
   estado de administración y el harness de experimentos.
 
 Tampoco se implementan mecanismos que el diseño no necesita, cada uno justificado en el registro
-de decisiones (§6): compactación del log y transferencia de snapshots entre réplicas (el log
-completo cabe en disco; el snapshot local solo acelera el arranque), *gossip* (la membresía es
-estática), *2PC* (no hay transacciones entre shards) y CRDT (Raft da un orden total por shard).
+de decisiones (§6): compactación del log, snapshots y su transferencia entre réplicas (el log
+completo cabe en disco, y un nodo con 132 000 entradas ya arranca en 2,5 s), *gossip* (la
+membresía es estática), *2PC* (no hay transacciones entre shards) y CRDT (Raft da un orden total
+por shard).
 
 ## 2.4 Despliegue
 
@@ -134,10 +135,10 @@ que se levanta con `make up-native` y se para con `make down-native`.
   PID en `/run/dvs/{storage,gateway}.pid` y relanza el que muere, con una pausa que crece de
   0,5 s a 5 s. No relanza el storage si sale con código 2 (configuración inválida) o 3 (log
   corrupto): una réplica nunca vuelve vacía. La variable `DVS_STORAGE_IMPL` elige el storage:
-  `real` (el nodo Raft de esta arquitectura) o `fake` (un storage sin Raft para probar el gateway
-  por separado).
-- **Un volumen por nodo** montado en `/data`: el log, el estado duro y el snapshot de cada
-  shard. Sobrevive a que el contenedor muera y vuelva.
+  `real`, el nodo Raft de esta arquitectura y el valor por defecto, o `fake`, un storage sin Raft
+  para probar el gateway por separado.
+- **Un volumen por nodo** montado en `/data`: el log y el estado duro de cada shard. Sobrevive a
+  que el contenedor muera y vuelva.
 - **Red:** una red interna de Compose, donde cada nodo se llama por su nombre (`n1:7000`). Solo
   los gateways se publican, y solo en `127.0.0.1`.
 - **Salud:** el healthcheck de cada contenedor comprueba **solo su nodo**
@@ -146,7 +147,7 @@ que se levanta con `make up-native` y se para con `make down-native`.
   gateways vean una réplica lista de cada shard (`deploy/native/check_cluster.py`).
 - **Configuración:** un único fichero para todos los nodos (`deploy/native/config.native.yaml`).
   Cada proceso sabe quién es por `DVS_NODE_ID`. Ahí se fijan los shards (8), los parámetros de
-  Raft, el disco (`fsync`, cada cuántas entradas se toma un snapshot), los plazos, los límites
+  Raft, el disco (`fsync`), los plazos, los límites
   del contrato, la admisión, las colecciones y las API keys (§3.7).
 - **Evidencia:** la carpeta `runs/` del repositorio se monta en cada contenedor; con
   `DVS_RUN_ID`, los logs de todos los procesos de una ejecución quedan juntos en

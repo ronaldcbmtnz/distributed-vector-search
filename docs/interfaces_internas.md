@@ -188,7 +188,7 @@ runs/<run_id>/                  # no se versiona; la evidencia citada se archiva
 | Descubrimiento | Estático: la sección `nodes` del YAML lista los 5 nodos con sus direcciones; no hay gossip ni registro |
 | Puertos dentro del contenedor | storage gRPC `7000`, gateway HTTP `8080` |
 | Puertos publicados | gateways en `127.0.0.1:8081`..`8085` (`n1`..`n5`); el storage no se publica |
-| Datos | Volumen por nodo en `/data`: `/data/s{shard}/raft.log`, `hardstate.json` y `snapshot.bin` |
+| Datos | Volumen por nodo en `/data`: `/data/s{shard}/raft.log` y `hardstate.json` (sin snapshots: el log no se compacta) |
 | Proyecto Compose | `dvs-f2`; el inyector de fallos solo actúa sobre sus contenedores |
 
 El contrato gRPC entre procesos está en `proto/dvs/v1/internal.proto`: `ShardNode` (gateway →
@@ -202,7 +202,7 @@ vectores viajan como bytes float32 little-endian.
 |---|---|
 | Imagen | `python:3.12-slim` + `iproute2`, `iptables` y `procps` + el paquete del repo, **sin Ray** (`deploy/native/Dockerfile`; la construcción falla si `ray` se puede importar). Versiones exactas en `deploy/native/constraints-image.txt`. Con red lenta, `Dockerfile.offline` |
 | Proceso principal | `python /workspace/deploy/native/supervisor.py`: arranca storage y gateway, escribe sus pids en `/run/dvs/{storage,gateway}.pid` y relanza el que muere |
-| Storage | `python -m dvs.native.node` (`DVS_STORAGE_IMPL=real`) o el storage falso `python -m tools.fake_cluster --node-id nX` (`fake`, el valor por defecto) |
+| Storage | `python -m dvs.native.node` (`DVS_STORAGE_IMPL=real`, el valor por defecto) o el storage falso, sin Raft, `python -m tools.fake_cluster --node-id nX` (`fake`, para probar el gateway) |
 | Gateway | `uvicorn dvs.api.main_native:app --host 0.0.0.0 --port 8080`. Habla con el storage de los 5 nodos, no solo con el suyo |
 | Configuración | `DVS_CONFIG` = `deploy/native/config.native.yaml`, el mismo fichero en los 5 nodos; cada proceso sabe quién es por `DVS_NODE_ID` |
 | Evidencia | `./runs` montado en `/runs`; `DVS_RUN_DIR=/runs/${DVS_RUN_ID:-compose}` |
@@ -218,7 +218,8 @@ vectores viajan como bytes float32 little-endian.
 | `DVS_NODE_ID` | supervisor, storage, gateway | Nodo de este proceso (`n1`..`n5`); obligatoria para el storage |
 | `DVS_RUN_DIR` | los tres procesos | Si existe, los logs JSONL van a `$DVS_RUN_DIR/logs/` |
 | `DVS_DATA_DIR` | storage | Sustituye a `storage.data_dir` |
-| `DVS_STORAGE_IMPL` | supervisor | `fake` (por defecto) o `real` |
+| `DVS_STORAGE_IMPL` | supervisor | `real` (por defecto) o `fake` |
+| `DVS_LOG_LEVEL` | los tres procesos | Nivel de los loggers `dvs.*` (`INFO` por defecto); `DEBUG` añade `read.served` (§13). Las librerías siguen en `INFO` |
 | `DVS_GATEWAY_PORT` | supervisor | Puerto del gateway dentro del contenedor (`8080`) |
 | `DVS_PID_DIR` | supervisor | Carpeta de los pidfiles (`/run/dvs`) |
 | `DVS_RUN_ID` | Compose y runner, en el anfitrión | Nombre de la ejecución: los logs del clúster van a `runs/<id>/logs` |
@@ -303,12 +304,17 @@ runs/<id> info|run|heal`. Un fallo se escribe `TIPO:OBJETIVO[;clave=valor]`:
   - **Storage, red entre nodos:** `raft.peer_unreachable`, `raft.peer_backlog`,
     `raft.peer_recovered`.
   - **Storage, ganchos:** `fault.set`, `fault.cleared`.
-  - **Storage, snapshot:** `snapshot.saved`, `snapshot.restored`, `snapshot.ignored`,
-    `snapshot.failed`. El código existe en `src/dvs/native/persistence/snapshot.py`, pero la
-    réplica todavía no lo usa, así que hoy no aparecen.
+  - **Storage, lecturas (solo con `DVS_LOG_LEVEL=DEBUG`):** `read.served`, una línea por lectura
+    que llega a una réplica, con `op` (`search` o `get`), `query_id` (en `search`),
+    `consistency`, `min_seq`, `applied_seq` (desde dónde respondió), `status` (`ok`,
+    `not_found`, `stale`, `unserved`, `not_leader`, `overloaded`, o `abandoned` si el solicitante
+    se fue), `hits` y `latency_ms`. De un filtro solo se registra que lo había. Con la carga
+    normal no se activa: serían cientos de líneas por segundo.
   - **Gateway:** `gateway.ready`, `leader.changed` (shard, líder viejo y nuevo, término),
     `write.done`, `write.not_leader_retry`, `search.done`, `search.hedge`,
     `search.leader_retry`, `search.stale_redirect`, `map.refresh_failed`, `api.internal_error`.
+    Los eventos de búsqueda llevan el `query_id`; `search.done` añade `consistency`, `hedges`,
+    `redirects` y, por shard, la réplica que respondió (o `null`), su estado y su `applied_seq`.
   - **Supervisor:** `supervisor.started`, `supervisor.stopped`, `supervisor.config_error`,
     `process.started` (con `child_pid`), `process.restart` (con `exit_code`, `uptime_s` y
     `delay_s`), `process.given_up`, `process.error`.

@@ -198,8 +198,6 @@ locales con el mismo desempate (§3.2, §3.5).
 - `tests/unit/core/test_vector_store.py::test_bit_identical_distances_regardless_of_insertion_order`
   y `::test_ties_broken_by_id_including_at_cutoff`.
 - `tests/unit/core/test_merge.py::test_tie_broken_by_id`.
-- `tests/unit/native/persistence/test_snapshot.py`: el estado restaurado desde un snapshot
-  responde lo mismo, bit a bit.
 
 ### Disponibilidad ante dos fallos
 
@@ -303,7 +301,7 @@ conectados**. El **rendimiento** son objetivos medidos.
 | Una sola historia por shard (G4) | Safety | Siempre | `invariants.py`; `history_checker` (`token_collision`) |
 | Cada lectura ve tanto como pidió, o lo declara (G5–G7) | Safety | Siempre | `test_replica_reads.py`; `test_read_index.py`; `history_checker` |
 | Un resultado incompleto siempre va marcado (G8) | Safety | Siempre | Suite de contrato, `-m faults` |
-| Top-k exacto y determinista (G9) | Safety | Con `coverage = 1` | `test_vector_store.py`; `test_merge.py`; `test_snapshot.py` |
+| Top-k exacto y determinista (G9) | Safety | Con `coverage = 1` | `test_vector_store.py`; `test_merge.py` |
 | La búsqueda responde dentro de `deadline_ms` + 100 ms (G8) | Liveness acotada | Cliente en la misma máquina | `deadline_check` (Fase 1: 0 violaciones); en la Fase 2 lo mide la campaña (§5) |
 | Las búsquedas tienen cobertura completa | Liveness | ≤ 2 fallos | §5.1; `make test-native` |
 | Las escrituras se aceptan tras una ventana acotada | Liveness | ≤ 2 fallos; ventana `T_FAILOVER` ≤ 10 s solo en los shards cuyo líder cayó | §3.4; `make test-native` (`test_kill_9_of_a_leader_elects_another_and_loses_no_confirmed_write` mide el failover) |

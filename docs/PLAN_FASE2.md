@@ -1033,9 +1033,12 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
       formato que ya había se conservan.
   - Arreglado de paso: `replication_lag` de `/v1/metrics` buscaba la réplica `primary` y en F2
     siempre daba 0; ahora cuenta desde el `leader` (test en `tests/unit/api/test_api.py`).
-  - Pendiente: Ronald confirma las herramientas de IA que usó en F2. Las limitaciones del README
-    se actualizan cuando cambien: storage real por defecto (RJ-02), plazos calibrados (RJ-04) y
-    snapshot conectado en `replica.py`.
+  - Al integrarse con RJ-01, RJ-02 y RJ-08 (ya en `main`): la documentación y el informe dicen
+    que el storage real es el defecto, recogen `DVS_LOG_LEVEL` y `read.served`, citan la medida
+    de J-06 de `experiments/fsync_cost.py` y no hablan de snapshots (J-07 descartada). La
+    implementación propia de J-06 en WSL2 y la del snapshot de J-07 se retiraron sin fusionarse.
+  - Pendiente: Ronald confirma las herramientas de IA que usó en F2. RJ-04 quita del README la
+    limitación de plazos sin calibrar.
 
 ### 4.6 Informe (secciones de Josué)
 
@@ -1113,6 +1116,14 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
     listas 1,6 s después del `kill -9`; al final, en cada shard, alcanza el compromiso del líder;
   - `T_FAILOVER` visto por el cliente en los 4 shards afectados: 1,3–1,6 s (R-15 en local:
     1,1–1,5 s).
+
+  Añadido como comprobación local, sin Docker: `tests/integration/native/test_crash_recovery.py`
+  (`make test-native`). Cinco procesos nodo, el gateway nativo dentro del test y 2 clientes del
+  SDK; `kill -9` del líder del shard 0 en mitad de escrituras y reinicio sobre el mismo
+  directorio. Comprueba `recovered_entries` > 0, que el nodo aplica hasta el compromiso de cada
+  líder y que su copia de cada id coincide con la lectura `strong` final, y el checker da 0
+  violaciones. En Linux (contenedor), 5 de 5 en verde, 22–66 s. Con 4 clientes fallaba 1 de cada
+  3 antes del `kill` por elecciones espurias de la CPU compartida (RJ-04), no por corrección.
 - [x] **RJ-02** ★ — **Nodo real en el Compose:** fuera el clúster falso. `make up-native` con 5
   nodos, líderes repartidos y todas las réplicas listas en `/v1/admin/status` (dep: RJ-01, J-13).
 

@@ -25,6 +25,7 @@ ai_use:
     - randomized Raft tests with many seeds (make test-raft-long)
     - history checker over the client histories (experiments/history_checker.py)
     - phase 2 fault injection and experiment runs on the 5-node Docker cluster
-    - fsync cost measurement on the node volume (python -m dvs.native.persistence.bench)
+    - fsync cost measurement with the real log (python -m experiments.fsync_cost)
+    - kill -9 of a storage process under load in Docker, judged by the history checker
     - static checks (ruff, mypy --strict on core, coordinator and native)
     - manual review
