@@ -1206,7 +1206,8 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
   configuración), y quita del README la limitación de plazos sin calibrar.
   Entradas de RJ-05…RJ-07: (1) `timeouts_ms.map_cache_ttl` (2 s) retrasa el failover visto por el
   cliente cuando caen nodos enteros: en F2 el mapa es una lectura en memoria del seguimiento de
-  líderes; (2) en una partición, un gateway que aún cree en el líder aislado espera el plazo de
+  líderes, y el camino de escritura (`coordinator/writes.py`) solo lo invalida con `not_leader`, no
+  cuando el líder no responde; (2) en una partición, un gateway que aún cree en el líder aislado espera el plazo de
   escritura entero; (3) netem sobre un nodo retrasa también a su gateway (G8 lo supone sano).
 
 ### 7.2 Dos fallos y recuperación (evidencia para el informe y la defensa)

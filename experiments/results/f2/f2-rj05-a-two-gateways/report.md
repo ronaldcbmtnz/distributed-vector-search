@@ -3,7 +3,7 @@
 ## Scope
 
 - Scenario: `e1`.
-- Fault: `none (baseline)`; status: `recovered`.
+- Fault: `proc-kill:n2/gateway, proc-kill:n4/gateway`; status: `recovered`.
 - Target kind: `native` (declared by the operator).
 - Target URL: `http://127.0.0.1:8081`.
 - Commit: `3c87585fef61b663e931f92e99e9f1f620434558-dirty`; seed: `20261125`.

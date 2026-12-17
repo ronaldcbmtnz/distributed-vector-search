@@ -3,7 +3,7 @@
 ## Scope
 
 - Scenario: `e2`.
-- Fault: `none (baseline)`; status: `recovered`.
+- Fault: `netem:n2;delay_ms=200`; status: `recovered`.
 - Target kind: `native` (declared by the operator).
 - Target URL: `http://127.0.0.1:8081`.
 - Commit: `17bb4473b2bcbb405488cbd8165bb56d34c4c2c3-dirty`; seed: `20261125`.

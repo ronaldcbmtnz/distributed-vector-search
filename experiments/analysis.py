@@ -38,6 +38,12 @@ def write_latencies(path: Path, rows: list[dict[str, Any]]) -> None:
             )
 
 
+def fault_label_of(run: dict[str, Any]) -> str:
+    """The faults of a run: `fault` (phase 1 runner, one dict) or `faults` (phase 2, a list)."""
+    faults = run.get("faults") or ([run["fault"]] if run.get("fault") else [])
+    return ", ".join(str(f) for f in faults) if faults else "none (baseline)"
+
+
 def build_report(
     run: dict[str, Any],
     rows: list[dict[str, Any]],
@@ -52,7 +58,7 @@ def build_report(
     errors = sum(str(row["status"]).startswith("error:") for row in rows)
     error_rate = 100 * errors / len(rows) if rows else 0
     partial_rate = 100 * partial_count / len(searches) if searches else None
-    fault_label = run.get("fault") or "none (baseline)"
+    fault_label = fault_label_of(run)
     fault_status = run.get("fault_status", "not requested")
     if run["scenario"] == "e2":
         workload = f"{run['queries']} searches over {run['vectors']} vectors"
