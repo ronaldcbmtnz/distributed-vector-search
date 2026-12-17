@@ -27,11 +27,14 @@ from dvs.core.errors import InvalidArgument
 from dvs.core.hashing import shard_for
 from dvs.core.model import CollectionSpec, Limits, ShardSearchRequest, WriteOp, WriteResult
 from dvs.core.validation import make_write_op
+from dvs.native.codec import DESTINATION_HEADER
 from dvs.native.leaders import LeaderTracker
+from dvs.native.node.grpc_bus import GrpcPeerBus
 from dvs.native.node.process import EXIT_FATAL, NodeProcess, listen_address
 from dvs.native.node.server import budget, status_code_for
 from dvs.native.proto import internal_pb2 as pb
 from dvs.native.proto import internal_pb2_grpc as pb_grpc
+from dvs.native.raft.messages import AppendRequest, Message
 from dvs.native.replica import PeerDropped, ReplicaQueueFull, ReplicaStopped
 from dvs.native.transport import GrpcShardTransport
 
@@ -244,9 +247,18 @@ async def test_raft_service_checks_its_caller(cluster: Cluster) -> None:
         raft = pb_grpc.RaftStub(channel)
         admin = pb_grpc.AdminStub(channel)
         vote = pb.VoteRequest(version=1, shard=0, term=1, candidate_id="n2", pre_vote=True)
+        to_n1 = ((DESTINATION_HEADER, "n1"),)
 
-        reply = await raft.RequestVote(vote, timeout=2.0)  # a real peer gets an answer
+        reply = await raft.RequestVote(vote, timeout=2.0, metadata=to_n1)  # a real peer
         assert reply.version == 1 and not reply.vote_granted  # n1 hears a leader: no pre-vote
+
+        # A3: every Raft call names its destination, and only that node answers it
+        with pytest.raises(grpc.aio.AioRpcError) as err:
+            await raft.RequestVote(vote, timeout=2.0)
+        assert err.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+        with pytest.raises(grpc.aio.AioRpcError) as err:  # n1 at an address meant for n3
+            await raft.RequestVote(vote, timeout=2.0, metadata=((DESTINATION_HEADER, "n3"),))
+        assert err.value.code() == grpc.StatusCode.FAILED_PRECONDITION
 
         for bad, code in [
             (pb.VoteRequest(version=1, shard=0, term=1, candidate_id="zz"), "INVALID_ARGUMENT"),
@@ -254,15 +266,59 @@ async def test_raft_service_checks_its_caller(cluster: Cluster) -> None:
             (pb.VoteRequest(version=2, shard=0, term=1, candidate_id="n2"), "INVALID_ARGUMENT"),
         ]:
             with pytest.raises(grpc.aio.AioRpcError) as err:
-                await raft.RequestVote(bad, timeout=2.0)
+                await raft.RequestVote(bad, timeout=2.0, metadata=to_n1)
             assert err.value.code().name == code
 
         assert (await admin.DropPeers(pb.DropRequest(version=1, peers=["n2"]), timeout=2.0)).ok
         with pytest.raises(grpc.aio.AioRpcError) as err:  # dropped peer: UNAVAILABLE (A9)
-            await raft.RequestVote(vote, timeout=2.0)
+            await raft.RequestVote(vote, timeout=2.0, metadata=to_n1)
         assert err.value.code() == grpc.StatusCode.UNAVAILABLE
         assert (await admin.ClearFaults(pb.ClearRequest(version=1), timeout=2.0)).ok
-        assert (await raft.RequestVote(vote, timeout=2.0)).version == 1
+        assert (await raft.RequestVote(vote, timeout=2.0, metadata=to_n1)).version == 1
+
+
+class _Replies:
+    """Stands in for the replica of shard 0 behind a bus: records the replies it is given."""
+
+    shard = 0
+
+    def __init__(self) -> None:
+        self.replies: list[tuple[str, object]] = []
+
+    def on_raft_reply(self, src: str, body: object) -> None:
+        self.replies.append((src, body))
+
+
+async def test_a_reply_from_the_wrong_node_is_never_counted(cluster: Cluster) -> None:
+    """Docker can give a restarted container another node's old IP, so "n2:7000" may reach n1.
+    n1 must refuse a call meant for n2: counted as n2's, its reply makes a leader count one
+    copy (or one vote) twice. Found in the Docker campaign: a follower stuck for good, because
+    its leader believed it held an entry only the other node had."""
+    await cluster.leader(0)
+    n1_address = cluster.config.nodes[0].storage
+    bus = GrpcPeerBus({"n2": n1_address}, rpc_timeout_s=2.0)  # n2's name resolves to n1
+    replica = _Replies()
+    bus.register(replica)  # type: ignore[arg-type]
+    try:
+        bus.send(0, Message("n3", "n2", AppendRequest(1, "n3", 0, 0, (), 0)))
+
+        async def refused() -> bool:
+            return bus.misaddressed["n2"] == 1
+
+        await until(refused)
+        assert replica.replies == []  # n1's answer never reaches Raft as n2's
+        assert "n2" not in bus._stubs  # the channel is dropped: the next call resolves again
+        # the gateway's transport refuses it too, without calling it "unknown"
+        transport = GrpcShardTransport(
+            {"n2": n1_address}, LeaderTracker(["n2"], 1), write_timeout_s=1.0
+        )
+        try:
+            with pytest.raises(ReplicaUnreachable, match="misaddressed"):
+                await transport.search("s0/n2", query(0), 1.0)
+        finally:
+            await transport.close()
+    finally:
+        await bus.close()
 
 
 async def test_a_new_leader_after_the_leader_node_stops_keeps_confirmed_writes(

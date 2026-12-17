@@ -130,9 +130,37 @@ async def _guard[T](context: Any, work: Callable[[], Awaitable[T]]) -> T:
         await _abort(context, code, f"{type(e).__name__}: {e}")
 
 
+def _destination(context: Any) -> str | None:
+    """The node_id the caller addressed this call to (metadata `dvs-to`, agreement A3)."""
+    for key, value in context.invocation_metadata() or ():
+        if key == codec.DESTINATION_HEADER:
+            return str(value)
+    return None
+
+
 class _Base:
     def __init__(self, node: NodeServices) -> None:
         self._node = node
+
+    async def _check_destination(self, context: Any, *, required: bool) -> None:
+        """Refuse a call meant for another node: its caller resolved that node's name to this
+        node's address (a container restarted with the other's old IP). Answering would make
+        the caller count this node's reply as the other's (A3, `codec.DESTINATION_HEADER`)."""
+        to = _destination(context)
+        if to is None:
+            if required:
+                await _abort(
+                    context,
+                    grpc.StatusCode.INVALID_ARGUMENT,
+                    f"the call does not name its destination ({codec.DESTINATION_HEADER})",
+                )
+            return
+        if to != self._node.node_id:
+            await _abort(
+                context,
+                grpc.StatusCode.FAILED_PRECONDITION,
+                f"misaddressed: the call is for {to}, this is {self._node.node_id}",
+            )
 
     async def _replica(self, context: Any, shard: int) -> ShardReplica:
         replica = self._node.replicas.get(shard)
@@ -145,6 +173,7 @@ class ShardNodeService(_Base, pb_grpc.ShardNodeServicer):
     """gateway → storage: writes, reads by consistency level and status (A3, A4, A7)."""
 
     async def Write(self, request: pb.WriteRequest, context: Any) -> pb.WriteReply:
+        await self._check_destination(context, required=False)
         batch = await _guard(context, _sync(codec.decode_write_request, request))
         replica = await self._replica(context, batch.shard)
         timeout = budget(context.time_remaining(), DEFAULT_TIMEOUT_S, batch.timeout_ms / 1000)
@@ -155,6 +184,7 @@ class ShardNodeService(_Base, pb_grpc.ShardNodeServicer):
         return codec.encode_write_redirect(reply.status, leader_hint=hint, term=reply.term)
 
     async def Search(self, request: pb.SearchRequest, context: Any) -> pb.SearchReply:
+        await self._check_destination(context, required=False)
         req = await _guard(context, _sync(codec.decode_search_request, request))
         replica = await self._replica(context, req.shard)
         timeout = budget(context.time_remaining(), DEFAULT_TIMEOUT_S)
@@ -178,6 +208,7 @@ class ShardNodeService(_Base, pb_grpc.ShardNodeServicer):
         return codec.encode_search_reply(result, term=read.term)
 
     async def Get(self, request: pb.GetRequest, context: Any) -> pb.GetReply:
+        await self._check_destination(context, required=False)
         query = await _guard(context, _sync(codec.decode_get_request, request))
         replica = await self._replica(context, query.shard)
         timeout = budget(context.time_remaining(), DEFAULT_TIMEOUT_S)
@@ -201,6 +232,7 @@ class ShardNodeService(_Base, pb_grpc.ShardNodeServicer):
         return codec.encode_get_reply(result)
 
     async def Status(self, request: pb.StatusRequest, context: Any) -> pb.StatusReply:
+        await self._check_destination(context, required=False)
         await _guard(context, _sync(codec.decode_status_request, request))
         return codec.encode_status_reply(self._node.status())
 
@@ -226,6 +258,7 @@ class RaftService(_Base, pb_grpc.RaftServicer):
         return codec.encode_append_reply(reply)
 
     async def _from_peer(self, context: Any, shard: int, src: str) -> ShardReplica:
+        await self._check_destination(context, required=True)
         if src not in self._node.peers:
             await _abort(context, grpc.StatusCode.INVALID_ARGUMENT, f"{src!r} is not a peer")
         return await self._replica(context, shard)

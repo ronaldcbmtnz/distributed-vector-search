@@ -15,7 +15,7 @@ A node is `n1`..`n5`, or a role resolved when the fault starts: `leader:s0` (the
 0) or `follower:s0` (its first ready follower). Lists inside a parameter use `+` (`shards=0+1`).
 
 Several faults given together start at the same time (two simultaneous faults in one command).
-More than 2 failed components (a node, a process, or each node on the smaller side of a
+More than 2 failed components (a node, a process, or each node outside the largest group of a
 partition) are refused: Raft with 5 replicas tolerates 2. `--beyond-tolerance` allows more, to
 show what happens past the guarantee. netem and native-delay slow components down; they do not
 count as failed.
@@ -590,8 +590,9 @@ def _number_between(text: str, low: float, high: float) -> bool:
 
 
 def failed_components(faults: Iterable[Fault]) -> set[str]:
-    """What counts against the tolerance: whole nodes, single processes and the smaller side of
-    each partition. Slowdowns (netem, native-delay) do not count."""
+    """What counts against the tolerance: whole nodes, single processes and, in a partition,
+    every node outside its largest group (with 3 groups, `n1|n2|n3,n4,n5` cuts off 2 nodes, not
+    just the smallest group). Slowdowns (netem, native-delay) do not count."""
     nodes: set[str] = set()
     processes: set[str] = set()
     for fault in faults:
@@ -601,7 +602,8 @@ def failed_components(faults: Iterable[Fault]) -> set[str]:
             processes.add(fault.target)
         elif fault.kind == "partition":
             groups = _groups(fault.target)
-            nodes.update(min(groups, key=len))
+            largest = max(range(len(groups)), key=lambda i: len(groups[i]))
+            nodes.update(n for i, g in enumerate(groups) if i != largest for n in g)
     processes = {p for p in processes if p.partition("/")[0] not in nodes}
     return nodes | processes
 

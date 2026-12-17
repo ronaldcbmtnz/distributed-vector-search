@@ -245,6 +245,8 @@ class ShardReplica:
             "replica.not_ready",
             "replica started: not ready until it catches up",
             recovered_entries=len(entries),
+            # bytes of a torn last append cut at load (FileLogStore); 0 if none or not on disk
+            torn_tail_bytes=getattr(self._store, "dropped_bytes", 0),
             term=hard.term,
         )
         self._driver = loop.create_task(self._run(), name=f"driver-{self.replica_id}")

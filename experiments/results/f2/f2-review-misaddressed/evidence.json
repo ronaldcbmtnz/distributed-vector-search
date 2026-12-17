@@ -1,0 +1,143 @@
+{
+  "run": "f2-repro-12 (before the fix)",
+  "faults": [
+    {
+      "event": "fault_applied",
+      "ts": "2026-12-17T14:48:36.766+00:00",
+      "mono": 2826.659049426,
+      "fault": "node-kill:n2",
+      "kind": "node-kill",
+      "target": "n2",
+      "container_id": "c1a7517225b5fe76208031ceca961af6bc325617db85a0b231b11e0b079ebb20"
+    },
+    {
+      "event": "fault_applied",
+      "ts": "2026-12-17T14:48:36.820+00:00",
+      "mono": 2826.712799807,
+      "fault": "node-kill:n1",
+      "kind": "node-kill",
+      "target": "n1",
+      "container_id": "2e5919a3440aea5b1c349ec32de54e174c73311d042898d19dea111355e18b82"
+    },
+    {
+      "event": "fault_recovered",
+      "ts": "2026-12-17T14:48:46.950+00:00",
+      "mono": 2836.843402096,
+      "fault": "node-kill:n2",
+      "kind": "node-kill",
+      "target": "n2",
+      "container_id": "c1a7517225b5fe76208031ceca961af6bc325617db85a0b231b11e0b079ebb20"
+    },
+    {
+      "event": "fault_recovered",
+      "ts": "2026-12-17T14:48:47.112+00:00",
+      "mono": 2837.005120801,
+      "fault": "node-kill:n1",
+      "kind": "node-kill",
+      "target": "n1",
+      "container_id": "2e5919a3440aea5b1c349ec32de54e174c73311d042898d19dea111355e18b82"
+    }
+  ],
+  "stuck_replicas": [
+    "s0/n2",
+    "s4/n2",
+    "s7/n2"
+  ],
+  "per_shard": {
+    "s4": {
+      "leader_believes_n2_matched": 1129,
+      "n2_disk_after_kill": {
+        "valid_records": 1128,
+        "torn_tail_bytes": 0
+      },
+      "n1_disk_after_kill": {
+        "valid_records": 1129,
+        "torn_tail_bytes": 0
+      }
+    },
+    "s7": {
+      "leader_believes_n2_matched": 971,
+      "n2_disk_after_kill": {
+        "valid_records": 970,
+        "torn_tail_bytes": 0
+      },
+      "n1_disk_after_kill": {
+        "valid_records": 973,
+        "torn_tail_bytes": 0
+      }
+    },
+    "s0": {
+      "leader_believes_n2_matched": 949,
+      "n2_disk_after_kill": {
+        "valid_records": 948,
+        "torn_tail_bytes": 0
+      },
+      "n1_disk_after_kill": {
+        "valid_records": 951,
+        "torn_tail_bytes": 0
+      }
+    }
+  },
+  "after_fix": {
+    "f2-fix-20": {
+      "not_ready": [],
+      "misaddressed_events": 2,
+      "checker_ok": true,
+      "violations": 0,
+      "writes": {
+        "ok": 25039,
+        "timeout": 131
+      }
+    },
+    "f2-fix-21": {
+      "not_ready": [],
+      "misaddressed_events": 4,
+      "checker_ok": true,
+      "violations": 0,
+      "writes": {
+        "ok": 25218,
+        "timeout": 135
+      }
+    },
+    "f2-fix-22": {
+      "not_ready": [],
+      "misaddressed_events": 4,
+      "checker_ok": true,
+      "violations": 0,
+      "writes": {
+        "ok": 25996,
+        "timeout": 125
+      }
+    },
+    "f2-fix-23": {
+      "not_ready": [],
+      "misaddressed_events": 6,
+      "checker_ok": true,
+      "violations": 0,
+      "writes": {
+        "ok": 25858,
+        "timeout": 126
+      }
+    },
+    "f2-fix-24": {
+      "not_ready": [],
+      "misaddressed_events": 4,
+      "checker_ok": true,
+      "violations": 0,
+      "writes": {
+        "ok": 26034,
+        "timeout": 128
+      }
+    },
+    "f2-fix-25": {
+      "not_ready": [],
+      "misaddressed_events": 6,
+      "checker_ok": true,
+      "violations": 0,
+      "writes": {
+        "ok": 25553,
+        "timeout": 131
+      }
+    }
+  }
+}

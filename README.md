@@ -73,8 +73,9 @@ completo en el [informe de arquitectura](docs/informe_arquitectura/README.md).
 ## Requisitos e instalación
 
 Se requiere Python 3.12. Para los despliegues de las dos fases se requiere Docker Engine o Docker
-Desktop con Docker Compose v2. La Fase 2 no necesita el extra `ray`: basta con `.[dev]`. GNU Make permite usar los atajos del `Makefile`; desde Windows PowerShell se
-pueden usar los comandos Python y Docker mostrados abajo directamente.
+Desktop con Docker Compose v2. La Fase 2 no necesita el extra `ray`: basta con `.[dev]`. GNU
+Make permite usar los atajos del `Makefile`; desde Windows PowerShell se pueden usar los comandos
+Python y Docker mostrados abajo directamente.
 
 ### Windows PowerShell
 

@@ -276,14 +276,16 @@ class LocalCluster:
         return await until(check, timeout_s, f"stable leaders among {ids}")
 
     def events(self, node_id: str, name: str) -> list[dict[str, Any]]:
-        """Events `name` in the JSON logs of every incarnation of `node_id` (agreement A8)."""
+        """Events `name` in the JSON logs of every incarnation of `node_id` (agreement A8), in
+        time order (`mono`). Not in file order: the files are named by pid, and a restarted
+        process may get a pid that sorts before the first one."""
         out = []
-        for path in sorted((self.root / "run" / "logs").glob(f"storage-{node_id}-*.jsonl")):
+        for path in (self.root / "run" / "logs").glob(f"storage-{node_id}-*.jsonl"):
             for line in path.read_text(encoding="utf-8").splitlines():
                 doc = json.loads(line)
                 if doc.get("event") == name:
                     out.append(doc)
-        return out
+        return sorted(out, key=lambda doc: doc["mono"])
 
     # ───────────────────────────── faults (Admin, A9) ─────────────────────────────
 

@@ -194,7 +194,10 @@ runs/<run_id>/                  # no se versiona; la evidencia citada se archiva
 El contrato gRPC entre procesos está en `proto/dvs/v1/internal.proto`: `ShardNode` (gateway →
 storage: `Write`, `Search`, `Get`, `Status`), `Raft` (storage ↔ storage: `RequestVote`,
 `AppendEntries`) y `Admin` (ganchos de fallos, §12). Todos los mensajes llevan `version = 1`; los
-vectores viajan como bytes float32 little-endian.
+vectores viajan como bytes float32 little-endian. Cada llamada a `Raft` y `ShardNode` lleva en sus
+metadatos gRPC `dvs-to: <node_id>` (el nodo al que va dirigida): el nodo que no es ese destino
+responde `FAILED_PRECONDITION` sin hacer nada y quien llama rehace su canal (Docker puede dar a un
+contenedor reiniciado la IP vieja de otro nodo). En `Raft` es obligatoria.
 
 ## 11. Fase 2: arranque (Docker Compose)
 
@@ -273,7 +276,7 @@ runs/<id> info|run|heal`. Un fallo se escribe `TIPO:OBJETIVO[;clave=valor]`:
   listo), resuelto en el momento de aplicar el fallo. Las listas dentro de un parámetro usan `+`
   (`shards=0+1`).
 - **Tolerancia:** varios `--fault` en una orden empiezan a la vez. Más de 2 componentes caídos (un
-  nodo, un proceso, o cada nodo del lado menor de una partición) se rechazan salvo con
+  nodo, un proceso, o cada nodo fuera del grupo mayor de una partición) se rechazan salvo con
   `--beyond-tolerance`. `netem` y `native-delay` ralentizan, no cuentan como caídos.
 - **Registro:** cada paso va a `faults.jsonl` con `ts` (pared) y `mono`. Eventos:
   `faults_started`, `fault_requested`, `fault_applied`, `fault_failed`, `fault_recovered`,
@@ -295,14 +298,16 @@ runs/<id> info|run|heal`. Un fallo se escribe `TIPO:OBJETIVO[;clave=valor]`:
   - **Storage, proceso:** `storage.started` (con `recovered_entries` y `recovery_ms`),
     `storage.stopped`, `storage.corrupt` (sale con 3), `storage.fatal` y `storage.exit` (sale
     con 70).
-  - **Storage, réplica:** `replica.ready`, `replica.not_ready`, `write.committed`,
+  - **Storage, réplica:** `replica.ready`, `replica.not_ready` (al arrancar, con
+    `recovered_entries` y `torn_tail_bytes`: bytes de una escritura cortada que se descartaron), `write.committed`,
     `write.dedup_hit`, `write.timeout`, `write.leadership_lost`.
   - **Storage, Raft:** `raft.pre_vote_started`, `raft.election_started`, `raft.vote_granted`,
     `raft.leader_elected`, `raft.stepped_down` (con `reason`: `check_quorum` = líder sin mayoría,
     `higher_term` = vio un término mayor), `raft.append_rejected`, `raft.truncated` (con
     `from_index`: evidencia de que un seguidor descartó entradas no confirmadas).
   - **Storage, red entre nodos:** `raft.peer_unreachable`, `raft.peer_backlog`,
-    `raft.peer_recovered`.
+    `raft.peer_recovered`, `raft.peer_misaddressed` (la dirección de un par llegó a otro nodo: se
+    rehace el canal).
   - **Storage, ganchos:** `fault.set`, `fault.cleared`.
   - **Storage, lecturas (solo con `DVS_LOG_LEVEL=DEBUG`):** `read.served`, una línea por lectura
     que llega a una réplica, con `op` (`search` o `get`), `query_id` (en `search`),

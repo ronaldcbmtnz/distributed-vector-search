@@ -101,7 +101,7 @@ idéntico), así que nadie espera al otro para empezar.
 | Posición de historia | `seq` del contrato = **índice del log de Raft**. `commit_seq` = commitIndex, `applied_seq` = lastApplied |
 | Puertos (dentro del contenedor) | storage gRPC `7000`; gateway HTTP `8080` |
 | Puertos publicados | gateways en `127.0.0.1:8081`..`8085`; storage no se publica |
-| Datos | Volumen por nodo en `/data`: `/data/s{shard}/raft.log`, `hardstate.json` y `snapshot.bin` (este último, P1) |
+| Datos | Volumen por nodo en `/data`: `/data/s{shard}/raft.log` y `hardstate.json` (`snapshot.bin` era de J-07, descartada: no hay snapshots) |
 | Evidencia | `./runs` montado en `/runs`; `DVS_RUN_DIR=/runs/<run_id>`, como en F1 |
 | PIDs | El supervisor del contenedor escribe `/run/dvs/storage.pid` y `/run/dvs/gateway.pid` (para `kill -9` de un proceso) |
 | Proyecto Compose | `dvs-f2` (el inyector solo actúa sobre contenedores con esa etiqueta) |
@@ -139,7 +139,7 @@ raft:
 storage:
   data_dir: /data
   fsync: true                  # false SOLO en tests unitarios
-  snapshot_every: 0            # 0 = sin snapshots (J-07 es P1)
+  snapshot_every: 0            # 0 = sin snapshots (J-07 descartada: el log no se compacta)
 
 node:
   command_queue: 1000          # por réplica; llena → overloaded
@@ -376,6 +376,14 @@ message AdminReply {
   string message = 2;
 }
 ```
+
+**Destino de cada llamada (añadido en la revisión de J-16).** Toda llamada interna lleva en sus
+metadatos gRPC la cabecera `dvs-to` con el `node_id` al que va dirigida (`codec.DESTINATION_HEADER`).
+El nodo que no es ese destino la rechaza con `FAILED_PRECONDITION` sin hacer nada, y quien llama
+rehace su canal para resolver otra vez el nombre; en `Raft` la cabecera es obligatoria
+(`INVALID_ARGUMENT` si falta) y en `ShardNode` se comprueba si viene (la sonda y las
+herramientas no la mandan). Motivo: Docker da a un contenedor reiniciado la IP libre, que puede
+ser la vieja de otro nodo; sin la comprobación, la respuesta de n1 se contaba como de n2.
 
 ### A4. Semántica de las respuestas del nodo y su traducción en el gateway
 
@@ -642,6 +650,14 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
   inválida o `DVS_NODE_ID` desconocido, 3 log corrupto (no arranca vacío), 70 error de disco en
   marcha (C4-1). Comprobado además: el contrato sin cambios pasa contra 5 procesos nodo reales
   con el gateway nativo delante.
+
+  **Corregido en la revisión de J-16 (fallo de seguridad).** Con `docker kill` de dos nodos a la
+  vez, Docker reasignó a cada uno la IP vieja del otro y el canal del líder hacia `n2` llegó a
+  n1, que contestaba: el líder contaba la copia de n1 como si fuera de n2. Se vio como una réplica
+  de n2 atascada para siempre (el líder creía que tenía una entrada que solo tenía n1), y lo mismo
+  podía hacer contar dos veces una copia o un voto. Arreglo: la cabecera `dvs-to` de A3 y la
+  regla REQ-4.8 de la spec 004; tests que fallan sin él, y en Docker 6 de 6 ejecuciones sin
+  atascos (antes, 4 de 8 con alguna réplica atascada).
 - [x] **R-12** ★ — **Respuestas según A4** (a nivel de réplica; su traducción a gRPC entra en R-11): `not_leader` + pista, `stale`, `unserved`,
   `not_ready`, errores por operación y `deadline_exceeded` cuando el resultado es desconocido ·
   hecho cuando: un test por fila de A4 contra un nodo local (dep: R-11).
@@ -951,7 +967,7 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
     - módulo nuevo; el inyector de F1 no se toca, para que su evidencia se siga reproduciendo;
     - las particiones usan iptables `DROP` en los dos sentidos: el otro lado lo descubre por
       timeout, como con un cable cortado, sin un rechazo inmediato que no es realista;
-    - más de 2 componentes caídos (nodo, proceso, o cada nodo del lado pequeño de una
+    - más de 2 componentes caídos (nodo, proceso, o cada nodo fuera del grupo mayor de una
       partición) se rechazan salvo con `--beyond-tolerance`; netem y `native-delay` ralentizan,
       no cuentan;
     - objetivos por rol (`leader:sN`, `follower:sN`) resueltos con `/v1/admin/status` al aplicar.
@@ -960,6 +976,15 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
     restablece), native-delay (búsqueda parcial marcada y luego completa) y un par simultáneo
     (aplicado con 62 ms de diferencia). **netem pendiente en Linux:** el núcleo de WSL2 de Docker
     Desktop no trae `sch_netem`; el inyector lo detecta y deshace lo aplicado.
+  - Revisado en Linux con el nodo real (Ronald): `netem` funciona (200 ms y 5 % de pérdida en
+    `eth0` de n2: una conexión n1 → n2 tarda 208 ms; la regla se quita al recuperar); partición
+    2|3 (n1 no alcanza a n3; la mayoría elige líderes nuevos para los shards de n1 y n2, y las
+    réplicas de la minoría se quedan en `pre_candidate` sin subir el término: pre-voto); pares
+    `node-pause` + `proc-kill` de un gateway y `node-kill` + `native-delay`, aplicados con
+    ~65 ms de diferencia; un tercer componente caído, rechazado (salida 2). Corregido:
+    `failed_components` contaba solo el grupo más pequeño de una partición, así que
+    `n1|n2|n3,n4,n5` (dos nodos aislados) contaba uno y dejaba añadir otro fallo sin
+    `--beyond-tolerance`; ahora cuenta cada nodo fuera del grupo mayor (tests nuevos).
 
 ### 4.5 Bloque J-D — Verificación
 
@@ -1018,6 +1043,24 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
   - **Hallazgos para las conjuntas:** elecciones espurias durante la carga (RJ-04: un seguidor
     deja de oír al líder más de 1 s con los 5 nodos compartiendo CPU) y líderes concentrados
     (n1 lideraba 7 de 8 shards; RJ-02 pide líderes repartidos).
+  - Revisado en Linux con el nodo real (Ronald), tres entradas de `campaign_f2.sh`, cada una
+    sobre un clúster nuevo:
+    - `f2-e1-leader-follower` (`node-kill` del líder y de un seguidor de s0): la primera vez
+      **falló**: una réplica se quedó atascada y el inyector esperó 180 s a un nodo sano. Era un
+      fallo de seguridad del nodo (respuestas de un nodo contadas como de otro tras reutilizar
+      Docker sus IP; corregido, ver R-11). Repetida con el arreglo: 0 violaciones del checker, 0
+      confirmadas perdidas, failover de 1,9–2,1 s en los 5 shards cuyo líder cayó y réplicas
+      listas 8 s después de recuperar;
+    - `f2-e1-partition` (2|3, 15 s): 0 violaciones, 0 perdidas; los 7 líderes de la minoría
+      renuncian por `check_quorum` en 1,1–1,5 s y la mayoría elige otros en 0,9–1,6 s; 4
+      truncados al reparar. El failover que ve el cliente es de 5–7 s: un gateway que aún cree
+      en el líder viejo espera el plazo de escritura entero (2 s), porque una partición con
+      `DROP` no rechaza la conexión, y el SDK abandona el intento a los 2,5 s (dentro del techo
+      de 10 s; a calibrar en RJ-04/RJ-07);
+    - `f2-e2-netem` (200 ms en n2): 0 violaciones y 0 elecciones, pero `deadline_check` marca 21
+      búsquedas por encima de 300 + 100 ms, **todas** por el gateway de n2: netem retrasa también
+      el tramo cliente → gateway de ese nodo, que G8 supone sano. Para RJ-05: aplicar netem solo
+      al tráfico entre nodos, o declararlo así en el análisis.
 - [x] **J-17** — **Documentación operativa:** sección F2 de `docs/interfaces_internas.md` (los
   acuerdos tal como quedaron), README (cómo levantar y probar F2, aviso de terceros) y
   `ai_use.yaml` al día.
@@ -1124,6 +1167,16 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
   líder y que su copia de cada id coincide con la lectura `strong` final, y el checker da 0
   violaciones. En Linux (contenedor), 5 de 5 en verde, 22–66 s. Con 4 clientes fallaba 1 de cada
   3 antes del `kill` por elecciones espurias de la CPU compartida (RJ-04), no por corrección.
+
+  Revisión de lo que añadió Josué (Ronald): el test pasa 5 de 5 en el anfitrión (4–5 s, 0
+  violaciones) y también con los tiempos de producción. Corregido de paso en los arneses:
+  `LocalCluster.events()` devuelve los eventos en orden de `mono`, no de fichero (los ficheros se
+  nombran por pid y un proceso reiniciado puede ordenarse antes: el test de reinicio de R-15
+  tenía ese fallo latente); y `tests/integration/conftest.py` hacía `importorskip("ray")` a nivel
+  de módulo, así que sin Ray `make test-native` no ejecutaba nada: ahora solo se ignoran los
+  módulos de la Fase 1 (test que lo comprueba en `tests/unit/native/test_no_ray_needed.py`).
+  Y `tests/unit/test_sdk_writers.py` cerraba la fase de carga a los 0,8 s, menos de lo que
+  Windows tarda en rechazar una conexión a `127.0.0.1:1` (~2,1 s): ahora a los 3 s.
 - [x] **RJ-02** ★ — **Nodo real en el Compose:** fuera el clúster falso. `make up-native` con 5
   nodos, líderes repartidos y todas las réplicas listas en `/v1/admin/status` (dep: RJ-01, J-13).
 
@@ -1146,9 +1199,9 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
   Incluye recalibrar el objetivo de latencia de búsqueda (RNF-2 de la spec del contrato) en
   **búsquedas/s** según la capacidad medida: R-16 la situó en ~30–35/s con 100 000 vectores en
   local; por encima, parciales marcados dentro del plazo (F16).
-  Al terminar, completa las filas de **rendimiento** de §1.6 del informe y la columna **Valor**
-  de la tabla de plazos de §2.1 (J-18 y J-19 las dejaron pendientes), y quita del README la
-  limitación de plazos sin calibrar.
+  Al terminar, actualiza las filas de **rendimiento** de §1.6 del informe y la columna **Valor**
+  de la tabla de plazos de §2.1 (hoy con las medidas de R-16 y RJ-01 y los valores actuales de la
+  configuración), y quita del README la limitación de plazos sin calibrar.
 
 ### 7.2 Dos fallos y recuperación (evidencia para el informe y la defensa)
 
