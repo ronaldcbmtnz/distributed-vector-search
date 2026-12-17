@@ -4,8 +4,14 @@ Doce ejecuciones de `experiments/runner_native.py`, cada una sobre un clúster n
 vacíos, lanzadas con `experiments/rj05_07.sh` (~45 min) y resumidas con
 `experiments/rj_analysis.py` (`pairs.md`/`pairs.json`, `recovery.json`, `partition.json`). Cada
 ejecución tiene su carpeta en `experiments/results/f2/f2-rj0*` (`report.md`, `run.json`, historias
-y logs). Configuración: imagen `Dockerfile.offline`, S = 8, RF = 5, tiempos de producción (sin
-calibrar aún: RJ-04), una sola máquina de 16 núcleos para los 5 nodos y los clientes.
+y logs). Configuración: imagen `Dockerfile.offline`, S = 8, RF = 5, **tiempos calibrados en RJ-04**
+(`deploy/native/config.native.yaml`; `experiments/results/f2/rj04-calibration/`), una sola
+máquina de 16 núcleos para los 5 nodos y los clientes.
+
+Historia de esta evidencia: las 12 ejecuciones se hicieron por primera vez antes de RJ-04 y se
+repitieron dos veces, siempre completas: tras activar keepalive HTTP/2 en los canales gRPC
+(resúmenes `*-before-keepalive.json`) y con la configuración calibrada de RJ-04 (los resúmenes de
+la tanda anterior quedan como `*-before-rj04.*`). Lo que sigue es la tanda final.
 
 ## RJ-05 — Un par de fallos por clase (informe §5.2)
 
@@ -13,31 +19,31 @@ calibrar aún: RJ-04), una sola máquina de 16 núcleos para los 5 nodos y los c
 |---|---|
 | Workload | E1 mixto: 8 clientes del SDK (4 buscan, 4 escriben) repartidos entre los 5 gateways con failover, 5 000 vectores, 2 000 operaciones de cada tipo; una sonda de escritura por shard cada 0,2 s |
 | Afirmación | Con 2 componentes caídos cualesquiera, las búsquedas siguen con cobertura completa (REQ-7.1), las escrituras vuelven tras una ventana acotada `T_FAILOVER` ≤ 10 s (REQ-7.2) y nada confirmado se pierde (REQ-7.3) |
+| Predicción | Failover ≈ elección (~1 s) + sondeo del gateway (≤ 0,5 s) en los shards que pierden su líder, también en la clase E |
 | Disparo | Dos fallos a la vez con el inyector de J-14 a los 2 s de carga, 10 s; luego recuperación y espera a un clúster sano |
 | Evidencia | Checker de historias (G1–G7) con lectura `strong` final de cada id escrito, `durability_check`, failover por shard medido con la sonda, logs de Raft |
 
 Resultado (`pairs.md`): **0 violaciones y 0 escrituras confirmadas perdidas en las 8**, y **todas las
-búsquedas de la ventana con cobertura completa** (de 678 a 924 por ejecución, 0 parciales). Las
+búsquedas de la ventana con cobertura completa** (de 596 a 896 por ejecución, 0 parciales). Las
 escrituras no confirmadas son 503 de la ventana de elección (reintentables; el checker las trata
-como "pudo aplicarse") y aparecen solo cuando cae algún líder.
+como "pudo aplicarse") y aparecen solo cuando cae algún líder. En las 8, las elecciones son
+exactamente una por shard que perdió su líder (más las 8 del arranque): ninguna de más.
 
 | Clase | Pares | Shards sin líder | Failover de esos shards | Resto de shards |
 |---|---|---|---|---|
 | A. 2 gateways | `proc-kill` de los gateways de n2 y n4 | 0 | — | 0,08 s |
-| B. gateway + storage | storage del líder de s1 + gateway de un seguidor de s1 | 2 | 1,3 s | 0,08 s |
-| C. 2 storage sin líderes | storage de n2 y n3 (no lideraban nada) | 0 | — | 0,17 s |
-| D. 2 storage con líderes | storage del líder y de un seguidor de s0 | 5 | 1,3 s | 0,15 s |
-| E. 2 nodos | `docker kill` de n1 y n2; del líder y de un seguidor de s0 | 6 y 7 | 3,7 s y 3,5 s | 0,3 y 0,2 s |
-| F. proceso + otro nodo | gateway de n1 + nodo n3; storage del líder de s1 + nodo de un seguidor | 0 y 4 | — y 1,6 s | 0,1 s |
+| B. gateway + storage | storage del líder de s1 + gateway de un seguidor de s1 | 3 | 1,1 s | 0,09 s |
+| C. 2 storage sin líderes | storage de n2 y n3 (no lideraban nada) | 0 | — | 0,11 s |
+| D. 2 storage con líderes | storage del líder y de un seguidor de s0 | 4 | 1,5 s | 0,23 s |
+| E. 2 nodos | `docker kill` de n1 y n2; del líder y de un seguidor de s0 | 4 y 4 | 1,9 s y 1,6 s | 0,09 y 0,24 s |
+| F. proceso + otro nodo | gateway de n1 + nodo n3; storage del líder de s1 + nodo de un seguidor | 0 y 4 | — y 1,4 s | 0,12 y 0,29 s |
 
-Por qué la clase E tarda más que la D: la elección es igual de rápida (s1, `f2-rj05-e-two-nodes`:
-líder nuevo a los 0,94 s), pero los gateways lo aprenden con el sondeo de `Status` (1 s: lo ven a
-los 1,85 s) y el coordinador usa además una copia del mapa de shards con caducidad de 2 s
-(`timeouts_ms.map_cache_ttl`), así que envía al líder nuevo hacia los 3,7 s. En la clase D el
-gateway del nodo caído sigue vivo y recibe la pista `not_leader`. Para RJ-04: bajar esa caducidad,
-que en F2 solo protege una lectura en memoria del seguimiento de líderes.
+La clase E ya no tarda el doble que la D: antes de RJ-04 el gateway aprendía el líder nuevo con
+el sondeo (1 s) y además usaba una copia del mapa de shards con caducidad de 2 s
+(`map_cache_ttl`), así que seguía escribiendo al líder muerto hasta ~3,7 s. Con el sondeo cada
+0,5 s y sin copia, el failover de E es la elección más medio segundo como mucho.
 
-## RJ-06 — Recuperación con 100 000 vectores (RNF-1)
+## RJ-06 — Recuperación con 100 000 vectores (RNF-6)
 
 | Campo | Contenido |
 |---|---|
@@ -47,11 +53,12 @@ que en F2 solo protege una lectura en memoria del seguimiento de líderes.
 
 | Ejecución | Entradas leídas del disco | Lectura del log | Réplicas listas (la más lenta) | Listo tras recuperar (runner) | Al final |
 |---|---|---|---|---|---|
-| `f2-rj06-node-kill` | 100 251 | 0,31 s | 8 de 8 en 2,3 s | 3,3 s (incluye `docker start`) | al día; checker 0 violaciones, 0 perdidas |
-| `f2-rj06-proc-kill` | 100 336 | 0,32 s | 8 de 8 en 2,5 s | 0,2 s (el supervisor lo relanzó a los 1,1 s del `kill -9`) | al día; checker 0 violaciones, 0 perdidas |
+| `f2-rj06-node-kill` | 100 342 | 0,36 s | 8 de 8 en 2,3 s | 3,2 s (incluye `docker start`) | al día; checker 0 violaciones, 0 perdidas |
+| `f2-rj06-proc-kill` | 100 302 | 0,29 s | 8 de 8 en 2,3 s | 0,2 s (el supervisor lo relanzó a los 1,1 s del `kill -9`) | al día; checker 0 violaciones, 0 perdidas |
 
-Las búsquedas parciales de estas ejecuciones (≈ 15 %, también antes del fallo) son la saturación
-conocida del índice exacto con 100 000 vectores (R-16, F16), no efecto del fallo.
+Las búsquedas parciales de estas ejecuciones (también antes del fallo) son la saturación conocida
+del índice exacto con 100 000 vectores y 4 clientes (RJ-04: la capacidad sin parciales es ~27
+búsquedas/s), no efecto del fallo.
 
 ## RJ-07 — Partición 2|3, heal y líder zombi
 
@@ -63,44 +70,49 @@ conocida del índice exacto con 100 000 vectores (R-16, F16), no efecto del fall
 
 | Comprobación | A | B |
 |---|---|---|
-| Líderes aislados en la minoría | 6 shards | 1 shard |
-| Renuncia por `check_quorum` | los 6, a 1,4–1,6 s | a 1,4 s |
-| Líder nuevo en la mayoría (término 2) | a 0,9–1,4 s | a 1,0 s |
+| Líderes aislados en la minoría | 7 shards | 4 shards |
+| Renuncia por `check_quorum` | los 7, a 0,8–1,4 s | los 4, a 1,4–1,7 s |
+| Líder nuevo en la mayoría (término 2) | a 0,9–1,1 s | a 0,9–1,6 s |
 | Confirmaciones en la minoría | 0 | 0 |
-| Elecciones de la minoría (solo pre-votos) | 0 (144 pre-votos) | 0 (156 pre-votos) |
-| `strong` por la minoría | 152 de 152 → 503 | 152 de 152 → 503 |
-| `eventual` por la minoría | 152 de 152 respondidas | 152 de 152 respondidas |
-| Búsquedas por gateways de la minoría | 425 de 425 completas | 420 de 420 completas |
-| Truncados tras el heal | 8, entre 0,25 y 0,6 s | 0 (el líder aislado no llegó a añadir nada) |
+| Elecciones de la minoría (solo pre-votos) | 0 (152 pre-votos) | 0 (153 pre-votos) |
+| `strong` por la minoría | 152 de 152 → 503 | 144 de 144 → 503 |
+| `eventual` por la minoría | 152 de 152 respondidas | 144 de 144 respondidas |
+| Búsquedas por gateways de la minoría | 410 de 410 completas | 416 de 416 completas |
+| Truncados tras el heal | 4, en < 0,5 s | 8, en < 0,8 s |
 | Elecciones tras el heal | 0 | 0 |
 | Checker / perdidas | 0 violaciones / 0 | 0 violaciones / 0 |
-| Failover visto por el cliente | 3,4 s | 2,8 s |
+| Failover visto por el cliente | 1,8 s | 2,0 s |
 
-En B, una escritura enviada al final se confirmó a través del gateway de n5 (minoría) antes de
-que el inyector registrara el heal: la confirmó el líder n1 (mayoría) cuando las reglas de n5 ya
-estaban quitadas (el heal va contenedor a contenedor). Ningún nodo de la minoría confirmó nada.
+En A, una escritura de la sonda que pasó por el gateway de n1 (minoría) se envió a +15,34 s y se
+confirmó a +15,36 s, mientras el inyector quitaba las reglas contenedor a contenedor (el heal se
+registra a +15,39 s): la confirmó el líder de la mayoría. `confirmed_by_minority_before_heal` = 0
+y ningún nodo de la minoría registró `write.committed`.
 
-## Hallazgo corregido por el camino: keepalive en los canales gRPC
+## Antes y después
 
-La primera tanda (antes del cambio; resultados en `*-before-keepalive.json`) cumplía también todas
-las garantías, pero tras el heal algunos enlaces tardaban **11 s** en volver: la conexión TCP
-abierta sobrevivía a la partición con `DROP` y TCP solo retransmitía cuando vencía su temporizador
-ya muy crecido. Se ve en los logs (`raft.peer_recovered` a +26,5 s con el heal a +15,4 s). Se
-activó keepalive HTTP/2 en los canales (ping cada 1 s; el servidor lo admite) y se repitieron las
-12 ejecuciones:
+| Medida | Antes del keepalive | Antes de RJ-04 | Final |
+|---|---|---|---|
+| Failover de los shards sin líder, clase E | — | 3,5–3,7 s | **1,6–1,9 s** |
+| Failover visto por el cliente en la partición | 6,9 / 7,5 s | 3,4 / 2,8 s | **1,8 / 2,0 s** |
+| Último truncado tras el heal (A) | +11,1 s | +0,6 s | +0,4 s |
+| Búsquedas por la minoría con cobertura completa | 678 de 719 | 845 de 845 | 826 de 826 |
+| Nodo de RJ-06 listo tras recuperar | 11,9 s | 3,3 s | 3,2 s |
+| Escrituras no confirmadas en la ventana, clase E | — | 115 y 119 | 38 y 31 |
+| Ejecuciones de RJ-05 con alguna elección de más | — | 2 de 8 | 0 de 8 |
 
-| Medida | Antes | Con keepalive |
-|---|---|---|
-| Último truncado tras el heal (A) | +11,1 s | +0,6 s |
-| Búsquedas por la minoría con cobertura completa | 678 de 719 | 845 de 845 |
-| Failover visto por el cliente en la partición | 6,9 / 7,5 s | 3,4 / 2,8 s |
-| Nodo de RJ-06 listo tras recuperar | 11,9 s | 3,3 s |
+El keepalive se explica en `docs/PLAN_FASE2.md` (RJ-07): la conexión TCP sobrevivía a la
+partición con `DROP` y TCP retransmitía tarde (`raft.peer_recovered` 11 s después del heal).
 
 ## Incertidumbre restante
 
 - Una ejecución por par (dos en E y F); los tiempos dependen de qué réplica agota antes su
   temporizador y del reparto de líderes, que Raft no equilibra.
-- Los 5 nodos y los clientes comparten una máquina: en 2 de las 8 ejecuciones de RJ-05 hubo una
-  elección más de las que pedían los fallos (CPU compartida, RJ-04), sin efecto en las garantías.
+- Los 5 nodos y los clientes comparten una máquina.
+- "Listo tras recuperar (runner)" es lo que ve `/v1/admin/status` de un gateway, que consulta los
+  nodos en el momento: en `f2-rj05-f-gateway-node` fueron 6,8 s, aunque las 8 réplicas de n3
+  estaban listas a 1,5 s del `docker start` (`replica.ready` en su log) y los líderes ya le
+  replicaban. La misma variabilidad estaba en las tandas anteriores (0,1–7,4 s) y no afecta al
+  cliente (búsquedas con cobertura completa); el dato de recuperación de RJ-06 sale de los logs
+  del storage. Queda para la Fase 3.
 - La clase P se probó con dos particiones 2|3 concretas; particiones asimétricas o en varias
   piezas no se ejecutaron (el inyector las admite).

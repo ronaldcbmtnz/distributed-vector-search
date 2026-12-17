@@ -20,9 +20,9 @@
   "k": 10,
   "clients": 4,
   "batch_size": 500,
-  "git_commit": "3c87585fef61b663e931f92e99e9f1f620434558-dirty",
-  "started_at": "2026-12-17T16:23:07.857Z",
-  "started_mono": 3030.429761156,
+  "git_commit": "669e9b6eb03b8bd495acce262f9a555bca3a6a73-dirty",
+  "started_at": "2026-12-17T21:09:55.436Z",
+  "started_mono": 6387.085985093,
   "status": "completed",
   "faults": [
     "node-kill:leader:s0"
@@ -34,70 +34,70 @@
     "retried_items": 0
   },
   "fault_windows": {
-    "fault_applied_mono": 3194.776188208,
-    "fault_recovered_mono": 3225.016609129,
+    "fault_applied_mono": 6552.196552123,
+    "fault_recovered_mono": 6582.317731724,
     "before": {
-      "ops": 147,
-      "errors": 2,
-      "partial": 6,
-      "searches": 50,
-      "writes": 97,
-      "p50_ms": 164.29415,
-      "p99_ms": 563.2523072799984
+      "ops": 216,
+      "errors": 0,
+      "partial": 8,
+      "searches": 51,
+      "writes": 165,
+      "p50_ms": 61.820547,
+      "p99_ms": 368.8876363499996
     },
     "during": {
-      "ops": 716,
-      "errors": 4,
-      "partial": 59,
+      "ops": 717,
+      "errors": 3,
+      "partial": 71,
       "searches": 252,
-      "writes": 464,
-      "p50_ms": 184.78020700000002,
-      "p99_ms": 463.8693927500007
+      "writes": 465,
+      "p50_ms": 183.357052,
+      "p99_ms": 477.7437246400004
     },
     "after": {
-      "ops": 5137,
+      "ops": 5067,
       "errors": 0,
-      "partial": 438,
-      "searches": 2698,
-      "writes": 2439,
-      "p50_ms": 201.230671,
-      "p99_ms": 455.2027492400011
+      "partial": 470,
+      "searches": 2697,
+      "writes": 2370,
+      "p50_ms": 201.417707,
+      "p99_ms": 445.17262278000067
     },
-    "fault_applied_s": 5.569,
-    "fault_recovered_s": 35.81
+    "fault_applied_s": 5.524,
+    "fault_recovered_s": 35.645
   },
   "deadline_check": {
     "deadline_ms": 300.0,
     "margin_ms": 100.0,
     "searches": 3000,
     "violations": 0,
-    "max_latency_ms": 328.93579100027637,
-    "max_overshoot_ms": 28.935791000276367,
+    "max_latency_ms": 311.83153999973,
+    "max_overshoot_ms": 11.831539999730012,
     "ok": true
   },
   "faults_applied": [
-    "node-kill:n5"
+    "node-kill:n1"
   ],
   "leaders_at_fault": {
-    "0": "n5",
-    "1": "n1",
-    "2": "n4",
+    "0": "n1",
+    "1": "n3",
+    "2": "n1",
     "3": "n1",
-    "4": "n4",
-    "5": "n5",
-    "6": "n3",
-    "7": "n2"
+    "4": "n2",
+    "5": "n4",
+    "6": "n5",
+    "7": "n5"
   },
   "ready_after_recovery": {
     "nodes": [
-      "n5"
+      "n1"
     ],
-    "seconds": 3.29
+    "seconds": 3.224
   },
   "final_reads": {
     "ids": 103008,
-    "found": 103002,
-    "not_found": 6,
+    "found": 103005,
+    "not_found": 3,
     "failed": 0
   },
   "history_check": {
@@ -125,10 +125,10 @@
       "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj06-node-kill/client/history-probe-s7.jsonl"
     ],
     "observations": [],
-    "records": 218610,
+    "records": 218723,
     "writes": {
-      "ok": 112585,
-      "timeout": 16
+      "ok": 112700,
+      "timeout": 14
     },
     "reads": {
       "eventual": 0,
@@ -161,127 +161,127 @@
     "ok": true
   },
   "durability_check": {
-    "confirmed_writes": 112585,
+    "confirmed_writes": 112700,
     "lost": 0,
     "unverifiable_no_survivor": 0,
     "per_shard": {
       "0": {
-        "confirmed": 13925,
-        "max_confirmed_seq": 13927,
-        "max_surviving_applied_seq": 13927,
+        "confirmed": 13993,
+        "max_confirmed_seq": 13995,
+        "max_surviving_applied_seq": 13995,
         "lost": 0
       },
       "1": {
-        "confirmed": 14073,
-        "max_confirmed_seq": 14074,
-        "max_surviving_applied_seq": 14074,
+        "confirmed": 14059,
+        "max_confirmed_seq": 14060,
+        "max_surviving_applied_seq": 14060,
         "lost": 0
       },
       "2": {
-        "confirmed": 14152,
-        "max_confirmed_seq": 14153,
-        "max_surviving_applied_seq": 14153,
+        "confirmed": 14209,
+        "max_confirmed_seq": 14211,
+        "max_surviving_applied_seq": 14211,
         "lost": 0
       },
       "3": {
-        "confirmed": 14090,
-        "max_confirmed_seq": 14091,
-        "max_surviving_applied_seq": 14091,
+        "confirmed": 14097,
+        "max_confirmed_seq": 14099,
+        "max_surviving_applied_seq": 14099,
         "lost": 0
       },
       "4": {
-        "confirmed": 13963,
-        "max_confirmed_seq": 13964,
-        "max_surviving_applied_seq": 13964,
+        "confirmed": 14066,
+        "max_confirmed_seq": 14067,
+        "max_surviving_applied_seq": 14067,
         "lost": 0
       },
       "5": {
-        "confirmed": 14084,
-        "max_confirmed_seq": 14086,
-        "max_surviving_applied_seq": 14086,
+        "confirmed": 14093,
+        "max_confirmed_seq": 14094,
+        "max_surviving_applied_seq": 14094,
         "lost": 0
       },
       "6": {
-        "confirmed": 14083,
-        "max_confirmed_seq": 14084,
-        "max_surviving_applied_seq": 14084,
+        "confirmed": 14039,
+        "max_confirmed_seq": 14040,
+        "max_surviving_applied_seq": 14040,
         "lost": 0
       },
       "7": {
-        "confirmed": 14215,
-        "max_confirmed_seq": 14216,
-        "max_surviving_applied_seq": 14216,
+        "confirmed": 14144,
+        "max_confirmed_seq": 14145,
+        "max_surviving_applied_seq": 14145,
         "lost": 0
       }
     },
     "ok": true
   },
-  "elections_from_status": 2,
+  "elections_from_status": 3,
   "fault_applied_offsets_s": {
-    "node-kill:n5": 0.0
+    "node-kill:n1": 0.0
   },
   "failover": {
     "per_shard": {
       "s0": {
-        "failover_s": 1.825,
-        "writes_after": 1499,
-        "failed_writes_after_fault_all_shards": 12
+        "failover_s": 1.6,
+        "writes_after": 1558,
+        "failed_writes_after_fault_all_shards": 11
       },
       "s1": {
-        "failover_s": 0.433,
-        "writes_after": 1548,
-        "failed_writes_after_fault_all_shards": 12
+        "failover_s": 0.007,
+        "writes_after": 1519,
+        "failed_writes_after_fault_all_shards": 11
       },
       "s2": {
-        "failover_s": 0.147,
-        "writes_after": 1529,
-        "failed_writes_after_fault_all_shards": 12
+        "failover_s": 1.6,
+        "writes_after": 1575,
+        "failed_writes_after_fault_all_shards": 11
       },
       "s3": {
-        "failover_s": 0.253,
-        "writes_after": 1581,
-        "failed_writes_after_fault_all_shards": 12
+        "failover_s": 1.497,
+        "writes_after": 1579,
+        "failed_writes_after_fault_all_shards": 11
       },
       "s4": {
-        "failover_s": 0.189,
-        "writes_after": 1505,
-        "failed_writes_after_fault_all_shards": 12
+        "failover_s": 0.558,
+        "writes_after": 1598,
+        "failed_writes_after_fault_all_shards": 11
       },
       "s5": {
-        "failover_s": 1.983,
-        "writes_after": 1570,
-        "failed_writes_after_fault_all_shards": 12
+        "failover_s": 0.326,
+        "writes_after": 1563,
+        "failed_writes_after_fault_all_shards": 11
       },
       "s6": {
-        "failover_s": 0.195,
-        "writes_after": 1561,
-        "failed_writes_after_fault_all_shards": 12
+        "failover_s": 0.565,
+        "writes_after": 1504,
+        "failed_writes_after_fault_all_shards": 11
       },
       "s7": {
-        "failover_s": 0.233,
-        "writes_after": 1546,
-        "failed_writes_after_fault_all_shards": 12
+        "failover_s": 0.452,
+        "writes_after": 1464,
+        "failed_writes_after_fault_all_shards": 11
       }
     },
-    "max_failover_s": 1.983
+    "max_failover_s": 1.6
   },
   "loaded_vectors": 100000,
   "completed_operations": 6000,
   "completed_searches": 3000,
   "completed_writes": 3000,
-  "recall_at_k": 0.8878333333333334,
-  "finished_at": "2026-12-17T16:33:12.899Z",
-  "duration_seconds": 605.0457491970001,
+  "recall_at_k": 0.8781333333333333,
+  "finished_at": "2026-12-17T21:20:04.240Z",
+  "duration_seconds": 608.808343746,
   "server_logs": {
     "source": "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj06-node-kill/logs",
     "copied": 0
   },
   "raft_events": {
     "events": {
-      "raft.election_started": 2,
-      "raft.leader_elected": 2,
+      "raft.election_started": 3,
+      "raft.leader_elected": 3,
       "raft.stepped_down": 0,
-      "raft.truncated": 2,
+      "raft.truncated": 0,
       "replica.ready": 8,
       "replica.not_ready": 8
     },

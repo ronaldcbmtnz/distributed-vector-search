@@ -1,0 +1,391 @@
+[
+  {
+    "run": "f2-rj05-a-two-gateways",
+    "faults": [
+      "proc-kill:n2/gateway",
+      "proc-kill:n4/gateway"
+    ],
+    "storage_hit": [],
+    "gateways_hit": [
+      "n2",
+      "n4"
+    ],
+    "leaderless_shards": [],
+    "failover_s_leaderless": null,
+    "failover_s_others": 0.08,
+    "searches_during": {
+      "searches": 859,
+      "answered": 859,
+      "complete": 859,
+      "partial": 0,
+      "min_coverage": 1.0,
+      "mean_coverage": 1.0,
+      "errors": {}
+    },
+    "writes_during": {
+      "writes": 2001,
+      "confirmed": 2001,
+      "not_confirmed": {}
+    },
+    "checker_ok": true,
+    "violations": 0,
+    "confirmed_writes": 7780,
+    "lost": 0,
+    "final_reads": {
+      "ids": 7008,
+      "found": 7008,
+      "not_found": 0,
+      "failed": 0
+    },
+    "ready_s_after_recovery": null,
+    "elections": 8,
+    "status": "completed"
+  },
+  {
+    "run": "f2-rj05-b-gateway-storage",
+    "faults": [
+      "proc-kill:n1/storage",
+      "proc-kill:n2/gateway"
+    ],
+    "storage_hit": [
+      "n1"
+    ],
+    "gateways_hit": [
+      "n2"
+    ],
+    "leaderless_shards": [
+      1,
+      6
+    ],
+    "failover_s_leaderless": 1.289,
+    "failover_s_others": 0.083,
+    "searches_during": {
+      "searches": 869,
+      "answered": 869,
+      "complete": 869,
+      "partial": 0,
+      "min_coverage": 1.0,
+      "mean_coverage": 1.0,
+      "errors": {}
+    },
+    "writes_during": {
+      "writes": 1888,
+      "confirmed": 1870,
+      "not_confirmed": {
+        "timeout/503": 18
+      }
+    },
+    "checker_ok": true,
+    "violations": 0,
+    "confirmed_writes": 7750,
+    "lost": 0,
+    "final_reads": {
+      "ids": 7008,
+      "found": 6992,
+      "not_found": 16,
+      "failed": 0
+    },
+    "ready_s_after_recovery": 0.129,
+    "elections": 10,
+    "status": "completed"
+  },
+  {
+    "run": "f2-rj05-c-two-follower-storages",
+    "faults": [
+      "proc-kill:n2/storage",
+      "proc-kill:n3/storage"
+    ],
+    "storage_hit": [
+      "n2",
+      "n3"
+    ],
+    "gateways_hit": [],
+    "leaderless_shards": [],
+    "failover_s_leaderless": null,
+    "failover_s_others": 0.165,
+    "searches_during": {
+      "searches": 909,
+      "answered": 909,
+      "complete": 909,
+      "partial": 0,
+      "min_coverage": 1.0,
+      "mean_coverage": 1.0,
+      "errors": {}
+    },
+    "writes_during": {
+      "writes": 1819,
+      "confirmed": 1819,
+      "not_confirmed": {}
+    },
+    "checker_ok": true,
+    "violations": 0,
+    "confirmed_writes": 7717,
+    "lost": 0,
+    "final_reads": {
+      "ids": 7008,
+      "found": 7008,
+      "not_found": 0,
+      "failed": 0
+    },
+    "ready_s_after_recovery": 0.123,
+    "elections": 8,
+    "status": "completed"
+  },
+  {
+    "run": "f2-rj05-d-leader-follower-storages",
+    "faults": [
+      "proc-kill:n1/storage",
+      "proc-kill:n2/storage"
+    ],
+    "storage_hit": [
+      "n1",
+      "n2"
+    ],
+    "gateways_hit": [],
+    "leaderless_shards": [
+      0,
+      1,
+      3,
+      5,
+      7
+    ],
+    "failover_s_leaderless": 1.298,
+    "failover_s_others": 0.153,
+    "searches_during": {
+      "searches": 924,
+      "answered": 924,
+      "complete": 924,
+      "partial": 0,
+      "min_coverage": 1.0,
+      "mean_coverage": 1.0,
+      "errors": {}
+    },
+    "writes_during": {
+      "writes": 1669,
+      "confirmed": 1637,
+      "not_confirmed": {
+        "timeout/503": 32
+      }
+    },
+    "checker_ok": true,
+    "violations": 0,
+    "confirmed_writes": 7669,
+    "lost": 0,
+    "final_reads": {
+      "ids": 7008,
+      "found": 6989,
+      "not_found": 19,
+      "failed": 0
+    },
+    "ready_s_after_recovery": 0.124,
+    "elections": 13,
+    "status": "completed"
+  },
+  {
+    "run": "f2-rj05-e-two-nodes",
+    "faults": [
+      "node-kill:n1",
+      "node-kill:n2"
+    ],
+    "storage_hit": [
+      "n1",
+      "n2"
+    ],
+    "gateways_hit": [
+      "n1",
+      "n2"
+    ],
+    "leaderless_shards": [
+      0,
+      1,
+      2,
+      4,
+      5,
+      6
+    ],
+    "failover_s_leaderless": 3.744,
+    "failover_s_others": 0.291,
+    "searches_during": {
+      "searches": 678,
+      "answered": 678,
+      "complete": 678,
+      "partial": 0,
+      "min_coverage": 1.0,
+      "mean_coverage": 1.0,
+      "errors": {}
+    },
+    "writes_during": {
+      "writes": 907,
+      "confirmed": 792,
+      "not_confirmed": {
+        "timeout/503": 104,
+        "timeout/None": 11
+      }
+    },
+    "checker_ok": true,
+    "violations": 0,
+    "confirmed_writes": 7730,
+    "lost": 0,
+    "final_reads": {
+      "ids": 7008,
+      "found": 6939,
+      "not_found": 69,
+      "failed": 0
+    },
+    "ready_s_after_recovery": 7.432,
+    "elections": 15,
+    "status": "completed"
+  },
+  {
+    "run": "f2-rj05-e-leader-follower-nodes",
+    "faults": [
+      "node-kill:n3",
+      "node-kill:n1"
+    ],
+    "storage_hit": [
+      "n1",
+      "n3"
+    ],
+    "gateways_hit": [
+      "n1",
+      "n3"
+    ],
+    "leaderless_shards": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      6,
+      7
+    ],
+    "failover_s_leaderless": 3.538,
+    "failover_s_others": 0.242,
+    "searches_during": {
+      "searches": 903,
+      "answered": 903,
+      "complete": 903,
+      "partial": 0,
+      "min_coverage": 1.0,
+      "mean_coverage": 1.0,
+      "errors": {}
+    },
+    "writes_during": {
+      "writes": 951,
+      "confirmed": 832,
+      "not_confirmed": {
+        "timeout/503": 108,
+        "timeout/None": 11
+      }
+    },
+    "checker_ok": true,
+    "violations": 0,
+    "confirmed_writes": 7571,
+    "lost": 0,
+    "final_reads": {
+      "ids": 7008,
+      "found": 6939,
+      "not_found": 69,
+      "failed": 0
+    },
+    "ready_s_after_recovery": 1.763,
+    "elections": 15,
+    "status": "completed"
+  },
+  {
+    "run": "f2-rj05-f-gateway-node",
+    "faults": [
+      "proc-kill:n1/gateway",
+      "node-kill:n3"
+    ],
+    "storage_hit": [
+      "n3"
+    ],
+    "gateways_hit": [
+      "n1",
+      "n3"
+    ],
+    "leaderless_shards": [],
+    "failover_s_leaderless": null,
+    "failover_s_others": 0.102,
+    "searches_during": {
+      "searches": 764,
+      "answered": 764,
+      "complete": 764,
+      "partial": 0,
+      "min_coverage": 1.0,
+      "mean_coverage": 1.0,
+      "errors": {}
+    },
+    "writes_during": {
+      "writes": 1888,
+      "confirmed": 1888,
+      "not_confirmed": {}
+    },
+    "checker_ok": true,
+    "violations": 0,
+    "confirmed_writes": 7856,
+    "lost": 0,
+    "final_reads": {
+      "ids": 7008,
+      "found": 7008,
+      "not_found": 0,
+      "failed": 0
+    },
+    "ready_s_after_recovery": 1.376,
+    "elections": 9,
+    "status": "completed"
+  },
+  {
+    "run": "f2-rj05-f-storage-node",
+    "faults": [
+      "proc-kill:n1/storage",
+      "node-kill:n2"
+    ],
+    "storage_hit": [
+      "n1",
+      "n2"
+    ],
+    "gateways_hit": [
+      "n2"
+    ],
+    "leaderless_shards": [
+      0,
+      1,
+      5,
+      6
+    ],
+    "failover_s_leaderless": 1.641,
+    "failover_s_others": 0.066,
+    "searches_during": {
+      "searches": 833,
+      "answered": 833,
+      "complete": 833,
+      "partial": 0,
+      "min_coverage": 1.0,
+      "mean_coverage": 1.0,
+      "errors": {}
+    },
+    "writes_during": {
+      "writes": 1204,
+      "confirmed": 1172,
+      "not_confirmed": {
+        "timeout/503": 30,
+        "timeout/None": 2
+      }
+    },
+    "checker_ok": true,
+    "violations": 0,
+    "confirmed_writes": 7736,
+    "lost": 0,
+    "final_reads": {
+      "ids": 7008,
+      "found": 6985,
+      "not_found": 23,
+      "failed": 0
+    },
+    "ready_s_after_recovery": 0.216,
+    "elections": 12,
+    "status": "completed"
+  }
+]

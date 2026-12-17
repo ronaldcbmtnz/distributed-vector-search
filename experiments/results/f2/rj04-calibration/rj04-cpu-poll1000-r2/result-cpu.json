@@ -1,0 +1,18 @@
+{
+  "command": "cpu",
+  "seconds": 60.0,
+  "cpu_pct_mean": {
+    "dvs-f2-n1-1": 27.52,
+    "dvs-f2-n2-1": 20.05,
+    "dvs-f2-n3-1": 21.35,
+    "dvs-f2-n4-1": 21.95,
+    "dvs-f2-n5-1": 20.66
+  },
+  "samples": {
+    "dvs-f2-n1-1": 30,
+    "dvs-f2-n2-1": 30,
+    "dvs-f2-n3-1": 30,
+    "dvs-f2-n4-1": 30,
+    "dvs-f2-n5-1": 30
+  }
+}

@@ -57,20 +57,22 @@ Todos los mensajes internos están definidos en `proto/dvs/v1/internal.proto` y 
 versión; el codec (`src/dvs/native/codec.py`) traduce entre ellos y el modelo del núcleo. Los
 vectores viajan como bytes `float32` little-endian.
 
-**Plazos de cada canal.** Ninguna espera remota es ilimitada. Los valores son los actuales de
-`deploy/native/config.native.yaml` y del SDK; con ellos se midió el rendimiento de R-16 (0
-elecciones en 5 minutos de carga mixta) y se revisan con las mediciones de la calibración
-(RJ-04). La tabla dice qué hace cada uno al vencer:
+**Plazos de cada canal.** Ninguna espera remota es ilimitada. Los valores son los de
+`deploy/native/config.native.yaml` y del SDK, calibrados con mediciones en el Compose (RJ-04,
+`experiments/results/f2/rj04-calibration/`): con ellos hubo **0 elecciones** en 10 minutos de
+carga sostenida, tanto con la carga de la campaña como en la capacidad de búsqueda. La tabla
+dice qué hace cada uno al vencer y por qué tiene ese valor:
 
-| Plazo | Canal | Qué pasa cuando vence | Valor |
+| Plazo | Canal | Qué pasa cuando vence | Valor y justificación |
 |---|---|---|---|
 | `deadline_ms` de la búsqueda | Cliente → gateway | El gateway responde con los shards que tenga, marcando los que faltan (G8) | 300 ms por defecto (el cliente elige entre 50 y 5000) |
-| Timeout de petición del SDK | Cliente → gateway | El SDK reintenta con el mismo `request_id`; si el gateway no contestó, lo aparta durante un enfriamiento creciente y prueba otro | 5 s; hasta 3 reintentos con espera de 0,05 a 1 s; enfriamiento de 1 a 10 s |
-| Plazo por intento (`attempt`) | Gateway → storage | La búsqueda de ese shard se repite en otra réplica (*hedge*); gana la primera respuesta | 120 ms |
-| Plazo de escritura (`write`) | Gateway → storage | 504: resultado desconocido, que el cliente resuelve reintentando (G2) | 2000 ms |
-| Sondeo de `Status` | Gateway → storage | El gateway actualiza a qué réplica lidera cada shard; entre sondeos, una respuesta `not_leader` con pista lo corrige al momento | cada 1000 ms |
-| Heartbeat | Storage ↔ storage | El líder manda `AppendEntries` aunque no haya entradas, para que los seguidores no lo den por caído | cada 100 ms (2 *ticks* de 50 ms) |
-| Timeout de elección (aleatorio en un rango) | Storage ↔ storage | Un seguidor que no oye al líder hace una ronda de pre-voto y, si una mayoría lo apoya, convoca una elección | aleatorio en [1000, 2000) ms |
+| Timeout de petición del SDK | Cliente → gateway | El SDK reintenta con el mismo `request_id`; si el gateway no contestó, lo aparta durante un enfriamiento creciente y prueba otro | 5 s; hasta 3 reintentos con espera de 0,05 a 1 s; enfriamiento de 1 a 10 s. Ese presupuesto se agota en ~0,3 s si todos los gateways responden 503 (una elección en curso): la aplicación ve el 503 reintentable de C1 en vez de esperar |
+| Plazo por intento (`attempt`) | Gateway → storage | La búsqueda de ese shard se repite en otra réplica (*hedge*, como mucho uno por shard); gana la primera respuesta | 120 ms: por debajo de la capacidad repite menos del 2 % de las llamadas a un shard. Por encima, casi todas lanzan su *hedge*: la carga de las réplicas se duplica como mucho (§1.6) |
+| Plazo de escritura (`write`) | Gateway → storage | 504: resultado desconocido, que el cliente resuelve reintentando (G2) | 2000 ms: 4 × el p99,9 de las escrituras con 200 ms de retraso de red en el líder (611 ms). Es también lo que espera un gateway que aún escribe a un líder aislado por una partición |
+| Sondeo de `Status` | Gateway → storage | El gateway actualiza a qué réplica lidera cada shard; entre sondeos, una respuesta `not_leader` con pista lo corrige al momento. Si el líder murió no hay pista: el sondeo es la única fuente | cada 500 ms (1 s antes de RJ-04): +1 punto de CPU por nodo en reposo; 250 ms costaba +2,9 |
+| Copia del mapa de líderes (`map_cache_ttl`) | Dentro del gateway | — | 0: el coordinador lee siempre el seguimiento de líderes, que está en memoria. Con 2 s (el valor de F1, donde protege una llamada al `Catalog`) el gateway seguía mandando escrituras a un líder muerto hasta 2 s después de conocer al nuevo |
+| Heartbeat | Storage ↔ storage | El líder manda `AppendEntries` aunque no haya entradas, para que los seguidores no lo den por caído | cada 100 ms (2 *ticks* de 50 ms): 10 latidos por cada mínimo de elección |
+| Timeout de elección (aleatorio en un rango) | Storage ↔ storage | Un seguidor que no oye al líder hace una ronda de pre-voto y, si una mayoría lo apoya, convoca una elección | aleatorio en [1000, 2000) ms: 0 elecciones espurias con carga sostenida. No se baja: los 5 nodos comparten CPU, y en 2 de las 8 ejecuciones de pares de RJ-05 (con fallos) hubo una elección de más |
 | Plazo por RPC de Raft | Storage ↔ storage | La llamada se da por perdida; el líder reintentará con el siguiente heartbeat | 500 ms |
 
 ## 2.2 Qué hacía Ray y quién lo hace ahora

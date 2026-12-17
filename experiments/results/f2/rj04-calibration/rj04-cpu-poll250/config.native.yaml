@@ -1,0 +1,90 @@
+cluster:
+  num_shards: 8
+  replication_factor: 5
+  write_quorum: null
+nodes:
+- node_id: n1
+  storage: n1:7000
+  gateway: n1:8080
+- node_id: n2
+  storage: n2:7000
+  gateway: n2:8080
+- node_id: n3
+  storage: n3:7000
+  gateway: n3:8080
+- node_id: n4
+  storage: n4:7000
+  gateway: n4:8080
+- node_id: n5
+  storage: n5:7000
+  gateway: n5:8080
+raft:
+  tick_ms: 50
+  heartbeat_ms: 100
+  election_timeout_ms:
+  - 1000
+  - 2000
+  rpc_timeout_ms: 500
+  max_entries_per_append: 256
+  max_uncommitted: 1000
+  pre_vote: true
+  check_quorum: true
+storage:
+  data_dir: /data
+  fsync: true
+  snapshot_every: 0
+node:
+  command_queue: 1000
+gateway:
+  status_poll_ms: 250
+  leader_retry: 1
+timeouts_ms:
+  search_deadline_default: 300
+  search_deadline_min: 50
+  search_deadline_max: 5000
+  attempt: 120
+  write: 2000
+  suspect_ttl: 2000
+  map_cache_ttl: 0
+limits:
+  k_max: 100
+  max_batch: 1000
+  max_id_bytes: 128
+  max_request_id_bytes: 128
+  max_metadata_bytes: 4096
+  max_metadata_keys: 32
+  max_key_len: 64
+  max_list_len: 32
+  max_filter_clauses: 16
+  max_in_values: 256
+admission:
+  search_concurrency: 64
+  write_concurrency: 256
+  rate_per_key: 500
+  burst_per_key: 1000
+collections:
+- name: demo
+  dim: 128
+  metric: l2
+- name: demo_cos
+  dim: 128
+  metric: cosine
+api_keys:
+  262f16f93b4ca5731b187d05e5cb0c986b887c6ef17f7e5f3bb55121925d186d:
+    client: dev-rw
+    read:
+    - demo
+    - demo_cos
+    write:
+    - demo
+    - demo_cos
+  ea057edb1a6764403bc7077265677eabfe6fd3b5fd0fbd1c069afaa2a0c6471c:
+    client: dev-ro
+    read:
+    - demo
+    write: []
+  de72d648e29b247c1875138a7140256dbe5df3e6c9f37d592b07d9de509d2878:
+    client: dev-admin
+    admin: true
+fault_injection:
+  enabled: true

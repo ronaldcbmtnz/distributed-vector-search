@@ -35,7 +35,8 @@ node:
   command_queue: 1000      # por réplica; llena → overloaded
 
 gateway:
-  status_poll_ms: 1000     # sondeo de Status para conocer los líderes
+  status_poll_ms: 500      # sondeo de Status para conocer los líderes (RJ-04): con el líder
+                           # muerto no hay pista not_leader y el sondeo es la única fuente
   leader_retry: 1          # reintentos con la pista not_leader dentro del plazo
 
 timeouts_ms:
@@ -45,7 +46,9 @@ timeouts_ms:
   attempt: 120             # timeout por intento → hedge a otra réplica
   write: 2000              # sin mayoría a tiempo → 504 deadline_exceeded (resultado desconocido)
   suspect_ttl: 2000        # sospecha local del gateway (solo enrutamiento)
-  map_cache_ttl: 2000
+  map_cache_ttl: 0         # RJ-04: en F2 el mapa es una lectura en memoria del seguimiento de
+                           # líderes; una copia con caducidad solo retrasaba el failover (en F1,
+                           # deploy/ray, sigue en 2000: allí protege la llamada al Catalog)
 
 limits:
   k_max: 100

@@ -122,7 +122,7 @@ componentes vivos** (liveness/disponibilidad) y de lo que es un **objetivo medid
 | Liveness | Con ≤ 2 componentes caídos, las búsquedas tienen cobertura completa y las escrituras se aceptan tras una ventana acotada de reconfiguración. |
 | Liveness | Un componente que vuelve se pone al día solo. |
 | Liveness | En una partición, el lado con mayoría de un shard sigue escribiendo; la minoría solo sirve lecturas `eventual`. |
-| Rendimiento (objetivo) | Búsqueda p99 ≤ 300 ms; escritura p99 ≤ 200 ms; visibilidad eventual p99 ≤ 1 s; failover ≤ 10 s (se calibran en el baseline). Medido en local con 100 000 vectores (R-16): escritura p99 49 ms; failover 1,1–1,5 s; las búsquedas se saturan en ~30–35/s, así que el objetivo de búsqueda se reescribe en búsquedas/s en la calibración (RJ-04). |
+| Rendimiento (objetivo) | Búsqueda: hasta 25 búsquedas/s con 100 000 vectores, p99 ≤ 200 ms y sin parciales (por encima, parciales marcados dentro del plazo); escritura p99 ≤ 200 ms; visibilidad eventual p99 ≤ 1 s; failover ≤ 10 s. Calibrado en el Compose (RJ-04): búsqueda 27,4/s con p99 167 ms; escritura p99 93 ms con carga mixta; 0 elecciones en 10 min de carga sostenida. |
 
 ---
 
@@ -360,8 +360,9 @@ lo comprobamos**.
   cliente, y responder incompleto en silencio lo engaña.
 - **Elección:**
   - **Plazo global** por búsqueda (300 ms por defecto; el cliente puede ajustarlo).
-  - **Timeout por intento** más corto (unos 120 ms, calibrado al p95 de un shard). Si vence, se
-    lanza el mismo pedido en otra réplica (*hedge*) y gana la primera respuesta.
+  - **Timeout por intento** más corto (120 ms). Si vence, se lanza el mismo pedido en otra
+    réplica (*hedge*) y gana la primera respuesta. Calibrado en RJ-04: por debajo de la
+    capacidad repite menos del 2 % de las llamadas a un shard.
   - Al vencer el plazo global se cancela lo pendiente y se responde con lo obtenido, marcado
     con `partial`, `missing_shards` (con el motivo: `unreachable`, `unserved` o `stale`) y
     `coverage`.
@@ -372,6 +373,10 @@ lo comprobamos**.
   - Con 5 réplicas por shard, el hedge casi siempre encuentra otra réplica sana. Los parciales
     quedan para fallos por encima de lo garantizado o para plazos muy cortos.
 - **Qué cuesta:** el hedge duplica carga en los casos lentos (se limita a un hedge por shard).
+  Medido en RJ-04: por encima de la capacidad todas las réplicas van lentas y casi cada llamada
+  lanza su hedge (7,2 por búsqueda con 8 clientes), sin romper el plazo ni dejar parciales sin
+  marcar. R-16 midió la misma capacidad sin hedge; su efecto en el trabajo útil bajo sobrecarga
+  (F16/F17) se estudia en la Fase 3.
 - **Comprobación:** escenarios de nodo lento (tc netem) y de shard indisponible. Se mide
   recall@k frente a cobertura.
 
@@ -420,7 +425,9 @@ lo comprobamos**.
   - **Lista estática de nodos y placement estático** de réplicas en un fichero de
     configuración versionado, idéntico en todos los nodos.
   - El líder de cada shard lo determina Raft. El punto de entrada lo aprende de las respuestas
-    `not_leader` (que incluyen la pista del líder) y de un sondeo periódico de estado.
+    `not_leader` (que incluyen la pista del líder) y de un sondeo periódico de estado (cada
+    500 ms, calibrado en RJ-04: si el líder muere no hay pista, y el sondeo es lo que acota el
+    failover que ve el cliente).
 - **Por qué:**
   - Con 5 nodos, todos conocen el mapa entero y el lookup es de un salto. Una DHT (Chord,
     Kademlia) no aporta nada.

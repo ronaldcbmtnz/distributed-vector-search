@@ -6,7 +6,7 @@
 - Fault: `proc-kill:n2/storage, proc-kill:n3/storage`; status: `recovered`.
 - Target kind: `native` (declared by the operator).
 - Target URL: `http://127.0.0.1:8081`.
-- Commit: `3c87585fef61b663e931f92e99e9f1f620434558-dirty`; seed: `20261125`.
+- Commit: `669e9b6eb03b8bd495acce262f9a555bca3a6a73-dirty`; seed: `20261125`.
 - Workload: 2000 searches + 2000 upserts; clients=8, top-k=10; dataset=5000 vectors × 128 dimensions.
 
 The target kind is an operator declaration. The contract stub is a single in-memory process and cannot demonstrate shard failures or partial-result resilience.
@@ -19,25 +19,25 @@ The target kind is an operator declaration. The contract stub is a single in-mem
 | Successful operations | 4000 |
 | Errors | 0 (0.00%) |
 | Partial search responses | 0 (0.00%) |
-| search latency p50 (ms) | 36.061 |
-| search latency p95 (ms) | 74.863 |
-| search latency p99 (ms) | 94.845 |
-| upsert latency p50 (ms) | 23.819 |
-| upsert latency p95 (ms) | 57.905 |
-| upsert latency p99 (ms) | 94.084 |
+| search latency p50 (ms) | 39.743 |
+| search latency p95 (ms) | 79.936 |
+| search latency p99 (ms) | 104.532 |
+| upsert latency p50 (ms) | 26.379 |
+| upsert latency p95 (ms) | 68.202 |
+| upsert latency p99 (ms) | 129.123 |
 | Recall@10 vs exact ground truth | 1.000 |
-| Searches over deadline + margin (G8: 300 + 100 ms) | 0 (slowest search 127.327 ms) |
-| Confirmed writes lost (vs surviving replicas) | 0 of 7717 (unverifiable, shard without survivor: 0) |
+| Searches over deadline + margin (G8: 300 + 100 ms) | 0 (slowest search 136.689 ms) |
+| Confirmed writes lost (vs surviving replicas) | 0 of 7776 (unverifiable, shard without survivor: 0) |
 
 ## Before / during / after the fault
 
-Fault applied at t=2.228 s and recovered at t=12.281 s (from the first operation; by invocation time). An operation invoked just before `fault_applied` may already be affected: the event is written when the injection command returns.
+Fault applied at t=2.232 s and recovered at t=12.279 s (from the first operation; by invocation time). An operation invoked just before `fault_applied` may already be affected: the event is written when the injection command returns.
 
 | Window | Ops | Searches | Writes | Errors | Partial | p50 (ms) | p99 (ms) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| before | 570 | 228 | 342 | 0 | 0 | 33.252 | 79.879 |
-| during | 2378 | 909 | 1469 | 0 | 0 | 34.308 | 102.097 |
-| after | 1052 | 863 | 189 | 0 | 0 | 33.876 | 76.492 |
+| before | 557 | 219 | 338 | 0 | 0 | 34.494 | 80.833 |
+| during | 2159 | 862 | 1297 | 0 | 0 | 36.624 | 124.076 |
+| after | 1284 | 919 | 365 | 0 | 0 | 37.812 | 93.705 |
 
 Per-second series: `client/timeline.csv`.
 
@@ -66,20 +66,20 @@ From the moment every fault was in place to the first write that started after i
 
 | Shard | Leader at the fault | Failover (s) | Writes after the fault |
 |---|---|---:|---:|
-| s0 | n5 | 0.038 | 275 |
-| s1 | n4 | 0.043 | 302 |
-| s2 | n1 | 0.036 | 268 |
-| s3 | n5 | 0.156 | 262 |
-| s4 | n1 | 0.033 | 282 |
-| s5 | n1 | 0.037 | 311 |
-| s6 | n1 | 0.165 | 288 |
-| s7 | n1 | 0.065 | 304 |
+| s0 | n1 | 0.017 | 284 |
+| s1 | n5 | 0.108 | 312 |
+| s2 | n5 | 0.076 | 276 |
+| s3 | n4 | 0.085 | 269 |
+| s4 | n5 | 0.084 | 292 |
+| s5 | n1 | 0.067 | 318 |
+| s6 | n4 | 0.109 | 293 |
+| s7 | n1 | 0.063 | 314 |
 
-Maximum: 0.165 s.
+Maximum: 0.109 s.
 
 ### Recovery
 
-- Nodes hit: n2, n3; every replica ready 0.123 s after the recovery started (polled every 0.2 s).
+- Nodes hit: n2, n3; every replica ready 0.127 s after the recovery started (polled every 0.2 s).
 
 ### Raft and replica events
 
@@ -97,5 +97,5 @@ Step-downs by reason: none. Elections counted by Status: 0.
 ### History check (G1-G7)
 
 - ok: **True**, violations: 0, invalid: 0.
-- Writes: {'ok': 7717}; reads: {'eventual': 0, 'read_your_writes': 0, 'strong': 7008, 'final': 7008, 'failed': 0, 'unchecked': 0}.
+- Writes: {'ok': 7776}; reads: {'eventual': 0, 'read_your_writes': 0, 'strong': 7008, 'final': 7008, 'failed': 0, 'unchecked': 0}.
 - Final strong reads: {'ids': 7008, 'found': 7008, 'not_found': 0, 'failed': 0}.

@@ -1,0 +1,50 @@
+{
+  "command": "search",
+  "clients": 2,
+  "vectors": 100000,
+  "searches": 1187,
+  "per_second": 19.76,
+  "outcomes": {
+    "ok": 1184,
+    "partial": 3
+  },
+  "partial_pct": 0.25,
+  "over_deadline_g8": 0,
+  "p50_ms": 94.88,
+  "p95_ms": 134.02,
+  "p99_ms": 232.07,
+  "p999_ms": 303.7,
+  "max_ms": 304.26,
+  "mono_start": 5287.208900045,
+  "mono_end": 5347.270375883,
+  "events": {
+    "total": {
+      "raft.election_started": 0,
+      "raft.leader_elected": 0,
+      "raft.pre_vote_started": 0,
+      "raft.stepped_down": 0,
+      "search.hedge": 852,
+      "write.leadership_lost": 0,
+      "write.timeout": 0
+    },
+    "by_process": {
+      "gateway-n1": {
+        "search.hedge": 156
+      },
+      "gateway-n2": {
+        "search.hedge": 212
+      },
+      "gateway-n3": {
+        "search.hedge": 141
+      },
+      "gateway-n4": {
+        "search.hedge": 168
+      },
+      "gateway-n5": {
+        "search.hedge": 175
+      }
+    }
+  },
+  "hedges_per_search": 0.7178,
+  "elections_by_status": 0
+}
