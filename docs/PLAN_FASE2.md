@@ -1186,13 +1186,15 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
   agota antes su temporizador), los 5 `/v1/health` en 200 y `import ray` falla en la imagen.
   Evidencia en `experiments/results/f2/f2-rj02-default/`. Además, contrato **sin cambios** en
   verde contra los 5 gateways (parte sin fallos de RJ-03, en `f2-rj03-contract/`).
-- [ ] **RJ-03** ★ — **Contrato sin cambios contra F2 (hito H4):** `make test-contract` contra cada
+- [x] **RJ-03** ★ — **Contrato sin cambios contra F2 (hito H4):** `make test-contract` contra cada
   gateway, más `-m faults` con `native-delay` sobre las 5 réplicas de un shard (parcial marcado y
   503 con `allow_partial=false`) (dep: RJ-02).
 
-  Hecha la parte sin fallos: los 5 gateways con el nodo real, 8 tests en verde y los 2 `-m faults`
-  saltados (`experiments/results/f2/f2-rj03-contract/`). Falta la parte con fallos (usa: J-14, o
-  `Admin.InjectDelay` directo como en R-15).
+  Hecho con `experiments/rj03_contract.sh` (evidencia en `experiments/results/f2/f2-rj03-contract/`):
+  en cada uno de los 5 gateways, con el nodo real, la suite sin cambios da 8 verdes antes y después
+  del fallo, y con `native-delay` de 500 ms en las búsquedas de las 5 réplicas del shard 1 (inyector
+  de J-14) los 2 `-m faults` pasan: parcial con `coverage` 0,875 y el shard 1 en `missing_shards`, y
+  503 con `allow_partial=false`. **Hito H4 cumplido.**
 - [ ] **RJ-04** ★ — **Calibración de timeouts** con mediciones (R-16 y J-06): heartbeat, rango de
   elección, `attempt`, `write`, sondeo del gateway y S. Hecho cuando: **0 elecciones espurias**
   en carga normal sostenida y los valores justificados por escrito (D09, D11) (dep: RJ-02).
