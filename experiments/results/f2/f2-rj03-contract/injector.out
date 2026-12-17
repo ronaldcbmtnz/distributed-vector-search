@@ -1,0 +1,1 @@
+{"status": "recovered", "faults": ["native-delay:all;ms=500;shards=1;ops=search"]}
