@@ -197,7 +197,9 @@ storage: `Write`, `Search`, `Get`, `Status`), `Raft` (storage ↔ storage: `Requ
 vectores viajan como bytes float32 little-endian. Cada llamada a `Raft` y `ShardNode` lleva en sus
 metadatos gRPC `dvs-to: <node_id>` (el nodo al que va dirigida): el nodo que no es ese destino
 responde `FAILED_PRECONDITION` sin hacer nada y quien llama rehace su canal (Docker puede dar a un
-contenedor reiniciado la IP vieja de otro nodo). En `Raft` es obligatoria.
+contenedor reiniciado la IP vieja de otro nodo). En `Raft` es obligatoria. Los canales llevan
+keepalive HTTP/2 (ping cada 1 s, `CHANNEL_OPTIONS`) y los servidores lo admiten (`SERVER_OPTIONS`):
+una conexión que una partición dejó muerta se cierra y se rehace en ~2 s.
 
 ## 11. Fase 2: arranque (Docker Compose)
 

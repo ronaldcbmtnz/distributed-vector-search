@@ -1204,10 +1204,14 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
   Al terminar, actualiza las filas de **rendimiento** de §1.6 del informe y la columna **Valor**
   de la tabla de plazos de §2.1 (hoy con las medidas de R-16 y RJ-01 y los valores actuales de la
   configuración), y quita del README la limitación de plazos sin calibrar.
+  Entradas de RJ-05…RJ-07: (1) `timeouts_ms.map_cache_ttl` (2 s) retrasa el failover visto por el
+  cliente cuando caen nodos enteros: en F2 el mapa es una lectura en memoria del seguimiento de
+  líderes; (2) en una partición, un gateway que aún cree en el líder aislado espera el plazo de
+  escritura entero; (3) netem sobre un nodo retrasa también a su gateway (G8 lo supone sano).
 
 ### 7.2 Dos fallos y recuperación (evidencia para el informe y la defensa)
 
-- [ ] **RJ-05** ★ — **Pares de fallos con carga y checker** (clases de §5.2 del informe):
+- [x] **RJ-05** ★ — **Pares de fallos con carga y checker** (clases de §5.2 del informe):
   - 2 nodos;
   - líder y follower del mismo shard;
   - gateway + nodo;
@@ -1216,13 +1220,42 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
 
   Medir `T_FAILOVER`, cobertura de las búsquedas durante la ventana y escrituras confirmadas
   perdidas (debe ser 0). Cubre: REQ-7.1–7.3, REQ-7.5, REQ-7.7 (dep: RJ-04, J-16).
-- [ ] **RJ-06** ★ — **Recuperación:** el nodo caído vuelve, se pone al día solo y queda listo; se
+
+  Hecho antes de RJ-04, con los tiempos actuales, con `experiments/rj05_07.sh` (una ejecución del
+  runner nativo por clase de §5.2, cada una sobre un clúster nuevo) y `experiments/rj_analysis.py`;
+  evidencia en `experiments/results/f2/rj05-07-summary/` y `f2-rj05-*`. Las 8 ejecuciones (clases
+  A–F; dos en E y en F): **0 violaciones del checker, 0 escrituras confirmadas perdidas y todas
+  las búsquedas de la ventana con cobertura completa**. Failover de los shards que perdieron su
+  líder: 1,3 s si cae el proceso storage (B, D), 1,6 s con proceso + nodo (F) y 3,5–3,7 s si caen
+  dos nodos enteros (E); el resto de shards, < 0,3 s. Hallazgo para RJ-04: en E la elección tarda
+  0,94 s, pero los gateways lo aprenden con el sondeo (1 s) y el coordinador sigue usando su copia
+  del mapa hasta que caduca (`map_cache_ttl`, 2 s).
+- [x] **RJ-06** ★ — **Recuperación:** el nodo caído vuelve, se pone al día solo y queda listo; se
   mide el tiempo hasta `replica.ready` con el dataset grande · cubre: REQ-7.4 (dep: RJ-05).
-- [ ] **RJ-07** ★ — **Partición 2|3 + heal y líder zombi:** la minoría no confirma y sigue
+
+  Con 100 000 vectores (unas 100 300 entradas por nodo): `docker kill` del nodo que lideraba s0
+  durante 30 s de escrituras → al volver lee el log en 0,31 s y sus 8 réplicas quedan listas y al
+  día en 2,3 s (3,3 s desde `docker start`); `kill -9` de su storage → el supervisor lo relanza a
+  los 1,1 s y está listo en 2,5 s. 0 violaciones y 0 perdidas en las dos (`f2-rj06-*`).
+- [x] **RJ-07** ★ — **Partición 2|3 + heal y líder zombi:** la minoría no confirma y sigue
   sirviendo `eventual`; el líder aislado renuncia solo (`raft.stepped_down` con
   `check_quorum`); tras el heal, sus entradas no confirmadas se truncan (`raft.truncated`) y
   ninguna réplica aislada provoca una elección al volver (pre-voto: 0 `raft.election_started`
   en el lado sano tras el heal) · cubre: REQ-7.5, REQ-7.6 (dep: RJ-05).
+
+  Dos particiones de 15 s (`n1,n2|n3,n4,n5` con 6 líderes aislados y `n4,n5|n1,n2,n3` con 1), con
+  una sonda que lee por un gateway de la minoría (`experiments/partition_probe.py`): los líderes
+  aislados renuncian por `check_quorum` a 1,4–1,6 s y la mayoría elige otros a 0,9–1,4 s; la
+  minoría no confirma nada y hace 0 elecciones (solo pre-votos); por la minoría, `strong` da 503
+  las 304 veces (el líder zombi nunca sirve datos atrasados), `eventual` responde siempre y las
+  845 búsquedas tienen cobertura completa; tras el heal, 8 truncados en 0,25–0,6 s y 0
+  elecciones; checker 0 violaciones, 0 perdidas (`f2-rj07-*`).
+
+  **Corregido de paso:** en la primera tanda algunos enlaces tardaban 11 s en volver tras el heal
+  (la conexión TCP sobrevivía al `DROP` y TCP retransmitía tarde), y con ellos los truncados y la
+  puesta al día. Se activó keepalive HTTP/2 en los canales gRPC (`CHANNEL_OPTIONS`, ping cada 1 s;
+  el servidor lo admite con `SERVER_OPTIONS`; test que falla sin ello) y se repitieron las 12
+  ejecuciones: truncados en < 1 s y failover de la partición de 7 s a 3 s.
 
 ### 7.3 Informe y Entrega 2
 

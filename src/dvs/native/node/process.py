@@ -45,6 +45,7 @@ from dvs.native.node.server import NodeServices, add_services
 from dvs.native.persistence.file_store import FileLogStore
 from dvs.native.raft.config import RaftConfig
 from dvs.native.replica import ShardReplica
+from dvs.native.transport import SERVER_OPTIONS
 
 log = logging.getLogger("dvs.storage")
 
@@ -117,7 +118,7 @@ class NodeProcess:
                 faults=self.faults,
                 raft_timeout_s=self.config.raft.rpc_timeout_ms / 1000,
             )
-            server = grpc.aio.server()
+            server = grpc.aio.server(options=SERVER_OPTIONS)
             add_services(server, self._services)
             self.port = server.add_insecure_port(listen_address(self.node.storage))
             if self.port == 0:

@@ -1,0 +1,5 @@
+{"event": "faults_started", "ts": "2026-12-17T16:36:06.773+00:00", "mono": 3809.349697795, "faults": ["proc-kill:n1/storage"]}
+{"event": "fault_requested", "ts": "2026-12-17T16:36:06.774+00:00", "mono": 3809.350050939, "fault": "proc-kill:n1/storage", "kind": "proc-kill", "target": "n1/storage"}
+{"event": "fault_applied", "ts": "2026-12-17T16:36:06.994+00:00", "mono": 3809.570220592, "fault": "proc-kill:n1/storage", "kind": "proc-kill", "target": "n1/storage", "container_id": "3a4e37651b57a56782d662c9c64b5b24d060ec0dd5d6be600c465b0905c82d25", "pid": 23}
+{"event": "fault_recovered", "ts": "2026-12-17T16:36:37.042+00:00", "mono": 3839.6178676, "fault": "proc-kill:n1/storage", "kind": "proc-kill", "target": "n1/storage", "container_id": "3a4e37651b57a56782d662c9c64b5b24d060ec0dd5d6be600c465b0905c82d25", "pid": 23, "new_pid": 1427}
+{"event": "faults_recovered", "ts": "2026-12-17T16:36:37.604+00:00", "mono": 3840.180563354, "faults": ["proc-kill:n1/storage"]}

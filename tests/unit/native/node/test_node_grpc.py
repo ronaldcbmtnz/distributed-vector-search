@@ -36,7 +36,7 @@ from dvs.native.proto import internal_pb2 as pb
 from dvs.native.proto import internal_pb2_grpc as pb_grpc
 from dvs.native.raft.messages import AppendRequest, Message
 from dvs.native.replica import PeerDropped, ReplicaQueueFull, ReplicaStopped
-from dvs.native.transport import GrpcShardTransport
+from dvs.native.transport import CHANNEL_OPTIONS, GrpcShardTransport
 
 ROOT = Path(__file__).resolve().parents[4]
 LOCAL = ROOT / "deploy" / "native" / "config.local.yaml"
@@ -428,3 +428,17 @@ def test_listen_address() -> None:
     assert listen_address("127.0.0.1:7001") == "127.0.0.1:7001"
     assert listen_address("localhost:7001") == "localhost:7001"
     assert listen_address("n1:7000") == "0.0.0.0:7000"
+
+
+async def test_keepalive_pings_are_accepted_on_an_idle_connection(cluster: Cluster) -> None:
+    """RJ-07: channels ping every second so that a connection a partition left half-open is
+    closed and remade quickly after the heal (TCP alone retried 11 s later). The storage server
+    must accept those pings: otherwise it answers GOAWAY "too_many_pings" and drops the channel."""
+    assert ("grpc.keepalive_time_ms", 1000) in CHANNEL_OPTIONS
+    address = cluster.config.nodes[0].storage
+    async with grpc.aio.insecure_channel(address, options=CHANNEL_OPTIONS) as channel:
+        stub = pb_grpc.ShardNodeStub(channel)
+        await stub.Status(pb.StatusRequest(version=1), timeout=2.0)
+        await asyncio.sleep(4.0)  # idle: several keepalive pings
+        assert channel.get_state() == grpc.ChannelConnectivity.READY  # not dropped by GOAWAY
+        await stub.Status(pb.StatusRequest(version=1), timeout=2.0)

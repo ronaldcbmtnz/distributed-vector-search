@@ -57,6 +57,22 @@ CHANNEL_OPTIONS: tuple[tuple[str, int], ...] = (
     ("grpc.min_reconnect_backoff_ms", 100),
     ("grpc.max_reconnect_backoff_ms", 1000),
     ("grpc.use_local_subchannel_pool", 1),  # this transport's connections are its own
+    # HTTP/2 keepalive (found in RJ-07): a partition that drops packets leaves the TCP
+    # connection open, and once healed TCP only retransmits after its backed-off timer (11 s
+    # after a 15 s partition). A ping every second, unanswered for a second, closes it, so the
+    # channel reconnects as soon as the network is back. Peers allow it (SERVER_OPTIONS).
+    ("grpc.keepalive_time_ms", 1000),
+    ("grpc.keepalive_timeout_ms", 1000),
+    ("grpc.keepalive_permit_without_calls", 1),
+    ("grpc.http2.max_pings_without_data", 0),
+)
+
+#: Options of every storage gRPC server, so that it accepts the keepalive of CHANNEL_OPTIONS
+#: (without them a server answers frequent pings with GOAWAY "too_many_pings").
+SERVER_OPTIONS: tuple[tuple[str, int], ...] = (
+    ("grpc.keepalive_permit_without_calls", 1),
+    ("grpc.http2.min_recv_ping_interval_without_data_ms", 500),
+    ("grpc.http2.max_ping_strikes", 0),
 )
 
 
