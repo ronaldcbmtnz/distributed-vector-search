@@ -1,0 +1,228 @@
+[
+  {
+    "run": "f2-rj07-partition-a",
+    "partition": "n1,n2|n3,n4,n5",
+    "held_s": 15.41,
+    "minority": [
+      "n1",
+      "n2"
+    ],
+    "leaders_isolated": [
+      0,
+      1,
+      2,
+      3,
+      5,
+      6
+    ],
+    "minority_commits_after_2s": 0,
+    "writes_through_minority_after_2s": {
+      "writes": 6,
+      "confirmed": 6,
+      "not_confirmed": {}
+    },
+    "confirmed_by_minority_before_heal": 0,
+    "step_downs_check_quorum": [
+      {
+        "shard": 6,
+        "node": "n1",
+        "at_s": 1.022
+      },
+      {
+        "shard": 0,
+        "node": "n2",
+        "at_s": 1.22
+      },
+      {
+        "shard": 1,
+        "node": "n1",
+        "at_s": 1.372
+      },
+      {
+        "shard": 5,
+        "node": "n1",
+        "at_s": 1.373
+      },
+      {
+        "shard": 2,
+        "node": "n2",
+        "at_s": 1.422
+      },
+      {
+        "shard": 3,
+        "node": "n2",
+        "at_s": 1.521
+      }
+    ],
+    "majority_new_leaders": [
+      {
+        "shard": 1,
+        "node": "n4",
+        "term": 2,
+        "at_s": 0.835
+      },
+      {
+        "shard": 5,
+        "node": "n5",
+        "term": 2,
+        "at_s": 0.864
+      },
+      {
+        "shard": 2,
+        "node": "n5",
+        "term": 2,
+        "at_s": 0.958
+      },
+      {
+        "shard": 6,
+        "node": "n5",
+        "term": 2,
+        "at_s": 1.159
+      },
+      {
+        "shard": 0,
+        "node": "n5",
+        "term": 2,
+        "at_s": 1.534
+      },
+      {
+        "shard": 3,
+        "node": "n4",
+        "term": 2,
+        "at_s": 1.536
+      }
+    ],
+    "minority_pre_votes": 146,
+    "minority_elections": 0,
+    "searches_through_minority_after_2s": {
+      "searches": 375,
+      "answered": 375,
+      "complete": 353,
+      "partial": 22,
+      "min_coverage": 0.0,
+      "mean_coverage": 0.9823,
+      "errors": {}
+    },
+    "probe_strong_gets": {
+      "error/503": 80
+    },
+    "probe_eventual_gets": {
+      "ok/200": 80
+    },
+    "truncated_after_heal": [
+      {
+        "shard": 1,
+        "node": "n2",
+        "from_index": 715,
+        "at_s": 15.625
+      },
+      {
+        "shard": 1,
+        "node": "n1",
+        "from_index": 715,
+        "at_s": 15.966
+      },
+      {
+        "shard": 6,
+        "node": "n1",
+        "from_index": 727,
+        "at_s": 26.505
+      },
+      {
+        "shard": 6,
+        "node": "n2",
+        "from_index": 727,
+        "at_s": 26.506
+      },
+      {
+        "shard": 5,
+        "node": "n1",
+        "from_index": 634,
+        "at_s": 26.513
+      },
+      {
+        "shard": 5,
+        "node": "n2",
+        "from_index": 634,
+        "at_s": 26.513
+      }
+    ],
+    "elections_after_heal": 0,
+    "pre_votes_after_heal": 91,
+    "checker_ok": true,
+    "violations": 0,
+    "lost": 0,
+    "failover_s_max": 6.856
+  },
+  {
+    "run": "f2-rj07-partition-b",
+    "partition": "n4,n5|n1,n2,n3",
+    "held_s": 15.39,
+    "minority": [
+      "n4",
+      "n5"
+    ],
+    "leaders_isolated": [
+      2,
+      6
+    ],
+    "minority_commits_after_2s": 0,
+    "writes_through_minority_after_2s": {
+      "writes": 6,
+      "confirmed": 6,
+      "not_confirmed": {}
+    },
+    "confirmed_by_minority_before_heal": 0,
+    "step_downs_check_quorum": [
+      {
+        "shard": 6,
+        "node": "n5",
+        "at_s": 1.213
+      },
+      {
+        "shard": 2,
+        "node": "n5",
+        "at_s": 1.613
+      }
+    ],
+    "majority_new_leaders": [
+      {
+        "shard": 6,
+        "node": "n2",
+        "term": 2,
+        "at_s": 0.98
+      },
+      {
+        "shard": 2,
+        "node": "n1",
+        "term": 2,
+        "at_s": 1.519
+      }
+    ],
+    "minority_pre_votes": 158,
+    "minority_elections": 0,
+    "searches_through_minority_after_2s": {
+      "searches": 344,
+      "answered": 344,
+      "complete": 325,
+      "partial": 19,
+      "min_coverage": 0.0,
+      "mean_coverage": 0.984,
+      "errors": {}
+    },
+    "probe_strong_gets": {
+      "error/503": 40
+    },
+    "probe_eventual_gets": {
+      "ok/200": 39,
+      "error/503": 1
+    },
+    "truncated_after_heal": [],
+    "elections_after_heal": 0,
+    "pre_votes_after_heal": 70,
+    "checker_ok": true,
+    "violations": 0,
+    "lost": 0,
+    "failover_s_max": 7.517
+  }
+]

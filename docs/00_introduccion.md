@@ -276,7 +276,9 @@ lo comprobamos**.
   - 5 procesos reales (`make test-native`): `kill -9` del líder sin perder escrituras
     confirmadas (nuevo líder en 1,1–1,5 s), partición 2|3 con renuncia del líder aislado,
     truncado y ninguna elección al reparar.
-  - Campaña F3: fallos del líder, partición 2|3, heal, dos fallos simultáneos.
+  - En Docker con el nodo real (RJ-05 a RJ-07): un par de fallos por clase, recuperación con
+    100 000 vectores y dos particiones 2|3: 0 violaciones del checker y 0 escrituras confirmadas
+    perdidas en las 12 ejecuciones; failover visto por el cliente de 1,3–3,7 s.
 
 ### D06 — Orden, versiones e identidad sin relojes físicos ✅
 

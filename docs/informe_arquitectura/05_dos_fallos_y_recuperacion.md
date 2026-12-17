@@ -83,11 +83,31 @@ alguno.
   escritura confirmada perdida, sin dos líderes por término) es la misma en todas las clases
   porque no depende de cuál caiga, sino de que siempre quedan 3 de 5.
 
-**Evidencia por clase.** Con procesos locales (`make test-native`, R-15): clase D (`kill -9`
-del líder sin perder escrituras confirmadas), reincorporación tras un reinicio y la partición P.
-Las clases A, B, E y F con el despliegue real y el cliente con failover se ejecutan en la
-campaña de pares (RJ-05, con el inyector de J-14 y el checker de historias de J-15); sus
-resultados completarán esta tabla y §5.3–5.4.
+**Evidencia por clase.** Cada clase se ejecutó en el despliegue real (Compose de 5 nodos con el
+nodo Raft), con carga de 8 clientes del SDK repartidos entre los 5 gateways, una sonda de
+escritura por shard y el checker de historias al final (RJ-05 a RJ-07; detalle y registro
+experimental en `experiments/results/f2/rj05-07-summary/`). En todas: **0 violaciones del checker,
+0 escrituras confirmadas perdidas y todas las búsquedas de la ventana del fallo con cobertura
+completa**.
+
+| Clase | Par ejecutado | Shards que perdieron su líder | Escrituras de esos shards de nuevo aceptadas tras | Resto de shards |
+|---|---|---|---|---|
+| A | gateways de n2 y n4 | 0 | — | 0,08 s |
+| B | storage del líder de s1 + gateway de otro nodo | 2 | 1,3 s | 0,08 s |
+| C | storage de dos nodos que no lideraban nada | 0 | — | 0,17 s |
+| D | storage del líder y de un seguidor de s0 | 5 | 1,3 s | 0,15 s |
+| E | nodos n1 y n2; nodos del líder y de un seguidor de s0 | 6 y 7 | 3,7 y 3,5 s | ≤ 0,3 s |
+| F | gateway de n1 + nodo n3; storage del líder de s1 + otro nodo | 0 y 4 | — y 1,6 s | ≤ 0,1 s |
+| P | particiones 2\|3 de 15 s (dos) | 6 y 1 (aislados) | 3,4 y 2,8 s | — |
+
+Los tiempos son los que ve un cliente: incluyen la elección (≈ 1 s), lo que tarda el gateway en
+aprender el líder nuevo y, en E, la caducidad de su copia del mapa de shards (2 s, a calibrar en
+RJ-04). Todos quedan muy por debajo del techo declarado (`T_FAILOVER` ≤ 10 s). En la partición,
+además: la minoría no confirma nada, sus réplicas no inician elecciones (solo pre-votos), una
+lectura `strong` por un gateway de la minoría da 503 (nunca datos atrasados), las `eventual` y
+las búsquedas se siguen sirviendo, y al reparar las entradas sin confirmar se truncan en menos de
+1 s sin ninguna elección. La recuperación con 100 000 vectores (RJ-06): un nodo que estuvo caído
+30 s vuelve, lee su log en 0,3 s y tiene sus 8 réplicas listas y al día en 2,3 s.
 
 ## 5.3 Par representativo: caen a la vez el nodo con el líder del shard s y otro nodo
 

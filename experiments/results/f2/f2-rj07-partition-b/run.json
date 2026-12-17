@@ -1,0 +1,301 @@
+{
+  "run_id": "f2-rj07-partition-b",
+  "scenario": "e1",
+  "target_kind": "native",
+  "base_url": "http://127.0.0.1:8081",
+  "gateways": [
+    "http://127.0.0.1:8081",
+    "http://127.0.0.1:8082",
+    "http://127.0.0.1:8083",
+    "http://127.0.0.1:8084",
+    "http://127.0.0.1:8085"
+  ],
+  "max_retries": 3,
+  "collection": "demo",
+  "seed": 20261125,
+  "vectors": 5000,
+  "dim": 128,
+  "n_clusters": 32,
+  "queries": 2000,
+  "k": 10,
+  "clients": 8,
+  "batch_size": 500,
+  "git_commit": "3c87585fef61b663e931f92e99e9f1f620434558-dirty",
+  "started_at": "2026-12-17T16:44:21.652Z",
+  "started_mono": 4304.223761597,
+  "status": "completed",
+  "faults": [
+    "partition:n4,n5|n1,n2,n3"
+  ],
+  "fault_status": "recovered",
+  "server_run_id": "f2-rj07-partition-b",
+  "load": {
+    "loaded": 5000,
+    "retried_items": 0
+  },
+  "fault_windows": {
+    "fault_applied_mono": 4311.765464199,
+    "fault_recovered_mono": 4327.160975373,
+    "before": {
+      "ops": 679,
+      "errors": 0,
+      "partial": 3,
+      "searches": 263,
+      "writes": 416,
+      "p50_ms": 33.870217,
+      "p99_ms": 182.5234241400042
+    },
+    "during": {
+      "ops": 2000,
+      "errors": 8,
+      "partial": 4,
+      "searches": 1150,
+      "writes": 850,
+      "p50_ms": 47.6491695,
+      "p99_ms": 227.98356671
+    },
+    "after": {
+      "ops": 1321,
+      "errors": 0,
+      "partial": 0,
+      "searches": 587,
+      "writes": 734,
+      "p50_ms": 31.51602,
+      "p99_ms": 127.6544266
+    },
+    "fault_applied_s": 2.755,
+    "fault_recovered_s": 18.151
+  },
+  "deadline_check": {
+    "deadline_ms": 300.0,
+    "margin_ms": 100.0,
+    "searches": 2000,
+    "violations": 0,
+    "max_latency_ms": 307.05156400017586,
+    "max_overshoot_ms": 7.051564000175858,
+    "ok": true
+  },
+  "faults_applied": [
+    "partition:n4,n5|n1,n2,n3"
+  ],
+  "leaders_at_fault": {
+    "0": "n3",
+    "1": "n4",
+    "2": "n1",
+    "3": "n1",
+    "4": "n1",
+    "5": "n2",
+    "6": "n1",
+    "7": "n1"
+  },
+  "ready_after_recovery": {
+    "nodes": [
+      "n1",
+      "n2",
+      "n3",
+      "n4",
+      "n5"
+    ],
+    "seconds": 0.415
+  },
+  "final_reads": {
+    "ids": 7008,
+    "found": 7000,
+    "not_found": 8,
+    "failed": 0
+  },
+  "history_check": {
+    "histories": [
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-e1-search00.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-e1-search01.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-e1-search02.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-e1-search03.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-e1-writer00.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-e1-writer01.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-e1-writer02.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-e1-writer03.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-final-00.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-final-01.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-final-02.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-final-03.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-final-04.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-final-05.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-final-06.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-final-07.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-loader.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-minority-8085.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-probe-s0.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-probe-s1.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-probe-s2.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-probe-s3.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-probe-s4.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-probe-s5.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-probe-s6.jsonl",
+      "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-probe-s7.jsonl"
+    ],
+    "observations": [],
+    "records": 17110,
+    "writes": {
+      "ok": 7767,
+      "timeout": 11
+    },
+    "reads": {
+      "eventual": 152,
+      "read_your_writes": 0,
+      "strong": 7008,
+      "final": 7008,
+      "failed": 152,
+      "unchecked": 0
+    },
+    "ids": 7008,
+    "violations": {
+      "lost_write": 0,
+      "stale_strong_read": 0,
+      "read_your_writes": 0,
+      "resurrection": 0,
+      "phantom": 0,
+      "duplicate_applied": 0,
+      "token_collision": 0,
+      "mixed": 0
+    },
+    "total_violations": 0,
+    "examples": {},
+    "invalid": 0,
+    "invalid_examples": [],
+    "assumptions": [
+      "every client reads the same monotonic clock (all run on one host), so the start and end times of different clients can be compared",
+      "a stored vector's version is the seq of the write that left it",
+      "the histories hold every write since the store was empty (a fresh cluster per run)"
+    ],
+    "ok": true
+  },
+  "durability_check": {
+    "confirmed_writes": 7767,
+    "lost": 0,
+    "unverifiable_no_survivor": 0,
+    "per_shard": {
+      "0": {
+        "confirmed": 998,
+        "max_confirmed_seq": 999,
+        "max_surviving_applied_seq": 999,
+        "lost": 0
+      },
+      "1": {
+        "confirmed": 946,
+        "max_confirmed_seq": 948,
+        "max_surviving_applied_seq": 948,
+        "lost": 0
+      },
+      "2": {
+        "confirmed": 971,
+        "max_confirmed_seq": 972,
+        "max_surviving_applied_seq": 972,
+        "lost": 0
+      },
+      "3": {
+        "confirmed": 960,
+        "max_confirmed_seq": 961,
+        "max_surviving_applied_seq": 961,
+        "lost": 0
+      },
+      "4": {
+        "confirmed": 1000,
+        "max_confirmed_seq": 1001,
+        "max_surviving_applied_seq": 1001,
+        "lost": 0
+      },
+      "5": {
+        "confirmed": 1004,
+        "max_confirmed_seq": 1005,
+        "max_surviving_applied_seq": 1005,
+        "lost": 0
+      },
+      "6": {
+        "confirmed": 957,
+        "max_confirmed_seq": 958,
+        "max_surviving_applied_seq": 958,
+        "lost": 0
+      },
+      "7": {
+        "confirmed": 931,
+        "max_confirmed_seq": 932,
+        "max_surviving_applied_seq": 932,
+        "lost": 0
+      }
+    },
+    "ok": true
+  },
+  "elections_from_status": 1,
+  "fault_applied_offsets_s": {
+    "partition:n4,n5|n1,n2,n3": 0.0
+  },
+  "failover": {
+    "per_shard": {
+      "s0": {
+        "failover_s": 0.019,
+        "writes_after": 279,
+        "failed_writes_after_fault_all_shards": 10
+      },
+      "s1": {
+        "failover_s": 2.815,
+        "writes_after": 274,
+        "failed_writes_after_fault_all_shards": 10
+      },
+      "s2": {
+        "failover_s": 0.028,
+        "writes_after": 290,
+        "failed_writes_after_fault_all_shards": 10
+      },
+      "s3": {
+        "failover_s": 0.028,
+        "writes_after": 281,
+        "failed_writes_after_fault_all_shards": 10
+      },
+      "s4": {
+        "failover_s": 1.319,
+        "writes_after": 287,
+        "failed_writes_after_fault_all_shards": 10
+      },
+      "s5": {
+        "failover_s": 1.431,
+        "writes_after": 284,
+        "failed_writes_after_fault_all_shards": 10
+      },
+      "s6": {
+        "failover_s": 1.335,
+        "writes_after": 276,
+        "failed_writes_after_fault_all_shards": 10
+      },
+      "s7": {
+        "failover_s": 1.334,
+        "writes_after": 280,
+        "failed_writes_after_fault_all_shards": 10
+      }
+    },
+    "max_failover_s": 2.815
+  },
+  "loaded_vectors": 5000,
+  "completed_operations": 4000,
+  "completed_searches": 2000,
+  "completed_writes": 2000,
+  "recall_at_k": 0.9965,
+  "finished_at": "2026-12-17T16:44:58.723Z",
+  "duration_seconds": 37.07544879099987,
+  "server_logs": {
+    "source": "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/logs",
+    "copied": 0
+  },
+  "raft_events": {
+    "events": {
+      "raft.election_started": 1,
+      "raft.leader_elected": 1,
+      "raft.stepped_down": 1,
+      "raft.truncated": 0,
+      "replica.ready": 0,
+      "replica.not_ready": 0
+    },
+    "stepped_down_by_reason": {
+      "check_quorum": 1
+    }
+  }
+}

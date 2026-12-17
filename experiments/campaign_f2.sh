@@ -51,7 +51,7 @@ declare -A RUNS=(
   [f2-e1-two-nodes]="run f2-e1-two-nodes --scenario e1 $E --fault node-kill:n1 --fault node-kill:n2 $HOLD"
   [f2-e1-leader-follower]="run f2-e1-leader-follower --scenario e1 $E --fault node-kill:leader:s0 --fault node-kill:follower:s0 $HOLD"
   [f2-e1-gateway-node]="run f2-e1-gateway-node --scenario e1 $E --fault proc-kill:n1/gateway --fault node-kill:n3 $HOLD"
-  [f2-e1-storage-node]="run f2-e1-storage-node --scenario e1 $E --fault proc-kill:leader:s1/storage --fault node-kill:n4 $HOLD"
+  [f2-e1-storage-node]="run f2-e1-storage-node --scenario e1 $E --fault proc-kill:leader:s1/storage --fault node-kill:follower:s1 $HOLD"
   [f2-e1-two-gateways]="run f2-e1-two-gateways --scenario e1 $E --fault proc-kill:n2/gateway --fault proc-kill:n4/gateway $HOLD"
   # partition 2|3 and heal (RJ-07)
   [f2-e1-partition]="run f2-e1-partition --scenario e1 $E --fault 'partition:n1,n2|n3,n4,n5' --fault-after 2 --fault-duration 15"

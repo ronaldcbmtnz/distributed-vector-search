@@ -1,0 +1,8 @@
+{"event": "faults_started", "ts": "2026-12-17T16:17:34.425+00:00", "mono": 2697.001514242, "faults": ["proc-kill:n2/gateway", "proc-kill:n4/gateway"]}
+{"event": "fault_requested", "ts": "2026-12-17T16:17:34.426+00:00", "mono": 2697.001811089, "fault": "proc-kill:n2/gateway", "kind": "proc-kill", "target": "n2/gateway"}
+{"event": "fault_requested", "ts": "2026-12-17T16:17:34.426+00:00", "mono": 2697.001969136, "fault": "proc-kill:n4/gateway", "kind": "proc-kill", "target": "n4/gateway"}
+{"event": "fault_applied", "ts": "2026-12-17T16:17:34.656+00:00", "mono": 2697.231922272, "fault": "proc-kill:n2/gateway", "kind": "proc-kill", "target": "n2/gateway", "container_id": "24a2753791ad5e2cfca7482ead5ed14ab8f4c46196136229cd0eb50569b89534", "pid": 24}
+{"event": "fault_applied", "ts": "2026-12-17T16:17:34.658+00:00", "mono": 2697.234406988, "fault": "proc-kill:n4/gateway", "kind": "proc-kill", "target": "n4/gateway", "container_id": "aae49d59e8fff706a3c65e6fdd1ce5c356e1eca8b64ec8c42334f7b853fc0e66", "pid": 24}
+{"event": "fault_recovered", "ts": "2026-12-17T16:17:44.705+00:00", "mono": 2707.280822168, "fault": "proc-kill:n4/gateway", "kind": "proc-kill", "target": "n4/gateway", "container_id": "aae49d59e8fff706a3c65e6fdd1ce5c356e1eca8b64ec8c42334f7b853fc0e66", "pid": 24, "new_pid": 205}
+{"event": "fault_recovered", "ts": "2026-12-17T16:17:44.752+00:00", "mono": 2707.327784556, "fault": "proc-kill:n2/gateway", "kind": "proc-kill", "target": "n2/gateway", "container_id": "24a2753791ad5e2cfca7482ead5ed14ab8f4c46196136229cd0eb50569b89534", "pid": 24, "new_pid": 205}
+{"event": "faults_recovered", "ts": "2026-12-17T16:17:45.181+00:00", "mono": 2707.757020927, "faults": ["proc-kill:n2/gateway", "proc-kill:n4/gateway"]}

@@ -44,6 +44,7 @@ from dvs.native.codec import CodecError, NodeStatus, WriteOutcome
 from dvs.native.node.faults import FaultsDisabled, FaultState, Op
 from dvs.native.proto import internal_pb2 as pb
 from dvs.native.proto import internal_pb2_grpc as pb_grpc
+from dvs.native.transport import SERVER_OPTIONS
 
 Mode = Literal[
     "ok", "down", "overloaded", "internal", "unserved", "stale", "electing", "unknown_outcome"
@@ -176,7 +177,7 @@ class FakeCluster:
         if node_id not in self.served or node_id in self._servers:
             raise ValueError(f"{node_id!r} is not served here or is already running")
         host, _, port = self._addresses[node_id].rpartition(":")
-        server = grpc.aio.server()
+        server = grpc.aio.server(options=SERVER_OPTIONS)
         pb_grpc.add_ShardNodeServicer_to_server(_ShardNodeService(self, node_id), server)
         pb_grpc.add_AdminServicer_to_server(_AdminService(self._faults[node_id]), server)
         bound = server.add_insecure_port(f"{'0.0.0.0' if listen_all else host}:{port}")
