@@ -376,9 +376,10 @@ def search_body(resp: SearchResponse) -> dict[str, Any]:
 
 
 async def replication_lag(backend: Backend) -> dict[str, int]:
-    """commit_seq of each shard's primary minus applied_seq of every replica of that shard."""
+    """commit_seq of each shard's primary (phase 1) or leader (phase 2) minus applied_seq of every
+    replica of that shard."""
     statuses = [h.status for h in await backend.status() if h.status is not None]
-    commit = {s.shard: s.commit_seq for s in statuses if s.role == "primary"}
+    commit = {s.shard: s.commit_seq for s in statuses if s.role in ("primary", "leader")}
     return {
         s.replica_id: max(0, commit.get(s.shard, s.applied_seq) - s.applied_seq) for s in statuses
     }

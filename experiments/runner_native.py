@@ -1,0 +1,794 @@
+"""Phase 2 experiment runner: the 5 native nodes of the Compose project `dvs-f2`.
+
+    python -m experiments.runner_native --scenario e1 --run-id f2-e1-leader \\
+        --fault proc-kill:leader:s0/storage --fault-after 2 --fault-duration 10
+
+Same scenarios (e1 mixed, e2 search, e3 consistency), dataset and report as the phase 1 runner
+(experiments/runner.py, unchanged), plus what the phase 2 evidence needs:
+- the SDK spreads requests over the 5 gateways with failover (retries on);
+- faults come from the phase 2 injector (experiments/faults_native.py), one or two at once;
+- admin status of the 5 nodes before, at the fault and after; the server logs are collected;
+- a final strong read of every written id, and the history checker over every history (G1-G7);
+- failover time per shard: fault -> first write STARTED after it that was confirmed;
+- time until every replica of the nodes hit by the fault is ready again, polled from this host
+  every 0.2 s (the same clock as the fault and the histories);
+- elections, step-downs and truncations, from the storage logs and from Status.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import json
+import math
+import os
+import shutil
+import sys
+import threading
+import time
+from collections import Counter
+from collections.abc import Iterable, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from dvs.client import DVSClient
+from dvs.client.errors import ClientError
+from dvs.core.hashing import shard_for
+from experiments.analysis import (
+    analyze_run,
+    build_report,
+    deadline_check,
+    durability_check,
+    load_histories,
+    write_latencies,
+)
+from experiments.data_gen import DatasetParams, generate_and_write
+from experiments.e3_checker import check_observations
+from experiments.faults_native import (
+    GATEWAYS,
+    FaultError,
+    NativeFaultController,
+    parse_fault,
+)
+from experiments.history_checker import check_histories
+from experiments.runner import (
+    _RUN_ID,
+    FAULT_RECOVERY_TIMEOUT_S,
+    _admin_snapshot,
+    _git_commit,
+    _utc_now,
+    _write_json,
+)
+from experiments.workloads import (
+    run_e3_workload,
+    run_mixed_workload,
+    run_search_workload,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+POLL_S = 0.2
+WRITE_OPS = {"upsert", "insert", "update", "delete"}
+COUNTED_EVENTS = (
+    "raft.election_started",
+    "raft.leader_elected",
+    "raft.stepped_down",
+    "raft.truncated",
+    "replica.ready",
+    "replica.not_ready",
+)
+NODE_FAULTS = ("node-kill", "node-pause", "proc-kill", "partition")
+
+
+# ───────────────────────────── cluster facts ─────────────────────────────
+
+
+def admin_status(gateways: Sequence[str], admin_key: str) -> dict[str, Any] | None:
+    """`/v1/admin/status` from the first gateway that answers it (None if none does)."""
+    for url in gateways:
+        snapshot = _admin_snapshot(url, admin_key, "admin/status")
+        if snapshot.get("http_status") == 200 and isinstance(snapshot.get("body"), dict):
+            return {"gateway": url, **snapshot}
+    return None
+
+
+def leaders(status: dict[str, Any] | None) -> dict[int, str]:
+    """Shard → node of its leader, from an admin status body."""
+    body = (status or {}).get("body", status) or {}
+    return {
+        int(r["shard"]): str(r["node_id"])
+        for r in body.get("replicas", [])
+        if r.get("role") == "leader" and "shard" in r and "node_id" in r
+    }
+
+
+def hit_nodes(tokens: Iterable[dict[str, Any]]) -> list[str]:
+    """Nodes whose storage a fault stopped or cut off (they must come back ready)."""
+    nodes: set[str] = set()
+    for token in tokens:
+        kind, target = token["kind"], str(token["target"])
+        if kind in ("node-kill", "node-pause"):
+            nodes.add(target)
+        elif kind == "proc-kill" and target.endswith("/storage"):
+            nodes.add(target.partition("/")[0])
+        elif kind == "partition":
+            nodes.update(n for group in target.split("|") for n in group.split(","))
+    return sorted(nodes)
+
+
+def wait_replicas_ready(
+    gateways: Sequence[str], admin_key: str, nodes: Sequence[str], timeout_s: float
+) -> float | None:
+    """Seconds until every replica hosted by `nodes` reports ready (None on timeout)."""
+    started = time.monotonic()
+    while time.monotonic() - started < timeout_s:
+        status = admin_status(gateways, admin_key)
+        body = (status or {}).get("body") or {}
+        mine = [r for r in body.get("replicas", []) if r.get("node_id") in nodes]
+        if mine and all(r.get("ready") is True for r in mine):
+            return time.monotonic() - started
+        time.sleep(POLL_S)
+    return None
+
+
+# ───────────────────────────── analysis ─────────────────────────────
+
+
+def failover_per_shard(
+    histories: Sequence[dict[str, Any]], fault_mono: float, shards: Iterable[int]
+) -> dict[str, Any]:
+    """Per shard: from the fault to the first write that STARTED after it and was confirmed.
+
+    Writes already in flight at the fault do not count: they do not show when the shard
+    accepts writes again. With few writes per shard the value is an upper bound (the gap to the
+    next write is included); `writes_after` says how many writes the shard saw.
+    """
+    per_shard: dict[str, Any] = {}
+    for shard in sorted(shards):
+        after = [
+            h
+            for h in histories
+            if h.get("op") in WRITE_OPS
+            and isinstance(h.get("t_inv_mono"), (int, float))
+            and h["t_inv_mono"] >= fault_mono
+            and (h.get("token") or {}).get("shard") == shard
+        ]
+        failed = sum(
+            1
+            for h in histories
+            if h.get("op") in WRITE_OPS
+            and h.get("outcome") != "ok"
+            and isinstance(h.get("t_inv_mono"), (int, float))
+            and h["t_inv_mono"] >= fault_mono
+        )
+        first = min(
+            (h for h in after if h.get("outcome") == "ok"),
+            key=lambda h: h["t_resp_mono"],
+            default=None,
+        )
+        per_shard[f"s{shard}"] = {
+            "failover_s": None if first is None else round(first["t_resp_mono"] - fault_mono, 3),
+            "writes_after": len(after),
+            "failed_writes_after_fault_all_shards": failed,
+        }
+    values = [v["failover_s"] for v in per_shard.values() if v["failover_s"] is not None]
+    return {"per_shard": per_shard, "max_failover_s": max(values) if values else None}
+
+
+def _parse_ts(text: str) -> datetime | None:
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+
+
+def count_events(log_dir: Path, start: str, end: str) -> dict[str, Any]:
+    """Raft and replica events in the storage logs between `start` and `end` (UTC ISO).
+
+    The window uses wall-clock `ts`: the containers' and this host's clocks may differ by a few
+    milliseconds (or more under Docker Desktop), so events at the edges of a run may be missed.
+    A fresh cluster per run (campaign_f2.sh) avoids the question.
+    """
+    low, high = _parse_ts(start), _parse_ts(end)
+    counts: Counter[str] = Counter()
+    step_downs: Counter[str] = Counter()
+    for path in sorted(log_dir.glob("storage-*.jsonl")):
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            event = record.get("event")
+            if event not in COUNTED_EVENTS:
+                continue
+            ts = _parse_ts(str(record.get("ts", "")))
+            if low and high and ts and not low <= ts <= high:
+                continue
+            counts[event] += 1
+            if event == "raft.stepped_down":
+                step_downs[str(record.get("reason", "unknown"))] += 1
+    return {
+        "events": {name: counts[name] for name in COUNTED_EVENTS},
+        "stepped_down_by_reason": dict(step_downs),
+    }
+
+
+def elections_from_status(before: dict[str, Any] | None, after: dict[str, Any] | None) -> int:
+    """Elections counted by the replicas' Status (A7) during the run.
+
+    A restarted replica starts counting again from 0, so its count after the run is used as is.
+    """
+
+    def by_replica(status: dict[str, Any] | None) -> dict[str, int]:
+        body = (status or {}).get("body", status) or {}
+        return {
+            str(r["replica_id"]): int(r.get("elections") or 0)
+            for r in body.get("replicas", [])
+            if "replica_id" in r and "error" not in r
+        }
+
+    old, new = by_replica(before), by_replica(after)
+    return sum(n - old.get(r, 0) if old.get(r, 0) <= n else n for r, n in new.items())
+
+
+def load_with_retries(
+    client: DVSClient,
+    collection: str,
+    dataset_dir: Path,
+    run_id: str,
+    batch_size: int,
+    attempts: int = 6,
+) -> dict[str, int]:
+    """Load the dataset like the phase 1 loader, but retry the items a batch could not confirm.
+
+    With Raft a leader change during the load is normal (an election, or one forced by a slow
+    machine): the items in flight end as unknown (deadline_exceeded) or unavailable. They are
+    sent again with the SAME request_id, so an item that was in fact applied is deduplicated by
+    its shard instead of being applied twice.
+    """
+    vectors = np.load(dataset_dir / "vectors.npy", mmap_mode="r", allow_pickle=False)
+    ids = (dataset_dir / "ids.txt").read_text(encoding="utf-8").splitlines()
+    metadata = (dataset_dir / "metadata.jsonl").read_text(encoding="utf-8").splitlines()
+    loaded = retried = 0
+    for start in range(0, len(ids), batch_size):
+        pending = []
+        for offset in range(start, min(start + batch_size, len(ids))):
+            item_metadata = json.loads(metadata[offset])
+            item_metadata["experiment_run_id"] = run_id
+            pending.append(
+                {
+                    "id": f"{run_id}-{ids[offset]}",
+                    "vector": vectors[offset].tolist(),
+                    "metadata": item_metadata,
+                    "request_id": f"{run_id}-load-{offset}",
+                }
+            )
+        for attempt in range(attempts):
+            results = client.batch(collection, pending)["results"]
+            failed = [item for item, r in zip(pending, results, strict=True) if not r.get("ok")]
+            loaded += len(pending) - len(failed)
+            if not failed:
+                break
+            if attempt == attempts - 1:
+                raise RuntimeError(f"{len(failed)} dataset item(s) not confirmed after retries")
+            retried += len(failed)
+            pending = failed
+            time.sleep(0.5 * (attempt + 1))
+    return {"loaded": loaded, "retried_items": retried}
+
+
+def probe_ids(run_id: str, num_shards: int, collection: str) -> list[str]:
+    """One id per shard for the write probe (found by hashing, as the gateway does)."""
+    ids: list[str] = []
+    for shard in range(num_shards):
+        k = 0
+        while shard_for(collection, f"{run_id}-probe-{shard}-{k}", num_shards) != shard:
+            k += 1
+        ids.append(f"{run_id}-probe-{shard}-{k}")
+    return ids
+
+
+PROBE_TIMEOUT_S = 2.5  # above the gateway's write deadline (2 s): a live gateway answers first
+
+
+def write_probe(
+    gateways: str,
+    api_key: str,
+    collection: str,
+    run_id: str,
+    dim: int,
+    *,
+    num_shards: int,
+    history_path: Path,
+    stop: threading.Event,
+    interval_s: float = 0.2,
+) -> None:
+    """One independent writer per shard, each writing every `interval_s` until `stop`, so every
+    shard has writes just before, during and after a fault, whatever the scenario.
+
+    Independent, so a write stuck on a frozen gateway (the client only learns it by timeout)
+    does not hold back the other shards' measurement. The failover is the one a client sees:
+    it includes the time to give up on a gateway that does not answer.
+    """
+
+    def one_shard(shard: int, item: str) -> None:
+        with DVSClient(
+            base_url=gateways,
+            api_key=api_key,
+            timeout=PROBE_TIMEOUT_S,
+            history_path=str(history_path.with_name(f"{history_path.stem}-s{shard}.jsonl")),
+            client_id=f"{run_id}-probe-s{shard}",
+        ) as client:
+            count = 0
+            while not stop.is_set():
+                count += 1
+                with contextlib.suppress(ClientError):  # in the history; keep probing
+                    client.upsert(
+                        collection, item, [float(count)] + [0.0] * (dim - 1), {"ver": count}
+                    )
+                stop.wait(interval_s)
+
+    ids = probe_ids(run_id, num_shards, collection)
+    with ThreadPoolExecutor(max_workers=len(ids)) as pool:
+        for future in [pool.submit(one_shard, s, item) for s, item in enumerate(ids)]:
+            future.result()
+
+
+def written_ids(histories: Iterable[dict[str, Any]], collection: str) -> list[str]:
+    """Every id a write was attempted on, whatever its outcome (the final reads check them)."""
+    return sorted(
+        {
+            str(h["id"])
+            for h in histories
+            if h.get("op") in WRITE_OPS and h.get("collection") == collection and h.get("id")
+        }
+    )
+
+
+def final_reads(
+    gateways: str,
+    api_key: str,
+    collection: str,
+    ids: Sequence[str],
+    history_path: Path,
+    run_id: str,
+    threads: int = 8,
+) -> dict[str, int]:
+    """A strong read of every id (one history), after the workload and the recovery."""
+    found = missing = failed = 0
+    lock = threading.Lock()
+
+    def read(chunk: Sequence[str], index: int) -> None:
+        nonlocal found, missing, failed
+        with DVSClient(
+            base_url=gateways,
+            api_key=api_key,
+            timeout=10.0,
+            history_path=str(history_path.with_name(f"{history_path.stem}-{index:02d}.jsonl")),
+            client_id=f"{run_id}-final-{index:02d}",
+        ) as client:
+            for item in chunk:
+                try:
+                    client.get(collection, item, consistency="strong")
+                    outcome = "found"
+                except ClientError as exc:
+                    outcome = "missing" if exc.error_code == "not_found" else "failed"
+                with lock:
+                    if outcome == "found":
+                        found += 1
+                    elif outcome == "missing":
+                        missing += 1
+                    else:
+                        failed += 1
+
+    chunks = [list(ids[i::threads]) for i in range(threads)]
+    with ThreadPoolExecutor(max_workers=threads) as pool:
+        for future in [pool.submit(read, chunk, i) for i, chunk in enumerate(chunks) if chunk]:
+            future.result()
+    return {"ids": len(ids), "found": found, "not_found": missing, "failed": failed}
+
+
+def native_report(run: dict[str, Any]) -> str:
+    """The phase 2 part of report.md."""
+    lines = ["", "## Phase 2 (native cluster)", ""]
+    lines.append(
+        f"- Gateways: {', '.join(run.get('gateways', []))} (SDK failover, "
+        f"{run.get('max_retries')} retries)."
+    )
+    faults = run.get("faults") or []
+    lines.append(
+        f"- Faults: {', '.join(faults) if faults else 'none'}; status `{run.get('fault_status')}`."
+    )
+    applied = run.get("faults_applied")
+    if applied:
+        lines.append(f"- Applied as: {', '.join(applied)}.")
+    failover = run.get("failover")
+    if failover:
+        lines += [
+            "",
+            "### Failover per shard",
+            "",
+            "From the moment every fault was in place to the first write that started after it "
+            "and was confirmed, as a client sees it (a write probe per shard; a stuck gateway "
+            "costs its timeout). With few writes per shard the value is an upper bound.",
+            "",
+            "| Shard | Leader at the fault | Failover (s) | Writes after the fault |",
+            "|---|---|---:|---:|",
+        ]
+        at_fault = run.get("leaders_at_fault") or {}
+        for shard, data in failover["per_shard"].items():
+            lines.append(
+                f"| {shard} | {at_fault.get(shard[1:], '?')} | {data['failover_s']} | "
+                f"{data['writes_after']} |"
+            )
+        lines.append(f"\nMaximum: {failover['max_failover_s']} s.")
+    ready = run.get("ready_after_recovery")
+    if ready:
+        lines += [
+            "",
+            "### Recovery",
+            "",
+            f"- Nodes hit: {', '.join(ready['nodes']) or 'none'}; every replica ready "
+            f"{ready['seconds']} s after the recovery started (polled every {POLL_S} s).",
+        ]
+    raft = run.get("raft_events")
+    if raft:
+        lines += ["", "### Raft and replica events", "", "| Event | Count |", "|---|---:|"]
+        lines += [f"| `{name}` | {count} |" for name, count in raft["events"].items()]
+        lines.append(
+            f"\nStep-downs by reason: {raft['stepped_down_by_reason'] or 'none'}. "
+            f"Elections counted by Status: {run.get('elections_from_status')}."
+        )
+    check = run.get("history_check")
+    if check:
+        lines += [
+            "",
+            "### History check (G1-G7)",
+            "",
+            f"- ok: **{check['ok']}**, violations: {check['total_violations']}, invalid: "
+            f"{check['invalid']}.",
+            f"- Writes: {check['writes']}; reads: {check['reads']}.",
+        ]
+        bad = {k: v for k, v in check["violations"].items() if v}
+        if bad:
+            lines.append(f"- Violations by kind: {bad}.")
+    reads = run.get("final_reads")
+    if reads:
+        lines.append(f"- Final strong reads: {reads}.")
+    lines.append("")
+    return "\n".join(lines)
+
+
+# ───────────────────────────── the run ─────────────────────────────
+
+
+def _validate(args: argparse.Namespace) -> list[Any]:
+    if not _RUN_ID.fullmatch(args.run_id):
+        raise ValueError("run id must contain 1..80 safe ASCII letters, digits, '.', '_' or '-'")
+    if args.clients < 1 or args.queries < 1 or args.vectors < args.k or args.k < 1:
+        raise ValueError("clients/queries/k must be positive and vectors must be at least k")
+    if args.scenario in {"e1", "e3"} and (args.clients < 2 or args.clients % 2):
+        raise ValueError(f"{args.scenario.upper()} requires an even client count of at least 2")
+    if args.scenario == "e3" and args.fault:
+        raise ValueError("E3 is a consistency workload; use it without fault injection")
+    if not 1 <= args.batch_size <= 1000:
+        raise ValueError("batch size must be between 1 and 1000")
+    faults = [parse_fault(text) for text in args.fault or []]
+    if faults:
+        if not (
+            math.isfinite(args.fault_duration)
+            and 0 < args.fault_duration <= 3600
+            and math.isfinite(args.fault_after)
+            and args.fault_after >= 0
+        ):
+            raise ValueError("fault duration must be 0..3600 s and fault delay non-negative")
+        if not Path(args.output_dir).resolve().is_relative_to((ROOT / "runs").resolve()):
+            raise ValueError("fault experiment artifacts must be stored under runs/")
+    return faults
+
+
+def run_native(args: argparse.Namespace) -> Path:
+    faults = _validate(args)
+    gateway_urls = [u.strip().rstrip("/") for u in args.gateways.split(",") if u.strip()]
+    gateways = ",".join(gateway_urls)
+    server_run_id = os.getenv("DVS_RUN_ID", "compose").strip() or "compose"
+    run_dir = Path(args.output_dir).resolve() / args.run_id
+    # the containers may already write their logs to runs/<DVS_RUN_ID>/logs: that is expected
+    if run_dir.exists() and any(e.name != "logs" or not e.is_dir() for e in run_dir.iterdir()):
+        raise FileExistsError(f"run directory already contains experiment data: {run_dir}")
+    client_dir, dataset_root, logs_dir = run_dir / "client", run_dir / "dataset", run_dir / "logs"
+    for directory in (client_dir, dataset_root, logs_dir):
+        directory.mkdir(parents=True, exist_ok=True)
+    started = time.monotonic()
+    run: dict[str, Any] = {
+        "run_id": args.run_id,
+        "scenario": args.scenario,
+        "target_kind": "native",
+        "base_url": gateway_urls[0],
+        "gateways": gateway_urls,
+        "max_retries": args.max_retries,
+        "collection": args.collection,
+        "seed": args.seed,
+        "vectors": args.vectors,
+        "dim": args.dim,
+        "n_clusters": args.n_clusters,
+        "queries": args.queries,
+        "k": args.k,
+        "clients": args.clients,
+        "batch_size": args.batch_size,
+        "git_commit": _git_commit(),
+        "started_at": _utc_now(),
+        "started_mono": started,
+        "status": "running",
+        "faults": [str(f) for f in faults],
+        "fault_status": "pending" if faults else "not requested",
+        "server_run_id": server_run_id,
+    }
+    _write_json(run_dir / "run.json", run)
+    rows: list[dict[str, Any]] = []
+    recall: float | None = None
+    e3_check: dict[str, Any] | None = None
+    try:
+        controller = NativeFaultController(run_dir) if faults else None
+        if controller is not None:  # refuse overlaps or too many failures before loading
+            controller.plan(faults, beyond_tolerance=args.beyond_tolerance)
+        data_dir = generate_and_write(
+            DatasetParams(
+                name="demo",
+                seed=args.seed,
+                n=args.vectors,
+                dim=args.dim,
+                n_clusters=args.n_clusters,
+                metric="L2",
+                n_queries=args.queries,
+                k_gt=args.k,
+                output_dir=dataset_root,
+            )
+        )
+        with DVSClient(
+            base_url=gateways,
+            api_key=args.api_key,
+            timeout=10.0,
+            max_retries=args.max_retries,
+            history_path=str(client_dir / "history-loader.jsonl"),
+            client_id=f"{args.run_id}-loader",
+        ) as loader:
+            health = loader.health()
+            _write_json(run_dir / "health_before.json", health)
+            status_before = admin_status(gateway_urls, args.admin_api_key)
+            _write_json(run_dir / "status_before.json", status_before or {})
+            load = load_with_retries(
+                loader, args.collection, data_dir, args.run_id, args.batch_size
+            )
+            run["load"] = load
+            loaded = load["loaded"]
+            if loaded != args.vectors:
+                raise RuntimeError(f"loaded {loaded} vectors; expected {args.vectors}")
+
+        queries = np.load(data_dir / "queries.npy", mmap_mode="r", allow_pickle=False)
+        gt_ids = np.load(data_dir / "gt_ids.npy", mmap_mode="r", allow_pickle=False)
+        workload_started, workload_done = threading.Event(), threading.Event()
+        fault_errors: list[Exception] = []
+        fault_info: dict[str, Any] = {}
+
+        def inject_during_load() -> None:
+            assert controller is not None
+            if not workload_started.wait(timeout=30):
+                return
+            if args.fault_after and workload_done.wait(timeout=args.fault_after):
+                return
+            try:
+                at_fault = admin_status(gateway_urls, args.admin_api_key)
+                _write_json(run_dir / "status_at_fault.json", at_fault or {})
+                fault_info["leaders_at_fault"] = {str(s): n for s, n in leaders(at_fault).items()}
+                tokens = controller.apply_all(faults, beyond_tolerance=args.beyond_tolerance)
+                fault_info["tokens"] = tokens
+                workload_done.wait(timeout=args.fault_duration)
+                nodes = hit_nodes(tokens)
+                recovery_started = time.monotonic()
+
+                def measure_ready() -> None:  # right after the recovery actions
+                    ready = wait_replicas_ready(gateway_urls, args.admin_api_key, nodes, 300.0)
+                    fault_info["ready"] = {
+                        "nodes": nodes,
+                        "seconds": None
+                        if ready is None
+                        else round(time.monotonic() - recovery_started, 3),
+                    }
+
+                controller.recover_all(tokens, before_waiting=measure_ready if nodes else None)
+            except Exception as exc:
+                fault_errors.append(exc)
+
+        fault_thread = probe_thread = None
+        if controller is not None:
+            fault_thread = threading.Thread(target=inject_during_load, name="dvs-native-faults")
+            fault_thread.start()
+            probe_thread = threading.Thread(
+                target=write_probe,
+                args=(gateways, args.api_key, args.collection, args.run_id, args.dim),
+                kwargs={
+                    "num_shards": int(health.get("shards") or 1),
+                    "history_path": client_dir / "history-probe.jsonl",
+                    "stop": workload_done,
+                },
+                name="dvs-write-probe",
+            )
+            probe_thread.start()
+        common = {
+            "base_url": gateways,
+            "api_key": args.api_key,
+            "collection": args.collection,
+            "run_id": args.run_id,
+            "clients": args.clients,
+            "history_dir": client_dir,
+            "workload_started": workload_started,
+            "max_retries": args.max_retries,
+        }
+        try:
+            if args.scenario == "e2":
+                rows = run_search_workload(queries=queries, gt_ids=gt_ids, k=args.k, **common)
+            elif args.scenario == "e1":
+                rows = run_mixed_workload(
+                    queries=queries, gt_ids=gt_ids, operations=args.queries, k=args.k, **common
+                )
+            else:
+                metadata = [
+                    json.loads(line)
+                    for line in (data_dir / "metadata.jsonl")
+                    .read_text(encoding="utf-8")
+                    .splitlines()
+                ]
+                rows, _ = run_e3_workload(
+                    vectors=np.load(data_dir / "vectors.npy", mmap_mode="r", allow_pickle=False),
+                    metadata=metadata,
+                    operations=args.queries,
+                    observations_path=client_dir / "e3_observations.jsonl",
+                    **common,
+                )
+                e3_check = check_observations(
+                    client_dir / "e3_observations.jsonl", skip_failed_reads=True
+                )
+                run["e3_check"] = e3_check
+        finally:
+            workload_done.set()
+            if probe_thread is not None:
+                probe_thread.join(timeout=30)
+            if fault_thread is not None:
+                fault_thread.join(timeout=FAULT_RECOVERY_TIMEOUT_S)
+                if fault_thread.is_alive():
+                    fault_errors.append(RuntimeError("the fault thread did not finish in time"))
+
+        searches = [row for row in rows if row.get("recall") is not None]
+        recall = float(np.mean([row["recall"] for row in searches])) if searches else None
+        write_latencies(client_dir / "latencies.csv", rows)
+        run["fault_windows"] = analyze_run(run_dir)
+        if any(row["op"] == "search" for row in rows):
+            run["deadline_check"] = deadline_check(rows)
+        if fault_errors:
+            run["fault_status"] = "failed"
+            run["fault_error"] = f"{type(fault_errors[0]).__name__}: {fault_errors[0]}"
+            raise RuntimeError(run["fault_error"])
+        if faults and "tokens" not in fault_info:
+            run["fault_status"] = "missed"
+            raise RuntimeError("the workload ended before the fault could be injected")
+        if faults:
+            run["fault_status"] = "recovered"
+            run["faults_applied"] = [t["fault"] for t in fault_info["tokens"]]
+            run["leaders_at_fault"] = fault_info.get("leaders_at_fault")
+            run["ready_after_recovery"] = fault_info.get("ready")
+
+        if args.final_reads:
+            ids = written_ids(load_histories(client_dir), args.collection)
+            run["final_reads"] = final_reads(
+                gateways,
+                args.api_key,
+                args.collection,
+                ids,
+                client_dir / "history-final.jsonl",
+                args.run_id,
+            )
+        observations = client_dir / "e3_observations.jsonl"
+        run["history_check"] = check_histories(
+            [client_dir], observations=[observations] if observations.exists() else []
+        )
+        histories = load_histories(client_dir)
+        status_after = admin_status(gateway_urls, args.admin_api_key)
+        _write_json(run_dir / "status_after.json", status_after or {})
+        if status_after:
+            run["durability_check"] = durability_check(histories, status_after["body"])
+            run["elections_from_status"] = elections_from_status(status_before, status_after)
+        if faults:
+            journal = [
+                json.loads(line)
+                for line in (run_dir / "faults.jsonl").read_text(encoding="utf-8").splitlines()
+            ]
+            applied = [e for e in journal if e["event"] == "fault_applied"]
+            # the reference is the moment EVERY fault is in place: a fault applied later (a
+            # docker exec takes a while) leaves the old leader serving until then
+            fault_mono = max(e["mono"] for e in applied)
+            run["fault_applied_offsets_s"] = {
+                e["fault"]: round(e["mono"] - fault_mono, 3) for e in applied
+            }
+            shards = {int(s) for s in (run.get("leaders_at_fault") or {})} or set(
+                leaders(status_after)
+            )
+            run["failover"] = failover_per_shard(histories, fault_mono, shards)
+        run["status"] = "completed"
+        run["loaded_vectors"] = loaded
+        run["completed_operations"] = len(rows)
+        run["completed_searches"] = sum(row["op"] == "search" for row in rows)
+        run["completed_writes"] = sum(row["op"] == "upsert" for row in rows)
+        run["recall_at_k"] = recall
+        return run_dir
+    except Exception as exc:
+        run["status"] = "failed"
+        run["error"] = {"type": type(exc).__name__, "message": str(exc)}
+        raise
+    finally:
+        run["finished_at"] = _utc_now()
+        run["duration_seconds"] = time.monotonic() - started
+        source = ROOT / "runs" / server_run_id / "logs"
+        copied = 0
+        if source.is_dir() and source.resolve() != logs_dir.resolve():
+            for log_file in sorted(source.glob("*.jsonl")):
+                shutil.copy2(log_file, logs_dir / log_file.name)
+                copied += 1
+        run["server_logs"] = {"source": str(source), "copied": copied}
+        run["raft_events"] = count_events(logs_dir, run["started_at"], run["finished_at"])
+        _write_json(run_dir / "run.json", run)
+        report = build_report(run, rows, recall, e3_check) + native_report(run)
+        (run_dir / "report.md").write_text(report, encoding="utf-8")
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Phase 2 experiment runner (dvs-f2).",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="Faults use the syntax of experiments/faults_native.py (KIND:TARGET[;k=v]).",
+    )
+    parser.add_argument("--scenario", choices=("e1", "e2", "e3"), default="e2")
+    parser.add_argument("--run-id", required=True)
+    parser.add_argument("--gateways", default=",".join(GATEWAYS.values()))
+    parser.add_argument("--api-key", default=os.getenv("EXP_API_KEY", "dev-key-rw"))
+    parser.add_argument("--admin-api-key", default=os.getenv("EXP_ADMIN_API_KEY", "dev-admin"))
+    parser.add_argument("--collection", default="demo")
+    parser.add_argument("--seed", type=int, default=int(os.getenv("DATA_SEED", "20261125")))
+    parser.add_argument("--vectors", type=int, default=int(os.getenv("DATA_N", "5000")))
+    parser.add_argument("--dim", type=int, default=int(os.getenv("DATA_DIM", "128")))
+    parser.add_argument("--n-clusters", type=int, default=int(os.getenv("DATA_CLUSTERS", "32")))
+    parser.add_argument("--queries", type=int, default=int(os.getenv("DATA_QUERIES", "200")))
+    parser.add_argument("--k", type=int, default=int(os.getenv("DATA_K", "10")))
+    parser.add_argument("--clients", type=int, default=16)
+    parser.add_argument("--batch-size", type=int, default=500)
+    parser.add_argument("--max-retries", type=int, default=3, help="SDK retries (failover)")
+    parser.add_argument("--output-dir", type=Path, default=ROOT / "runs")
+    parser.add_argument("--fault", action="append", help="KIND:TARGET[;k=v]; repeat for two")
+    parser.add_argument("--fault-after", type=float, default=1.0, help="s after the load starts")
+    parser.add_argument("--fault-duration", type=float, default=5.0, help="s the fault is held")
+    parser.add_argument("--beyond-tolerance", action="store_true")
+    parser.add_argument(
+        "--final-reads",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="strong read of every written id at the end (G1)",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        run_dir = run_native(args)
+    except (FaultError, ValueError, FileExistsError, RuntimeError, ClientError) as exc:
+        print(f"native run failed: {exc}", file=sys.stderr)
+        return 1
+    print(run_dir)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

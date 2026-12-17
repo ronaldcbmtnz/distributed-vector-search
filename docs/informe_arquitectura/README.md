@@ -11,9 +11,9 @@
 
 | # | Sección | Qué debe contener | Archivo | Estado |
 |---|---|---|---|---|
-| 1 | **Servicio y garantías** | Clientes, operaciones que necesitan y resultados observables que promete el sistema | [`01_servicio_y_garantias.md`](01_servicio_y_garantias.md) | ⬜ |
-| 2 | **Arquitectura sin Ray** | Nodos, procesos de cada uno y canales. Para cada responsabilidad que asumía Ray: quién la asume ahora y cómo | [`02_arquitectura_sin_ray.md`](02_arquitectura_sin_ray.md) | ⬜ |
-| 3 | **Ficha por componente** | Responsabilidad, ubicación, E/S, estado, dependencias, protocolo; cómo decide, por qué ese diseño, cómo responde al fallo propio o de una dependencia | [`03_fichas_componentes.md`](03_fichas_componentes.md) | 🚧 §3.3–3.5 hechas |
+| 1 | **Servicio y garantías** | Clientes, operaciones que necesitan y resultados observables que promete el sistema | [`01_servicio_y_garantias.md`](01_servicio_y_garantias.md) | ✅ (rendimiento: tras RJ-04) |
+| 2 | **Arquitectura sin Ray** | Nodos, procesos de cada uno y canales. Para cada responsabilidad que asumía Ray: quién la asume ahora y cómo | [`02_arquitectura_sin_ray.md`](02_arquitectura_sin_ray.md) | ✅ (valores de los plazos: tras RJ-04) |
+| 3 | **Ficha por componente** | Responsabilidad, ubicación, E/S, estado, dependencias, protocolo; cómo decide, por qué ese diseño, cómo responde al fallo propio o de una dependencia | [`03_fichas_componentes.md`](03_fichas_componentes.md) | ✅ |
 | 4 | **Operación de extremo a extremo** | Una petición propia, del cliente al resultado: mensajes, decisiones y cambios de estado en cada paso | [`04_operacion_extremo_a_extremo.md`](04_operacion_extremo_a_extremo.md) | ✅ con traza real (RJ-08) |
 | 5 | **Dos fallos y recuperación** | Por qué el diseño cubre cualquier par de componentes (se pueden agrupar pares). Un par representativo traza a traza: qué observa el cliente y cómo se comprueba | [`05_dos_fallos_y_recuperacion.md`](05_dos_fallos_y_recuperacion.md) | 🚧 §5.1–5.2 hechas |
 | A | Registro de decisiones | Tabla Requisito \| Fase 1 Ray \| Alternativas nativas \| Diseño elegido \| Razón/compromiso | [`06_registro_decisiones.md`](06_registro_decisiones.md) | ✅ |

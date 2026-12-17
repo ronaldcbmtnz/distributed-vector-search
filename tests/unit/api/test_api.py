@@ -366,6 +366,40 @@ async def test_metrics_and_admin_status_shapes(client: httpx.AsyncClient) -> Non
     }
 
 
+async def test_replication_lag_counts_from_the_primary_or_the_raft_leader() -> None:
+    from dvs.api.app import replication_lag
+    from dvs.coordinator.backend import ReplicaHealth
+    from dvs.core.model import ReplicaStatus
+
+    def replica(rid: str, shard: int, role: Any, commit: int, applied: int) -> ReplicaHealth:
+        status = ReplicaStatus(
+            replica_id=rid,
+            shard=shard,
+            role=role,
+            ready=True,
+            node_id=rid.split("/")[1],
+            pid=1,
+            incarnation="i",
+            applied_seq=applied,
+            commit_seq=commit,
+        )
+        return ReplicaHealth(rid, shard, status)
+
+    class Statuses:
+        async def status(self) -> list[ReplicaHealth]:
+            return [
+                replica("s0/r0", 0, "primary", 9, 9),  # phase 1
+                replica("s0/r1", 0, "backup", 9, 6),
+                replica("s1/n1", 1, "follower", 12, 11),  # phase 2: the leader is not first
+                replica("s1/n2", 1, "leader", 12, 12),
+                replica("s1/n3", 1, "follower", 7, 7),
+                ReplicaHealth("s1/n4", 1, None, "unreachable"),
+            ]
+
+    lag = await replication_lag(Statuses())  # type: ignore[arg-type]
+    assert lag == {"s0/r0": 0, "s0/r1": 3, "s1/n1": 1, "s1/n2": 0, "s1/n3": 5}
+
+
 async def test_logs_carry_ids_but_never_the_api_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

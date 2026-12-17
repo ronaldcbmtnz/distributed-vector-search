@@ -708,6 +708,9 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
   (persistencia, despliegue, inyección de fallos y verificación)**: spec, plan y tasks, en su
   copia local de `.sdd/` · hecho cuando: los dos planes están aprobados y citan los acuerdos de
   la §2.
+  - Hecho en J-01 (breve): la spec es la 001, que ya cubría HU-1 a HU-11; 005 y 006 tienen
+    plan y tareas cortos que resumen y enlazan este plan, con su Constitution Check.
+    Además se cerró C1 en la spec y la constitución quedó aprobada.
 
 ### 4.2 Bloque J-A — Contrato en código y persistencia (va primero: Ronald lo usa en R-11)
 
@@ -931,7 +934,7 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
   Arranca con `DVS_STORAGE_IMPL=fake` hasta tener el nodo real · cubre: REQ-11.1, D19 · hecho
   cuando: 5 nodos sanos, gateways en `:8081`..`:8085` y `import ray` falla dentro de la imagen
   (dep: J-08, J-11).
-- [ ] **J-14** ★ — **Inyector de fallos F2** (generalizar `experiments/faults.py` o crear
+- [x] **J-14** ★ — **Inyector de fallos F2** (generalizar `experiments/faults.py` o crear
   `faults_native.py`):
   - Nota de la revisión de J-13: los procesos del contenedor corren como `dvs`, así que `tc` e
     `iptables` fallan con "Operation not permitted"; funcionan con `docker compose exec -u root`
@@ -944,6 +947,19 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
   Cubre: REQ-11.3, D19 · hecho cuando: cada tipo y un par doble probados contra el Compose con
   nodos falsos (dep: J-13).
+  - Decidido en J-14 (`experiments/faults_native.py` y el cliente `python -m dvs.native.faults`):
+    - módulo nuevo; el inyector de F1 no se toca, para que su evidencia se siga reproduciendo;
+    - las particiones usan iptables `DROP` en los dos sentidos: el otro lado lo descubre por
+      timeout, como con un cable cortado, sin un rechazo inmediato que no es realista;
+    - más de 2 componentes caídos (nodo, proceso, o cada nodo del lado pequeño de una
+      partición) se rechazan salvo con `--beyond-tolerance`; netem y `native-delay` ralentizan,
+      no cuentan;
+    - objetivos por rol (`leader:sN`, `follower:sN`) resueltos con `/v1/admin/status` al aplicar.
+  - Verificado contra el Compose (storage falso): node-kill, node-pause, proc-kill del storage del
+    líder y de un gateway, partición 2|3 (desde n1: n2 responde, n3 y n5 dan timeout; el heal lo
+    restablece), native-delay (búsqueda parcial marcada y luego completa) y un par simultáneo
+    (aplicado con 62 ms de diferencia). **netem pendiente en Linux:** el núcleo de WSL2 de Docker
+    Desktop no trae `sch_netem`; el inyector lo detecta y deshace lo aplicado.
 
 ### 4.5 Bloque J-D — Verificación
 
@@ -970,7 +986,7 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
   Las escrituras con resultado desconocido se tratan como "pudo aplicarse" · cubre: REQ-10.4,
   G1–G7 · hecho cuando: detecta cada violación inyectada en historias sintéticas.
-- [ ] **J-16** ★ — **Harness F2:**
+- [x] **J-16** ★ — **Harness F2:**
   - `runner --target-kind native` y estado de los 5 nodos antes y después;
   - `durability_check` con el formato de A7;
   - **tiempo de failover por shard** (fallo → primera escritura aceptada) y **tiempo hasta
@@ -982,23 +998,72 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
 
   Cubre: REQ-7.4, REQ-10.3 · hecho cuando: una ejecución completa contra el Compose con nodos
   falsos genera `report.md` (dep: J-14, J-15).
-- [ ] **J-17** — **Documentación operativa:** sección F2 de `docs/interfaces_internas.md` (los
+  - Decidido en J-16 (`experiments/runner_native.py`, `experiments/campaign_f2.sh`):
+    - runner aparte; el de F1 no cambia (los workloads solo ganan un `max_retries` opcional, 0
+      por defecto) y el nativo usa el SDK con failover entre los 5 gateways;
+    - G1 con una lectura `strong` final de cada id escrito y el checker de J-15 sobre todas las
+      historias (además del `durability_check` de F1);
+    - el tiempo hasta `replica.ready` se mide sondeando `/v1/admin/status` desde el anfitrión
+      cada 0,2 s (mismo reloj que el fallo), justo tras las acciones de recuperación;
+    - failover por shard: desde que **todos** los fallos están aplicados hasta la primera
+      escritura que empezó después y se confirmó, medido con una sonda de escritura
+      independiente por shard (incluye lo que tarda el cliente en abandonar un gateway que no
+      responde);
+    - la carga reintenta los elementos no confirmados con el mismo `request_id` (con Raft hay
+      cambios de líder también durante la carga).
+  - Verificado: con storage falso (gateway de n2 muerto + n4 pausado) y con el Raft real
+    (storage del líder de s0 + nodo de un follower de s0): `report.md` completo, checker sin
+    violaciones, 0 confirmadas perdidas; con el real, 9 elecciones, failover de 2,6 a 3,1 s en
+    los 8 shards y réplicas listas 2,5 s tras recuperar.
+  - **Hallazgos para las conjuntas:** elecciones espurias durante la carga (RJ-04: un seguidor
+    deja de oír al líder más de 1 s con los 5 nodos compartiendo CPU) y líderes concentrados
+    (n1 lideraba 7 de 8 shards; RJ-02 pide líderes repartidos).
+- [x] **J-17** — **Documentación operativa:** sección F2 de `docs/interfaces_internas.md` (los
   acuerdos tal como quedaron), README (cómo levantar y probar F2, aviso de terceros) y
   `ai_use.yaml` al día.
+  - Decidido en J-17:
+    - `docs/interfaces_internas.md` pasa a cubrir las dos fases: §1–§9 siguen igual y §10–§15
+      describen la F2 (topología, arranque y supervisor, ganchos de fallos, logs, estado y
+      ejecuciones), sin números de tarea ni etiquetas de acuerdo;
+    - los eventos de log listados son los que el código emite (algunos más que en A8);
+    - README completo: introducción y arquitectura de las dos fases, carpetas nuevas,
+      limitaciones actuales de F2 y aviso de terceros de la imagen nativa (`python:3.12-slim`,
+      `iproute2`, `iptables`, `procps`);
+    - `ai_use.yaml`: mismas herramientas y verificaciones de F2 añadidas; las menciones al
+      formato que ya había se conservan.
+  - Arreglado de paso: `replication_lag` de `/v1/metrics` buscaba la réplica `primary` y en F2
+    siempre daba 0; ahora cuenta desde el `leader` (test en `tests/unit/api/test_api.py`).
+  - Al integrarse con RJ-01, RJ-02 y RJ-08 (ya en `main`): la documentación y el informe dicen
+    que el storage real es el defecto, recogen `DVS_LOG_LEVEL` y `read.served`, citan la medida
+    de J-06 de `experiments/fsync_cost.py` y no hablan de snapshots (J-07 descartada). La
+    implementación propia de J-06 en WSL2 y la del snapshot de J-07 se retiraron sin fusionarse.
+  - Pendiente: Ronald confirma las herramientas de IA que usó en F2. RJ-04 quita del README la
+    limitación de plazos sin calibrar.
 
 ### 4.6 Informe (secciones de Josué)
 
-- [ ] **J-18** ★ — **§1 Servicio y garantías:** clientes, operaciones, garantías como historias
+- [x] **J-18** ★ — **§1 Servicio y garantías:** clientes, operaciones, garantías como historias
   observables, lo que **no** se garantiza, modelo de fallos y de confianza (amenazas) y la tabla
   safety / liveness / rendimiento.
-- [ ] **J-19** ★ — **§2 Arquitectura sin Ray:**
+  - Decidido en J-18: cada garantía (G1–G9) como historia, lo que el cliente nunca observa, por qué
+    y su evidencia (tests y checkers con su ruta); las debilidades de seguridad se declaran (HTTP
+    sin TLS, gRPC interno sin autenticar, ganchos `Admin` activos para la campaña); las filas de
+    **rendimiento quedan pendientes de RJ-04**, que debe completarlas.
+- [x] **J-19** ★ — **§2 Arquitectura sin Ray:**
   - diagrama de nodos, procesos y canales, con mensajes y timeouts de cada canal;
   - tabla "lo que hacía Ray → quién lo hace ahora";
   - capacidades que no se reconstruyen y por qué;
   - despliegue.
-- [ ] **J-20** ★ — Fichas **§3.1 cliente/SDK**, **§3.2 gateway**, **§3.6 almacenamiento
+  - Decidido en J-19: diagrama en texto con cajas (se ve igual en GitHub y en el PDF); la tabla
+    de plazos dice qué hace cada uno al vencer y deja los **valores pendientes de RJ-04**; la
+    tabla de Ray parte del mapa de dependencias de F1 y señala dónde está cada mecanismo en el
+    código; no se afirma un reparto de liderazgos (Raft elige; ver el hallazgo de J-16).
+- [x] **J-20** ★ — Fichas **§3.1 cliente/SDK**, **§3.2 gateway**, **§3.6 almacenamiento
   persistente** y **§3.7 configuración/bootstrap**, más una nota sobre las herramientas de
   verificación (inyector y checker).
+  - Decidido en J-20: mismo formato que las fichas de Ronald, con el parámetro de la configuración
+    y su valor actual (RJ-04 los actualiza aquí y en §2.1); las herramientas de verificación
+    van en un apartado breve §3.8; §3.6 incluye las dos declaraciones de la revisión de J-05.
 
 ---
 
@@ -1051,6 +1116,14 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
     listas 1,6 s después del `kill -9`; al final, en cada shard, alcanza el compromiso del líder;
   - `T_FAILOVER` visto por el cliente en los 4 shards afectados: 1,3–1,6 s (R-15 en local:
     1,1–1,5 s).
+
+  Añadido como comprobación local, sin Docker: `tests/integration/native/test_crash_recovery.py`
+  (`make test-native`). Cinco procesos nodo, el gateway nativo dentro del test y 2 clientes del
+  SDK; `kill -9` del líder del shard 0 en mitad de escrituras y reinicio sobre el mismo
+  directorio. Comprueba `recovered_entries` > 0, que el nodo aplica hasta el compromiso de cada
+  líder y que su copia de cada id coincide con la lectura `strong` final, y el checker da 0
+  violaciones. En Linux (contenedor), 5 de 5 en verde, 22–66 s. Con 4 clientes fallaba 1 de cada
+  3 antes del `kill` por elecciones espurias de la CPU compartida (RJ-04), no por corrección.
 - [x] **RJ-02** ★ — **Nodo real en el Compose:** fuera el clúster falso. `make up-native` con 5
   nodos, líderes repartidos y todas las réplicas listas en `/v1/admin/status` (dep: RJ-01, J-13).
 
@@ -1073,6 +1146,9 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
   Incluye recalibrar el objetivo de latencia de búsqueda (RNF-2 de la spec del contrato) en
   **búsquedas/s** según la capacidad medida: R-16 la situó en ~30–35/s con 100 000 vectores en
   local; por encima, parciales marcados dentro del plazo (F16).
+  Al terminar, completa las filas de **rendimiento** de §1.6 del informe y la columna **Valor**
+  de la tabla de plazos de §2.1 (J-18 y J-19 las dejaron pendientes), y quita del README la
+  limitación de plazos sin calibrar.
 
 ### 7.2 Dos fallos y recuperación (evidencia para el informe y la defensa)
 
