@@ -6,7 +6,8 @@
 Same scenarios (e1 mixed, e2 search, e3 consistency), dataset and report as the phase 1 runner
 (experiments/runner.py, unchanged), plus what the phase 2 evidence needs:
 - the SDK spreads requests over the 5 gateways with failover (retries on);
-- faults come from the phase 2 injector (experiments/faults_native.py), one or two at once;
+- faults come from the phase 2 injector (experiments/faults_native.py), one or two at once
+  (more only with --beyond-tolerance, to show the limit of the guarantee);
 - admin status of the 5 nodes before, at the fault and after; the server logs are collected;
 - a final strong read of every written id, and the history checker over every history (G1-G7);
 - failover time per shard: fault -> first write STARTED after it that was confirmed;

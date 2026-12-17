@@ -69,6 +69,39 @@ def test_report_uses_correct_denominators_for_errors_and_partial_searches() -> N
     assert "Error percentage uses all operations as its denominator" in report
 
 
+@pytest.mark.parametrize(
+    ("fields", "label"),
+    [
+        ({"fault": None}, "none (baseline)"),
+        (  # phase 1 runner: one fault, as a dict (archived reports print it this way)
+            {"fault": {"kind": "ray-kill-shard", "target": "s0", "delay_ms": None}},
+            "{'kind': 'ray-kill-shard', 'target': 's0', 'delay_ms': None}",
+        ),
+        ({"faults": []}, "none (baseline)"),
+        ({"faults": ["node-kill:n1", "node-kill:n2"]}, "node-kill:n1, node-kill:n2"),  # phase 2
+    ],
+)
+def test_report_scope_names_the_faults_of_both_runners(fields: dict[str, Any], label: str) -> None:
+    run = {
+        "run_id": "scope-test",
+        "scenario": "e1",
+        "fault_status": "recovered",
+        "target_kind": "native",
+        "base_url": "http://127.0.0.1:8081",
+        "git_commit": "test",
+        "seed": 1,
+        "queries": 1,
+        "vectors": 1,
+        "clients": 2,
+        "k": 1,
+        "dim": 2,
+        **fields,
+    }
+    rows = [{"op": "upsert", "status": "ok", "partial": False, "latency_ms": 1.0, "t_inv": 1.0}]
+
+    assert f"- Fault: `{label}`; status: `recovered`." in build_report(run, rows, None, None)
+
+
 def test_batch_validation_rejects_partial_load() -> None:
     with pytest.raises(RuntimeError, match="load failed"):
         _check_batch({"results": [{"ok": True}, {"ok": False}]}, 2)

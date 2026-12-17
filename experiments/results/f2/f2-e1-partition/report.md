@@ -3,7 +3,7 @@
 ## Scope
 
 - Scenario: `e1`.
-- Fault: `none (baseline)`; status: `recovered`.
+- Fault: `partition:n1,n2|n3,n4,n5`; status: `recovered`.
 - Target kind: `native` (declared by the operator).
 - Target URL: `http://127.0.0.1:8081`.
 - Commit: `17bb4473b2bcbb405488cbd8165bb56d34c4c2c3-dirty`; seed: `20261125`.
