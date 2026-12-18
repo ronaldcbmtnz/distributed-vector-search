@@ -1,0 +1,4 @@
+All checks passed!
+exit=0
+264 files already formatted
+format exit=0

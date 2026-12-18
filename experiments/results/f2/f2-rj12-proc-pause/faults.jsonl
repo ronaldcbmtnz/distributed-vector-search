@@ -1,0 +1,5 @@
+{"event": "faults_started", "ts": "2026-12-18T19:02:50.394+00:00", "mono": 583244.093, "faults": ["proc-pause:n2/storage"]}
+{"event": "fault_requested", "ts": "2026-12-18T19:02:50.400+00:00", "mono": 583244.093, "fault": "proc-pause:n2/storage", "kind": "proc-pause", "target": "n2/storage"}
+{"event": "fault_applied", "ts": "2026-12-18T19:02:52.652+00:00", "mono": 583246.343, "fault": "proc-pause:n2/storage", "kind": "proc-pause", "target": "n2/storage", "container_id": "d5208eb2afd93bbd3c7f5675106f6c634a0156fd0f8ab4fd8dd5ffab20e2e6cf", "pid": 19}
+{"event": "fault_recovered", "ts": "2026-12-18T19:03:04.617+00:00", "mono": 583258.312, "fault": "proc-pause:n2/storage", "kind": "proc-pause", "target": "n2/storage", "container_id": "d5208eb2afd93bbd3c7f5675106f6c634a0156fd0f8ab4fd8dd5ffab20e2e6cf", "pid": 19}
+{"event": "faults_recovered", "ts": "2026-12-18T19:03:35.204+00:00", "mono": 583288.906, "faults": ["proc-pause:n2/storage"]}

@@ -1,0 +1,1 @@
+{"status": "recovered", "faults": ["node-kill:n1", "node-kill:n5"]}

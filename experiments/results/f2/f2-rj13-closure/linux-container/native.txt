@@ -1,0 +1,19 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /usr/local/bin/python
+hypothesis profile 'default'
+rootdir: /tmp/w
+configfile: pyproject.toml
+plugins: asyncio-1.5.0, hypothesis-6.170.17, anyio-4.16.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collecting ... collected 7 items
+
+tests/integration/native/test_crash_recovery.py::test_kill_9_mid_writes_recovers_catches_up_and_the_checker_finds_nothing PASSED [ 14%]
+tests/integration/native/test_five_processes.py::test_initial_election_gives_every_shard_one_ready_leader PASSED [ 28%]
+tests/integration/native/test_five_processes.py::test_writes_and_reads_at_the_three_levels PASSED [ 42%]
+tests/integration/native/test_five_processes.py::test_kill_9_of_a_leader_elects_another_and_loses_no_confirmed_write PASSED [ 57%]
+tests/integration/native/test_five_processes.py::test_a_restarted_node_recovers_from_disk_catches_up_and_gets_ready PASSED [ 71%]
+tests/integration/native/test_five_processes.py::test_partition_2_3_minority_commits_nothing_and_the_heal_converges PASSED [ 85%]
+tests/integration/native/test_five_processes.py::test_a_disk_error_stops_that_process_and_the_others_keep_going PASSED [100%]
+
+============================== 7 passed in 34.91s ==============================
+exit=0

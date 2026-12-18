@@ -1,0 +1,11 @@
+{"event": "faults_started", "ts": "2026-12-18T16:14:15.846+00:00", "mono": 573129.546, "faults": ["node-kill:n1", "node-kill:n5", "node-kill:n4"]}
+{"event": "fault_requested", "ts": "2026-12-18T16:14:15.850+00:00", "mono": 573129.546, "fault": "node-kill:n1", "kind": "node-kill", "target": "n1"}
+{"event": "fault_requested", "ts": "2026-12-18T16:14:15.859+00:00", "mono": 573129.562, "fault": "node-kill:n5", "kind": "node-kill", "target": "n5"}
+{"event": "fault_requested", "ts": "2026-12-18T16:14:15.863+00:00", "mono": 573129.562, "fault": "node-kill:n4", "kind": "node-kill", "target": "n4"}
+{"event": "fault_applied", "ts": "2026-12-18T16:14:19.244+00:00", "mono": 573132.937, "fault": "node-kill:n4", "kind": "node-kill", "target": "n4", "container_id": "d4a5c7603ffb0ad0f2f28b730865a1f10fc0b1162dda518d9c94e4347bd44bd5"}
+{"event": "fault_applied", "ts": "2026-12-18T16:14:19.488+00:00", "mono": 573133.187, "fault": "node-kill:n1", "kind": "node-kill", "target": "n1", "container_id": "10bb17f497542f5c36056d97d97d1a9a43da69ef8b66d76a2b00da402b8cc2a6"}
+{"event": "fault_applied", "ts": "2026-12-18T16:14:19.693+00:00", "mono": 573133.39, "fault": "node-kill:n5", "kind": "node-kill", "target": "n5", "container_id": "efd87aeeeda72ec9a9e9d8641dc00e6fea3be39670b9b1fffcd92b76d5d40d5a"}
+{"event": "fault_recovered", "ts": "2026-12-18T16:14:35.437+00:00", "mono": 573149.14, "fault": "node-kill:n4", "kind": "node-kill", "target": "n4", "container_id": "d4a5c7603ffb0ad0f2f28b730865a1f10fc0b1162dda518d9c94e4347bd44bd5"}
+{"event": "fault_recovered", "ts": "2026-12-18T16:14:36.167+00:00", "mono": 573149.859, "fault": "node-kill:n5", "kind": "node-kill", "target": "n5", "container_id": "efd87aeeeda72ec9a9e9d8641dc00e6fea3be39670b9b1fffcd92b76d5d40d5a"}
+{"event": "fault_recovered", "ts": "2026-12-18T16:14:36.994+00:00", "mono": 573150.687, "fault": "node-kill:n1", "kind": "node-kill", "target": "n1", "container_id": "10bb17f497542f5c36056d97d97d1a9a43da69ef8b66d76a2b00da402b8cc2a6"}
+{"event": "faults_recovered", "ts": "2026-12-18T16:14:52.494+00:00", "mono": 573166.187, "faults": ["node-kill:n1", "node-kill:n5", "node-kill:n4"]}

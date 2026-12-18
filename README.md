@@ -385,6 +385,7 @@ objetivo puede ser un nodo o un rol que se resuelve al aplicarlo (`leader:s0`, `
 | `node-kill` | `node-kill:n2` | `docker kill` del nodo; se recupera con su volumen |
 | `node-pause` | `node-pause:leader:s0` | `docker pause` / `unpause` |
 | `proc-kill` | `proc-kill:n1/storage` | `kill -9` por pidfile; lo relanza el supervisor |
+| `proc-pause` | `proc-pause:leader:s0/storage` | `SIGSTOP` por pidfile (congelado, no muerto) y `SIGCONT` al recuperar |
 | `netem` | `netem:n5;delay_ms=400;loss_pct=5` | `tc netem` en `eth0` del nodo |
 | `partition` | `partition:n1,n2\|n3,n4,n5` | iptables `DROP` entre los grupos, en los dos sentidos |
 | `native-delay` | `native-delay:all;ms=800;ops=search` | `Admin.InjectDelay` (`python -m dvs.native.faults`) |

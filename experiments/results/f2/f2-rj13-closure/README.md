@@ -1,0 +1,26 @@
+# RJ-13 — Cierre de la Fase 2: comprobaciones finales
+
+Hechas el 2026-12-18 sobre la rama de RJ-09…RJ-13 (base `12638f7` más los cambios de este
+trabajo), en Windows con Docker Desktop.
+
+| Comprobación | Dónde | Resultado | Fichero |
+|---|---|---|---|
+| `make check`: `ruff check`, `ruff format --check`, `mypy` estricto, tests unitarios | Contenedor Linux (imagen nativa más las herramientas de desarrollo de `constraints/dev.txt`) sobre Docker Desktop | ruff sin errores (264 ficheros con formato); mypy sin errores en 42 ficheros; **792 pasan**, 1 saltado (no hay `make` en el contenedor) | [`linux-container/`](linux-container/) |
+| `make test-native`: 5 procesos nodo reales (elección, `kill -9`, reinicio desde disco, partición 2\|3, error de disco) | El mismo contenedor | **7 de 7** | [`linux-container/native.txt`](linux-container/native.txt) |
+| `make test-native` | Windows (anfitrión) | 7 de 7 | [`test-native-windows.txt`](test-native-windows.txt) |
+| Suite de contrato contra **F2**: cada uno de los 5 gateways nativos (`make up-native`, proyecto `dvs-f2`) | Windows contra el Compose | 8 pasan y 2 se saltan en cada gateway | `contract-f2-n1.txt` … `contract-f2-n5.txt` |
+| Suite de contrato contra **F1**: el gateway Ray (`make up-ray`, 1 cabeza y 3 workers) | Windows contra el Compose | 8 pasan y 2 se saltan | [`contract-f1-ray.txt`](contract-f1-ray.txt), [`f1-ray-status.txt`](f1-ray-status.txt) |
+
+Los 2 tests saltados del contrato son los de resultados parciales
+(`test_partial_search_is_explicit_when_faults_are_prepared` y
+`test_search_without_partial_results_returns_unavailable_when_faults_are_prepared`): necesitan un
+shard caído preparado y `DVS_FAULTS_EXPECT_PARTIAL=1`. Los cubrieron RJ-03 en F2
+(`experiments/results/f2/f2-rj03-contract/`) y la campaña de F1.
+
+Notas del entorno:
+- En Windows, el puerto 8080 lo ocupaba otro servicio, y más tarde Windows reservó el rango
+  8081-8180. El gateway Ray se publicó en `127.0.0.1:18080` (`DVS_GATEWAY_PORT`) y los
+  experimentos de RJ-12 en 18081-18085, sin cambios en el código.
+- El contenedor Linux corre sobre el núcleo WSL2 de Docker Desktop: confirma el código en Linux,
+  pero la comprobación en la máquina Linux del equipo (`make check` y `make test-native`) queda
+  pendiente de Ronald.

@@ -81,7 +81,7 @@ COUNTED_EVENTS = (
     "replica.ready",
     "replica.not_ready",
 )
-NODE_FAULTS = ("node-kill", "node-pause", "proc-kill", "partition")
+NODE_FAULTS = ("node-kill", "node-pause", "proc-kill", "proc-pause", "partition")
 
 
 # ───────────────────────────── cluster facts ─────────────────────────────
@@ -107,13 +107,13 @@ def leaders(status: dict[str, Any] | None) -> dict[int, str]:
 
 
 def hit_nodes(tokens: Iterable[dict[str, Any]]) -> list[str]:
-    """Nodes whose storage a fault stopped or cut off (they must come back ready)."""
+    """Nodes whose storage a fault stopped, froze or cut off (they must come back ready)."""
     nodes: set[str] = set()
     for token in tokens:
         kind, target = token["kind"], str(token["target"])
         if kind in ("node-kill", "node-pause"):
             nodes.add(target)
-        elif kind == "proc-kill" and target.endswith("/storage"):
+        elif kind in ("proc-kill", "proc-pause") and target.endswith("/storage"):
             nodes.add(target.partition("/")[0])
         elif kind == "partition":
             nodes.update(n for group in target.split("|") for n in group.split(","))

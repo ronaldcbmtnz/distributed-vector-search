@@ -10,6 +10,7 @@ import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 
+import grpc
 import numpy as np
 import pytest
 
@@ -30,7 +31,12 @@ from dvs.core.model import (
     WriteResult,
 )
 from dvs.core.validation import make_write_op
-from dvs.native.transport import CHANNEL_OPTIONS, GrpcShardTransport, parse_replica_id
+from dvs.native.transport import (
+    CHANNEL_OPTIONS,
+    RETIRE_GRACE_S,
+    GrpcShardTransport,
+    parse_replica_id,
+)
 from tools.fake_cluster import FakeCluster
 
 SPEC = CollectionSpec("demo", 4, "l2")
@@ -188,6 +194,49 @@ def test_reconnection_backoff_is_fast() -> None:
     options = dict(CHANNEL_OPTIONS)
     assert options["grpc.min_reconnect_backoff_ms"] == 100
     assert options["grpc.max_reconnect_backoff_ms"] == 1000
+    # a node that comes back with another IP is looked up again within a second (gRPC: 30 s)
+    assert options["grpc.dns_min_time_between_resolutions_ms"] == 1000
+
+
+class _SlowChannel:
+    """A channel whose graceful close lasts until `release` is set (calls still running)."""
+
+    def __init__(self) -> None:
+        self.release = asyncio.Event()
+        self.grace: float | None = None
+
+    async def close(self, grace: float | None = None) -> None:
+        self.grace = grace
+        await self.release.wait()
+
+
+class _MisaddressedStub:
+    async def Status(self, *args: object, **kwargs: object) -> object:
+        raise grpc.aio.AioRpcError(
+            grpc.StatusCode.FAILED_PRECONDITION,
+            grpc.aio.Metadata(),
+            grpc.aio.Metadata(),
+            details="misaddressed: the call is for n2, this is n3",
+        )
+
+
+async def test_a_misaddressed_call_retires_the_channel_without_cancelling_other_calls() -> None:
+    """RJ-09: closing the channel at once cancelled every call on it, the leader poller's Status
+    too, whose task then died. The old channel now ends in the background, with a grace."""
+    transport = GrpcShardTransport({"n2": "127.0.0.1:1"}, Leaders(), write_timeout_s=1)
+    old = _SlowChannel()
+    transport._channels["n2"] = old  # type: ignore[assignment]
+    transport._stubs["n2"] = _MisaddressedStub()
+    with pytest.raises(ReplicaUnreachable, match="misaddressed"):
+        await asyncio.wait_for(transport.node_status("n2", 1.0), 1.0)  # returns at once
+    assert "n2" not in transport._channels and "n2" not in transport._stubs  # resolve again
+    await asyncio.sleep(0)
+    assert old.grace == RETIRE_GRACE_S  # graceful: the calls on it finish by their deadline
+    closing = asyncio.create_task(transport.close())  # close() waits for the retired channel
+    await asyncio.sleep(0.05)
+    assert not closing.done()
+    old.release.set()
+    await asyncio.wait_for(closing, 1.0)
 
 
 async def test_a_restarted_node_is_used_again_on_the_same_channel(env: Env) -> None:

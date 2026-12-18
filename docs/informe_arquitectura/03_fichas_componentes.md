@@ -102,7 +102,7 @@ el cliente lo aparta y usa otro. Con los 5 gateways caídos agota sus reintentos
 | **Salidas** | Respuestas del contrato; `Write`, `Search`, `Get` y `Status` hacia los storage; logs JSON y métricas. |
 | **Estado que posee** | Solo caché, volátil y no autoritativa: quién lidera cada shard (término incluido) y la sospecha local sobre réplicas que no responden. Nada que se pierda al reiniciar. |
 | **Dependencias** | Los 5 storage (le basta, por shard, una réplica para leer y el líder para escribir); la configuración. |
-| **Protocolo** | HTTP/JSON hacia fuera; gRPC (A3) hacia dentro, un canal por nodo con reconexión de 0,1 s a 1 s y keepalive HTTP/2 (ping cada 1 s: una conexión que una partición dejó muerta se cierra y se rehace en ~2 s). Plazos: búsqueda `deadline_ms` (300 ms por defecto, de 50 a 5000); por intento `timeouts_ms.attempt` (120 ms); escritura `timeouts_ms.write` (2000 ms); sondeo de líderes `gateway.status_poll_ms` (500 ms); sospecha de una réplica `timeouts_ms.suspect_ttl` (2000 ms); el coordinador lee el seguimiento de líderes sin copia con caducidad (`timeouts_ms.map_cache_ttl` = 0). Valores calibrados en RJ-04 (§2.1). |
+| **Protocolo** | HTTP/JSON hacia fuera; gRPC (A3) hacia dentro, un canal por nodo con reconexión de 0,1 s a 1 s y keepalive HTTP/2 (ping cada 1 s: una conexión que una partición dejó muerta se cierra y se rehace en ~2 s). El nombre de cada nodo se vuelve a resolver como mucho cada 1 s (un nodo reiniciado puede volver con otra IP; gRPC esperaba hasta 30 s, RJ-09), y un canal que llega a otro nodo se rehace sin cortar las llamadas que aún lleva (el viejo se cierra en segundo plano, con margen). Plazos: búsqueda `deadline_ms` (300 ms por defecto, de 50 a 5000); por intento `timeouts_ms.attempt` (120 ms); escritura `timeouts_ms.write` (2000 ms); sondeo de líderes `gateway.status_poll_ms` (500 ms); sospecha de una réplica `timeouts_ms.suspect_ttl` (2000 ms); el coordinador lee el seguimiento de líderes sin copia con caducidad (`timeouts_ms.map_cache_ttl` = 0). Valores calibrados en RJ-04 (§2.1). |
 
 **Cómo toma decisiones:**
 - **A quién escribe.** Al líder del shard según su caché. Si la réplica responde `not_leader` con
@@ -138,12 +138,18 @@ reintenta en otro gateway (§3.1).
 local (que solo reordena réplicas, nunca cambia roles). Un shard sin líder devuelve 503 en
 escrituras durante la elección y sigue sirviendo `eventual` desde sus réplicas. Un shard sin
 ninguna réplica a tiempo aparece en `missing_shards`, o 503 con `allow_partial: false`.
-`/v1/health` responde 503 mientras algún shard no tenga una réplica lista.
+`/v1/health` responde 503 mientras algún shard no tenga una réplica lista. Una llamada de
+`Status` fallida o cancelada (por ejemplo, al rehacer el canal de un nodo) deja a ese nodo como
+desconocido hasta el siguiente sondeo, sin parar el sondeo: antes de RJ-09, esa cancelación lo
+paraba y el gateway solo aprendía líderes por las pistas `not_leader`.
 
 **Evidencia:**
-- `tests/unit/native/transport/test_grpc_transport.py`: cada fila de A4 contra el clúster falso.
+- `tests/unit/native/transport/test_grpc_transport.py`: cada fila de A4 contra el clúster falso;
+  un canal mal dirigido se retira sin cancelar las llamadas que lleva.
 - `tests/unit/native/leaders/test_leaders.py`: término mayor, pistas sin término, lectura
-  `strong` que sigue al líder nuevo.
+  `strong` que sigue al líder nuevo, sondeo que sobrevive a una llamada cancelada.
+- `experiments/results/f2/f2-rj09-three/`: tras 3 fallos y la vuelta de los nodos, los 5
+  gateways aprenden el líder nuevo en 1,3 s (§5.5).
 - `tests/unit/coordinator/`: *hedge*, redirección de `stale`, parciales marcados y plazos.
 - `tests/unit/native/test_gateway.py`: el gateway nativo completo; la suite de contrato
   (`tests/contract/`) pasa sin cambios contra él.
@@ -158,7 +164,7 @@ ninguna réplica a tiempo aparece en `missing_shards`, o 503 con `allow_partial:
 | **Salidas** | Las respuestas de A3/A4 a cada RPC. Hacia los pares: las peticiones de consenso de sus réplicas (`GrpcPeerBus`). Logs JSON con los eventos de A8. Códigos de salida: 0 (SIGTERM), 2 (configuración inválida o `node_id` desconocido), 3 (log corrupto), 70 (error de disco en marcha). |
 | **Estado que posee** | Volátil: la `incarnation` (UUID nuevo en cada arranque), los ganchos de fallos activos y los canales gRPC. Durable, a través de sus réplicas: `<data_dir>/s{shard}/raft.log` y `hardstate.json` (A1), uno por shard. No es autoritativo sobre nada por sí mismo: cada réplica lo es solo de su copia, y lo confirmado lo decide el grupo Raft de cada shard. |
 | **Dependencias** | Configuración estática (A2), disco local (A5, `FileLogStore`), red hacia los otros 4 nodos. |
-| **Protocolo** | gRPC (A3), un canal reutilizado por par. Plazos: cada RPC de consenso, `raft.rpc_timeout_ms` (500 ms); cada llamada recibida trabaja dentro del plazo que trae el cliente menos un margen (10 %, como mucho 50 ms) para que la respuesta llegue antes de que venza (`server.budget`); una escritura respeta además el plazo del líder (`WriteRequest.timeout_ms`). Todos los mensajes llevan `version = 1`. Los canales llevan keepalive HTTP/2 (ping cada 1 s; el servidor lo admite): sin él, tras reparar una partición la conexión TCP abierta tardaba hasta 11 s en volver a transmitir (RJ-07). Cada llamada nombra su nodo destino (cabecera gRPC `dvs-to`): el nodo que no es ese destino la rechaza sin efecto y quien llama rehace el canal. Sin esto, cuando Docker dio a un contenedor reiniciado la IP vieja de otro nodo, el líder contó la respuesta de n1 como de n2 (§3.4). |
+| **Protocolo** | gRPC (A3), un canal reutilizado por par. Plazos: cada RPC de consenso, `raft.rpc_timeout_ms` (500 ms); cada llamada recibida trabaja dentro del plazo que trae el cliente menos un margen (10 %, como mucho 50 ms) para que la respuesta llegue antes de que venza (`server.budget`); una escritura respeta además el plazo del líder (`WriteRequest.timeout_ms`). Todos los mensajes llevan `version = 1`. Los canales llevan keepalive HTTP/2 (ping cada 1 s; el servidor lo admite): sin él, tras reparar una partición la conexión TCP abierta tardaba hasta 11 s en volver a transmitir (RJ-07). Cada llamada nombra su nodo destino (cabecera gRPC `dvs-to`): el nodo que no es ese destino la rechaza sin efecto y quien llama rehace el canal. Los canales vuelven a resolver el nombre del par como mucho cada 1 s: con el valor de gRPC (30 s), el líder tardó ~9 s en ver a nodos reiniciados con otra IP (RJ-09). Sin esto, cuando Docker dio a un contenedor reiniciado la IP vieja de otro nodo, el líder contó la respuesta de n1 como de n2 (§3.4). |
 
 **Cómo toma decisiones:**
 - **Traducción de A4.** La réplica decide cada caso y el servidor solo lo convierte en gRPC
@@ -497,7 +503,7 @@ No forman parte del sistema en marcha, pero producen la evidencia de las seccion
 
 | Herramienta | Qué hace | Qué comprueba | Dónde |
 |---|---|---|---|
-| **Inyector de fallos** | Provoca fallos reproducibles sobre los 5 nodos del Compose: `node-kill`, `node-pause`, `proc-kill` (por pidfile), `netem`, `partition` (iptables `DROP` en los dos sentidos) y `native-delay` (`Admin.InjectDelay`); objetivos por rol (`leader:s0`); dos fallos a la vez; más de 2 componentes caídos solo con `--beyond-tolerance`. Anota cada paso en `faults.jsonl` y espera a que el clúster vuelva a estar sano. | Que el sistema mantiene sus garantías ante cada clase de fallo y de par (§5.2). | [`experiments/faults_native.py`](../../experiments/faults_native.py) |
+| **Inyector de fallos** | Provoca fallos reproducibles sobre los 5 nodos del Compose: `node-kill`, `node-pause`, `proc-kill` (por pidfile), `proc-pause` (`SIGSTOP` y `SIGCONT` por pidfile: un proceso congelado, ni muerto ni respondiendo), `netem`, `partition` (iptables `DROP` en los dos sentidos) y `native-delay` (`Admin.InjectDelay`); objetivos por rol (`leader:s0`); dos fallos a la vez; más de 2 componentes caídos solo con `--beyond-tolerance`. Anota cada paso en `faults.jsonl` y espera a que el clúster vuelva a estar sano. | Que el sistema mantiene sus garantías ante cada clase de fallo y de par (§5.2). | [`experiments/faults_native.py`](../../experiments/faults_native.py) |
 | **Checker de historias** | Lee las historias de todos los clientes y empareja cada lectura con la escritura que vio por su `seq`. Las escrituras con resultado desconocido se tratan como "pudo aplicarse". | G1 (escrituras perdidas), G2 (reaplicaciones), G3 (mezclas, con el checker de E3), G4 (dos escrituras en la misma posición), G5–G7 (lecturas atrasadas, resurrecciones y versiones que nadie escribió). | [`experiments/history_checker.py`](../../experiments/history_checker.py) |
 | **Harness** | Ejecuta un escenario completo: dataset, carga con el SDK sobre los 5 gateways, fallos a mitad, lectura `strong` final de cada id escrito, checker, y `report.md` con el failover por shard (una sonda de escritura por shard), el tiempo hasta que los nodos recuperados están listos y las elecciones de los logs. | La liveness medida (§1.6) y la safety de cada ejecución. | [`experiments/runner_native.py`](../../experiments/runner_native.py), [`experiments/campaign_f2.sh`](../../experiments/campaign_f2.sh) |
 
