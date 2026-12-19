@@ -386,7 +386,7 @@ objetivo puede ser un nodo o un rol que se resuelve al aplicarlo (`leader:s0`, `
 | `node-pause` | `node-pause:leader:s0` | `docker pause` / `unpause` |
 | `proc-kill` | `proc-kill:n1/storage` | `kill -9` por pidfile; lo relanza el supervisor |
 | `proc-pause` | `proc-pause:leader:s0/storage` | `SIGSTOP` por pidfile (congelado, no muerto) y `SIGCONT` al recuperar |
-| `netem` | `netem:n5;delay_ms=400;loss_pct=5` | `tc netem` en `eth0` del nodo |
+| `netem` | `netem:n5;delay_ms=400;loss_pct=5` | `tc netem` en `eth0` del nodo: todo lo que sale de él. Con `scope=cluster`, todo menos las respuestas de su gateway a los clientes (un nodo lento para el resto del clúster, con el tramo cliente → gateway sano) |
 | `partition` | `partition:n1,n2\|n3,n4,n5` | iptables `DROP` entre los grupos, en los dos sentidos |
 | `native-delay` | `native-delay:all;ms=800;ops=search` | `Admin.InjectDelay` (`python -m dvs.native.faults`) |
 

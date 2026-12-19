@@ -116,7 +116,7 @@ ejecuciones de pares de RJ-05 ocurrieron con fallos inyectados; sin fallos, ning
 | Workload | 4 escritores del SDK, 60 s, 5 000 vectores; `netem` de 200 ms en el nodo que lideraba s0 (n2) desde 10 s antes |
 | Resultado | 1 206 escrituras confirmadas: p50 11 ms, p99 426 ms, p99,9 611 ms, máx 611 ms; 0 `write.timeout`, 0 elecciones, checker 0 violaciones |
 | Conclusión | `max(1000, 4 × 611)` = 2444 ≥ 2000: el plazo de escritura se queda en 2000 ms |
-| Incertidumbre | netem en un nodo retrasa también a su gateway (1 de cada 5 peticiones del SDK pasa por él), así que la cifra mezcla los dos tramos; se declara así (G8 supone sano el tramo cliente → gateway) |
+| Incertidumbre | netem en un nodo retrasa también a su gateway (1 de cada 5 peticiones del SDK pasa por él), así que la cifra mezcla los dos tramos; se declara así (G8 supone sano el tramo cliente → gateway). Desde RJ-12, `netem` con `scope=cluster` retrasa solo lo que va al resto del clúster (`../rj12-netem-cluster/`) |
 
 Carpeta `rj04-netem-write`.
 

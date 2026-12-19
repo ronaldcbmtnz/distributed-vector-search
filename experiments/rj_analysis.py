@@ -4,6 +4,7 @@
     python -m experiments.rj_analysis pairs runs/<run> [runs/<run> ...]   # one row per run
     python -m experiments.rj_analysis recovery runs/<run>
     python -m experiments.rj_analysis partition runs/<run>
+    python -m experiments.rj_analysis gateways runs/<run>   # searches by gateway (RJ-12, G8)
 
 Every command prints JSON and, with `--markdown FILE`, also writes a Markdown summary. Times are
 monotonic seconds from the moment every fault was in place (`fault_applied` of the journal), the
@@ -21,6 +22,7 @@ from typing import Any
 
 WRITE_OPS = {"upsert", "insert", "update", "delete"}
 HEALING_S = 1.0  # the heal removes the rules container by container before it is journaled
+G8_BOUND_MS = 400.0  # a search answers within its deadline (300 ms by default) + 100 ms (G8)
 
 
 # ───────────────────────────── loading ─────────────────────────────
@@ -349,9 +351,64 @@ def partition(run: Run) -> dict[str, Any]:
     }
 
 
+# ───────────────────────────── RJ-12: searches by gateway ─────────────────────────────
+
+
+def _gateway_node(url: str | None) -> str:
+    """http://127.0.0.1:808N -> nN (the published ports of agreement A1)."""
+    port = str(url or "").rsplit(":", 1)[-1]
+    return f"n{int(port) - 8080}" if port.isdigit() and 8081 <= int(port) <= 8085 else "?"
+
+
+def _latency_stats(records: list[dict[str, Any]]) -> dict[str, Any]:
+    lat = sorted(
+        1000 * (r["t_resp_mono"] - r["t_inv_mono"]) for r in records if r.get("t_resp_mono")
+    )
+    p99 = lat[min(len(lat) - 1, int(0.99 * len(lat)))] if lat else None
+    return {
+        **search_stats(records),
+        "over_g8_bound": sum(1 for x in lat if x > G8_BOUND_MS),
+        "p50_ms": round(statistics.median(lat), 1) if lat else None,
+        "p99_ms": round(p99, 1) if p99 is not None else None,
+        "max_ms": round(lat[-1], 1) if lat else None,
+    }
+
+
+def gateways(run: Run) -> dict[str, Any]:
+    """Searches through each gateway before the fault and while it held, and the hedges each
+    gateway launched while it held (its log): where a slowdown lands and whether G8 holds."""
+    t0, t1 = run.t0 or 0.0, run.t1 or 0.0
+    searches = [h for h in run.histories if h["op"] == "search"]
+    hedges: Counter[str] = Counter()
+    for f in sorted((run.path / "logs").glob("gateway-*.jsonl")):
+        node = f.stem.split("-")[1]
+        hedges[node] += sum(
+            1
+            for e in load_jsonl(f)
+            if e.get("event") == "search.hedge" and t0 <= e.get("mono", -1.0) < t1
+        )
+    by_gateway: dict[str, Any] = {}
+    for node in sorted({_gateway_node(h.get("gateway")) for h in searches}):
+        mine = [h for h in searches if _gateway_node(h.get("gateway")) == node]
+        by_gateway[node] = {
+            "before": _latency_stats([h for h in mine if h["t_inv_mono"] < t0]),
+            "during": _latency_stats([h for h in mine if run.during(h)]),
+            "hedges_during": hedges.get(node, 0),
+        }
+    applied = [f for f in run.journal if f["event"] == "fault_applied"]
+    return {
+        "run": run.path.name,
+        "faults": [f.get("fault") for f in applied],
+        "held_s": round(t1 - t0, 2),
+        "over_g8_bound_during": sum(g["during"]["over_g8_bound"] for g in by_gateway.values()),
+        "elections": event_counts(run, ("raft.election_started",), since=t0),
+        "gateways": by_gateway,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("command", choices=("pairs", "recovery", "partition"))
+    p.add_argument("command", choices=("pairs", "recovery", "partition", "gateways"))
     p.add_argument("runs", nargs="+", type=Path)
     p.add_argument("--label", action="append", default=[], help="RUN=CLASS (pairs)")
     p.add_argument("--markdown", type=Path)
@@ -365,6 +422,8 @@ def main(argv: list[str] | None = None) -> int:
             args.markdown.write_text(pairs_markdown(result, labels), encoding="utf-8")
     elif args.command == "recovery":
         result = [recovery(r) for r in runs]
+    elif args.command == "gateways":
+        result = [gateways(r) for r in runs]
     else:
         result = [partition(r) for r in runs]
     text = json.dumps(result, indent=2, ensure_ascii=False)

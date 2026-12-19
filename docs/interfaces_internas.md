@@ -271,7 +271,7 @@ runs/<id> info|run|heal`. Un fallo se escribe `TIPO:OBJETIVO[;clave=valor]`:
 | `node-pause` | nodo | `docker pause` → `docker unpause` |
 | `proc-kill` | `nodo/storage` o `nodo/gateway` | `kill -9` por pidfile → lo relanza el supervisor |
 | `proc-pause` | `nodo/storage` o `nodo/gateway` | `SIGSTOP` por pidfile (sigue vivo, con sus conexiones abiertas, pero no responde) → `SIGCONT` |
-| `netem` | nodo (`delay_ms`, `loss_pct`) | `tc netem` en `eth0` → se quita la regla |
+| `netem` | nodo (`delay_ms`, `loss_pct`, `scope`) | `tc netem` en `eth0` → se quita la regla. `scope=all` (por defecto) retrasa todo lo que sale del nodo; `scope=cluster`, todo menos las respuestas del gateway a los clientes (puerto TCP de origen 8080) |
 | `partition` | `n1,n2\|n3,n4,n5` | iptables `DROP` entre los grupos, en los dos sentidos → se quitan las reglas |
 | `native-delay` | nodo o `all` (`ms`, `shards`, `ops`, `mode`) | `Admin.InjectDelay` → `Admin.ClearFaults` |
 

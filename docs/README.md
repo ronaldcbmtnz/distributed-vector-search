@@ -26,6 +26,7 @@ Cada entrega se formaliza abriendo un **issue en GitHub** con:
 | [`fase1_ray/`](fase1_ray/README.md) | Contrato de API, arquitectura con Ray, mapa de dependencias del middleware y experimento inicial. |
 | [`informe_arquitectura/`](informe_arquitectura/README.md) | Informe de la arquitectura nativa, según el modelo de la metodología (5 secciones) + registro de decisiones y referencias; unido en [`informe_completo.md`](informe_arquitectura/informe_completo.md) para la entrega. |
 | [`fase3_verificacion/`](fase3_verificacion/README.md) | Campaña de fallos y carga, análisis de garantías, comparación Ray/nativo y preparación de la defensa. |
+| [`PLAN_FASE2.md`](PLAN_FASE2.md), [`PLAN_FASE3.md`](PLAN_FASE3.md) | Reparto y checklist de la Fase 2 (cerrada) y de la Fase 3. |
 
 ## Equipo
 

@@ -8,12 +8,19 @@ A fault is written `KIND:TARGET[;key=value]...`:
 | `node-pause` | node | `docker pause` (the node freezes) → `docker unpause` |
 | `proc-kill` | node`/storage` or node`/gateway` | `kill -9` by pidfile → the supervisor |
 | `proc-pause` | node`/storage` or node`/gateway` | `SIGSTOP` by pidfile (frozen) → `SIGCONT` |
-| `netem` | node (`delay_ms`, `loss_pct`) | `tc netem` on eth0 → qdisc removed |
+| `netem` | node (`delay_ms`, `loss_pct`, `scope`) | `tc netem` on eth0 → qdisc removed |
 | `partition` | `n1,n2\\|n3,n4,n5` | iptables DROP between groups → rules removed |
 | `native-delay` | node or `all` (`ms`, `shards`, `ops`, `mode`) | InjectDelay → ClearFaults |
 
 A node is `n1`..`n5`, or a role resolved when the fault starts: `leader:s0` (the leader of shard
 0) or `follower:s0` (its first ready follower). Lists inside a parameter use `+` (`shards=0+1`).
+
+`netem` slows what leaves the node. `scope=all` (the default) delays everything, the replies of
+its gateway to the clients too; `scope=cluster` delays only what goes to the rest of the cluster
+(consensus, its storage's replies, its gateway's calls to the other storages) and lets the
+gateway's replies (TCP source port 8080) through: a slow node seen by its peers, with the client
+to gateway leg healthy, as G8 assumes (RJ-12). Calls from a gateway to its own storage go through
+`lo`, never delayed.
 
 `proc-pause` is the one process that is neither dead nor answering: the kernel keeps its sockets
 open, so callers get no connection error and only their deadlines end the calls, and the
@@ -71,6 +78,9 @@ KINDS = (
 PROCESS_FAULTS = ("proc-kill", "proc-pause")  # target NODE/storage or NODE/gateway
 TOLERANCE = 2  # failed components that Raft with 5 replicas tolerates
 NETEM_HANDLE = "7e57:"
+NETEM_PARAMS = ("delay_ms", "loss_pct", "scope")
+NETEM_SCOPES = ("all", "cluster")
+GATEWAY_PORT = 8080  # inside the container (agreement A1): scope=cluster spares its replies
 CHAIN = "DVS-PARTITION"
 GATEWAYS = {node: f"http://127.0.0.1:{8080 + i}" for i, node in enumerate(NODES, start=1)}
 
@@ -466,10 +476,16 @@ class NativeFaultController:
     # ───────────────────────────── helpers ─────────────────────────────
 
     def _netem_add(self, container_id: str, fault: Fault) -> None:
+        unknown = sorted({k for k, _ in fault.params} - set(NETEM_PARAMS))
+        if unknown:  # a typo (`scop=cluster`) must not silently delay everything
+            raise FaultError(f"netem takes {', '.join(NETEM_PARAMS)}; unknown: {unknown}")
         delay = fault.param("delay_ms")
         loss = fault.param("loss_pct")
+        scope = fault.param("scope", "all")
         if delay is None and loss is None:
             raise FaultError("netem needs delay_ms and/or loss_pct")
+        if scope not in NETEM_SCOPES:
+            raise FaultError(f"netem scope must be one of {NETEM_SCOPES}: {scope!r}")
         rule: list[str] = []
         if delay is not None:
             if not _number_between(delay, 0, 60_000):
@@ -482,6 +498,10 @@ class NativeFaultController:
         current = self._run("docker", "exec", container_id, "tc", "qdisc", "show", "dev", "eth0")
         if "netem" in current:
             raise FaultError("eth0 already has a netem qdisc; refusing to replace it")
+        if scope == "cluster":
+            script = _netem_cluster_script(rule)
+            self._run("docker", "exec", "--user", "0", container_id, "sh", "-c", script)
+            return
         self._run(
             "docker",
             "exec",
@@ -582,6 +602,28 @@ _HEAL_SCRIPT = (
     f"iptables -F {CHAIN} 2>/dev/null; iptables -X {CHAIN}"
 )
 _NETEM_DEL = "tc qdisc del dev eth0 root"
+
+
+def _netem_cluster_script(rule: Sequence[str]) -> str:
+    """netem for everything but the gateway's replies to its clients (scope=cluster).
+
+    A `prio` root qdisc whose priomap sends every packet to its third band, where netem sits; a
+    u32 filter sends the packets with TCP source port 8080 to the first band, a plain FIFO. Same
+    root handle as the plain netem, so `_NETEM_DEL` removes both; a failed step removes the root
+    only if it is ours.
+    """
+    root = NETEM_HANDLE
+    band = f"{root.rstrip(':')}:3"
+    steps = [
+        f"tc qdisc add dev eth0 root handle {root} prio bands 3 priomap {' '.join(['2'] * 16)}",
+        f"tc qdisc add dev eth0 parent {band} handle 7e58: netem {' '.join(rule)}",
+        f"tc filter add dev eth0 parent {root} protocol ip prio 1 u32"
+        f" match ip sport {GATEWAY_PORT} 0xffff flowid {root.rstrip(':')}:1",
+    ]
+    ours = f"tc qdisc show dev eth0 | grep -q 'prio {root}'"  # never remove someone else's root
+    return " && ".join(steps) + f" || {{ {ours} && {_NETEM_DEL}; exit 1; }}"
+
+
 # SIGCONT to both processes of a node (a no-op for a running one) after an interrupted proc-pause.
 _CONT_SCRIPT = "kill -CONT $(cat /run/dvs/storage.pid /run/dvs/gateway.pid)"
 

@@ -31,6 +31,7 @@ class FakeDocker:
         self.pids = {n: {"storage": 19, "gateway": 20} for n in fn.NODES}
         self.stopped: set[tuple[str, str]] = set()  # (node, process) frozen with SIGSTOP
         self.netem: set[str] = set()
+        self.netem_scripts: dict[str, str] = {}
         self.chains: dict[str, str] = {}  # node -> partition script
         self.delays: dict[str, list[str]] = {}
         self.commands: list[list[str]] = []
@@ -107,7 +108,10 @@ class FakeDocker:
             return ""
         if command[:2] == ["sh", "-c"]:
             script = command[2]
-            if script == fn._NETEM_DEL:
+            if script.startswith("tc qdisc add"):  # netem with scope=cluster
+                self.netem.add(node)
+                self.netem_scripts[node] = script
+            elif script == fn._NETEM_DEL:
                 if node not in self.netem:
                     raise FaultError("no qdisc")
                 self.netem.discard(node)
@@ -321,6 +325,38 @@ def test_netem_adds_and_removes_only_its_own_qdisc(
     with pytest.raises(FaultError, match="already has a netem"):
         controller.apply_all([parse_fault("netem:n2;delay_ms=100")])
     controller.recover_all([token])
+    assert docker.netem == set()
+
+
+def test_netem_on_the_cluster_spares_the_gateway_replies_to_clients(
+    controller: NativeFaultController, docker: FakeDocker
+) -> None:
+    """RJ-12 (Ronald): netem on a node also delayed its gateway's replies to the clients, a leg
+    G8 assumes healthy. scope=cluster delays everything else and lets TCP source port 8080 out."""
+    (token,) = controller.apply_all([parse_fault("netem:n2;delay_ms=200;scope=cluster")])
+    script = docker.netem_scripts["n2"]
+    root, netem, spare = script.split(" || ")[0].split(" && ")
+    assert root.startswith(f"tc qdisc add dev eth0 root handle {fn.NETEM_HANDLE} prio bands 3")
+    assert root.endswith("priomap " + " ".join(["2"] * 16))  # every packet to the netem band
+    assert netem == "tc qdisc add dev eth0 parent 7e57:3 handle 7e58: netem delay 200ms"
+    assert "match ip sport 8080 0xffff flowid 7e57:1" in spare  # replies: the plain band
+    assert "grep -q 'prio 7e57:'" in script.split(" || ")[1]  # on failure, only our root goes
+    controller.recover_all([token])  # the same removal as a plain netem: the shared root
+    assert docker.netem == set()
+
+
+@pytest.mark.parametrize(
+    ("fault", "error"),
+    [
+        ("netem:n2;delay_ms=200;scop=cluster", "unknown"),  # a typo never means scope=all
+        ("netem:n2;delay_ms=200;scope=gateway", "scope must be"),
+    ],
+)
+def test_netem_refuses_unknown_parameters_and_scopes(
+    controller: NativeFaultController, docker: FakeDocker, fault: str, error: str
+) -> None:
+    with pytest.raises(FaultError, match=error):
+        controller.apply_all([parse_fault(fault)])
     assert docker.netem == set()
 
 

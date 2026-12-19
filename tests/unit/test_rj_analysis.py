@@ -192,3 +192,35 @@ def test_recovery_reads_the_restarted_incarnation(tmp_path: Path) -> None:
         1,
     )
     assert node["ready_ms_max"] == 900 and out["caught_up_at_end"] is True
+
+
+def test_gateways_split_searches_and_hedges_by_gateway(tmp_path: Path) -> None:
+    """RJ-12: netem on n2 delays the replies of n2's gateway; G8 is checked per gateway."""
+    d = make_run(tmp_path, [{"fault": "netem:n2;delay_ms=200", "kind": "netem", "target": "n2"}])
+    gw2 = "http://127.0.0.1:8082"
+    full = {"result_summary": {"coverage": 1.0}}
+    slow = op("search", T0 + 1, gw2, **full) | {"t_resp_mono": T0 + 1.45}  # 450 ms
+    write_jsonl(
+        d / "client" / "history-c00.jsonl",
+        [
+            op("search", T0 - 1, gw2, **full),  # before the fault
+            slow,
+            op("search", T0 + 2, GW1, **full),
+            op("search", T0 + 3, GW1, result_summary={"coverage": 0.875}),
+            op("upsert", T0 + 4, GW1),  # not a search
+            op("search", T1 + 1, gw2, **full),  # after: not counted
+        ],
+    )
+    write_jsonl(
+        d / "logs" / "gateway-n2-24.jsonl",
+        [{"event": "search.hedge", "mono": T0 + 1.1}, {"event": "search.hedge", "mono": T1 + 1}],
+    )
+    write_jsonl(d / "logs" / "storage-n1-23.jsonl", [ev("raft.election_started", "n1", T0 - 5)])
+    out = rja.gateways(rja.Run(d))
+    assert out["over_g8_bound_during"] == 1
+    n2, n1 = out["gateways"]["n2"], out["gateways"]["n1"]
+    assert n2["during"]["over_g8_bound"] == 1 and n2["during"]["max_ms"] == 450.0
+    assert n2["before"]["searches"] == 1 and n2["hedges_during"] == 1
+    assert n1["during"]["searches"] == 2 and n1["during"]["partial"] == 1
+    assert n1["during"]["over_g8_bound"] == 0 and n1["hedges_during"] == 0
+    assert out["elections"] == {"raft.election_started": 0}  # before the fault: not counted

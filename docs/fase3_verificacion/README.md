@@ -11,6 +11,8 @@
 > fallos y cargas relevantes, y qué evidencia respalda esa afirmación?"*. Esta fase **no** es
 > para añadir features.
 
+> Tareas, reparto y orden: [`../PLAN_FASE3.md`](../PLAN_FASE3.md).
+
 | Documento | Contenido | Estado |
 |---|---|---|
 | [`01_campana_fallos_carga.md`](01_campana_fallos_carga.md) | Campaña mínima común + específica, con registro experimental | ⬜ |
