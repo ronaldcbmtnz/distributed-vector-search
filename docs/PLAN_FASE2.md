@@ -1367,7 +1367,7 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
 
 ### 7.4 Cierre de la fase
 
-- [ ] **RJ-12** ★ — **Ensayo cruzado:** cada uno explica y **modifica** una pieza pequeña del otro
+- [x] **RJ-12** ★ — **Ensayo cruzado:** cada uno explica y **modifica** una pieza pequeña del otro
   (p. ej. Josué cambia el rango de elección y predice el efecto; Ronald añade un tipo de fallo al
   inyector). Se registra en `fase3_verificacion/04_preparacion_defensa.md` §Ensayos.
   - Hecha la parte de Josué (2026-12-18): cambió el rango de elección del núcleo Raft de Ronald a
@@ -1389,13 +1389,20 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
       vivo (el plazo del cliente tiene que superar el de escritura más la cola);
     - no evaluable en Docker Desktop: las búsquedas (parciales ya antes del fallo); hubo elecciones
       durante la carga por la concentración de líderes en `n1`. Queda repetirlo en Linux.
-  - Falta la parte de Ronald: modificar **él mismo** una pieza pequeña de Josué, predecir el efecto
-    por escrito y medirlo (la de `proc-pause` la escribió Josué: Ronald la revisa, pero no cuenta
-    como su ensayo).
+  - Hecha la parte de Ronald (2026-12-19): parámetro `scope` de `netem` en el inyector de Josué
+    (`scope=cluster`: retrasa todo lo que sale del nodo salvo las respuestas de su gateway a los
+    clientes; cola `prio`, `netem` en una banda y filtro `u32` para `sport 8080`; un parámetro
+    desconocido se rechaza), con la predicción escrita antes de medir y el escenario de J-16
+    (`netem` de 200 ms en n2, búsquedas de 8 clientes) con `scope=all` y con `scope=cluster`:
+    23 búsquedas por encima de 400 ms, todas por el gateway de n2, frente a 0; 0 elecciones y
+    checker limpio en las dos. No previsto: 5 parciales marcados por n2 en cada una (el *hedge*
+    hacia otra réplica remota no puede volver antes de 320 ms). Resuelve la entrada (3) de RJ-04
+    (`experiments/results/f2/rj12-netem-cluster/`; §Ensayos de `04_preparacion_defensa.md`).
 
 - [ ] **RJ-13** — **Cierre de la Fase 2:** `make check`, `make test-native`, contrato contra F1 y
   F2, tag `v2-native`, `.sdd/README.md` al día. La Fase 3 (campaña completa, análisis de
-  garantías, comparación Ray/nativo y defensa) se planifica aparte a partir de aquí.
+  garantías, comparación Ray/nativo y defensa) se planifica aparte a partir de aquí: en
+  [`PLAN_FASE3.md`](PLAN_FASE3.md).
   - Hecho (2026-12-18; evidencia en `experiments/results/f2/f2-rj13-closure/`):
     - en un contenedor Linux sobre Docker Desktop (la imagen nativa con las herramientas de
       desarrollo): ruff, mypy estricto y los tests unitarios (792 pasan); `make test-native` 7/7,

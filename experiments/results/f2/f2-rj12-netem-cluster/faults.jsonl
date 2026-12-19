@@ -1,0 +1,5 @@
+{"event": "faults_started", "ts": "2026-12-19T13:53:37.124+00:00", "mono": 2248.258069879, "faults": ["netem:n2;delay_ms=200;scope=cluster"]}
+{"event": "fault_requested", "ts": "2026-12-19T13:53:37.125+00:00", "mono": 2248.259215678, "fault": "netem:n2;delay_ms=200;scope=cluster", "kind": "netem", "target": "n2"}
+{"event": "fault_applied", "ts": "2026-12-19T13:53:37.336+00:00", "mono": 2248.47026583, "fault": "netem:n2;delay_ms=200;scope=cluster", "kind": "netem", "target": "n2", "container_id": "55afe474b3bd85d1d9d33c36a9843d5beaf6d3ce107ea6036849c536828edafb"}
+{"event": "fault_recovered", "ts": "2026-12-19T13:53:47.440+00:00", "mono": 2258.574424667, "fault": "netem:n2;delay_ms=200;scope=cluster", "kind": "netem", "target": "n2", "container_id": "55afe474b3bd85d1d9d33c36a9843d5beaf6d3ce107ea6036849c536828edafb"}
+{"event": "faults_recovered", "ts": "2026-12-19T13:53:47.909+00:00", "mono": 2259.042935124, "faults": ["netem:n2;delay_ms=200;scope=cluster"]}
