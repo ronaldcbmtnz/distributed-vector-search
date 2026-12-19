@@ -22,7 +22,6 @@ Decisions of J-10 (2026-12-14):
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 from collections.abc import Sequence
 from typing import Protocol
@@ -150,16 +149,27 @@ class LeaderPoller:
             if isinstance(result, NodeStatus):
                 self.tracker.apply_status(result)
                 self.last[node] = result
-            elif isinstance(result, Exception):  # unreachable or slow: unknown until next time
+            elif isinstance(result, (Exception, asyncio.CancelledError)):
+                # Unreachable or slow, or its call was cancelled under us (the transport closed
+                # that node's channel): unknown until the next poll. A cancellation of THIS task
+                # never lands here: gather then raises instead of returning results.
                 self.last[node] = None
-            else:  # CancelledError and the like: not ours to swallow
+            else:  # KeyboardInterrupt, SystemExit: not ours to swallow
                 raise result
 
     async def run(self) -> None:
-        """Poll forever, every `interval_s` (cancel the task to stop it)."""
+        """Poll forever, every `interval_s`. Only cancelling this task stops it: a failed or
+        cancelled call to one node must not end the polling (the gateway would stop learning
+        leaders for good, and live on `not_leader` hints only)."""
         while True:
-            with contextlib.suppress(Exception):
+            try:
                 await self.poll_once()
+            except asyncio.CancelledError:
+                task = asyncio.current_task()
+                if task is not None and task.cancelling():
+                    raise  # the gateway is stopping this poller
+            except Exception:  # the next poll tries again
+                pass
             await asyncio.sleep(self.interval_s)
 
     def every_shard_has_a_ready_replica(self) -> bool:

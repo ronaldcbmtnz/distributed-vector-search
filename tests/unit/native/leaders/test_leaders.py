@@ -94,6 +94,44 @@ def test_status_of_a_node_reports_leaders_hints_and_elections() -> None:
     assert [tracker.leader(s) for s in range(3)] == ["n1", "n2", None]
 
 
+class _CancelledOnce:
+    """n2's first Status call is cancelled under the poller: its channel was closed by the
+    transport (a misaddressed call), not the poller's task."""
+
+    def __init__(self) -> None:
+        self.calls = {n: 0 for n in NODES}
+
+    async def node_status(self, node_id: str, timeout_s: float) -> NodeStatus:
+        self.calls[node_id] += 1
+        if node_id == "n2" and self.calls[node_id] == 1:
+            raise asyncio.CancelledError
+        leader = ReplicaStatus("s0/n2", 0, "leader", True, "n2", 1, "i", 0, 0, 0, 0, 3, "n2")  # type: ignore[arg-type]
+        follower = ReplicaStatus(
+            f"s0/{node_id}", 0, "follower", True, node_id, 1, "i", 0, 0, 0, 0, 3, "n2"
+        )  # type: ignore[arg-type]
+        replica = leader if node_id == "n2" else follower
+        return NodeStatus(node_id, 1, "i", (replica,))
+
+
+async def test_a_call_cancelled_under_the_poller_does_not_end_the_polling() -> None:
+    """RJ-09: a gateway's poller died on such a cancellation and stopped learning leaders for
+    good (it kept a dead leader until a `not_leader` hint, ~10 s). Now that node is only
+    unknown until the next poll, and only cancelling the poller's own task stops it."""
+    tracker = LeaderTracker(NODES, 1)
+    source = _CancelledOnce()
+    poller = LeaderPoller(tracker, source, interval_s=0.01)
+    await poller.poll_once()  # does not raise
+    assert poller.last["n2"] is None and poller.last["n1"] is not None
+    assert tracker.leader(0) == "n2"  # the followers' hints still taught it
+    task = asyncio.create_task(poller.run())
+    await asyncio.sleep(0.1)
+    assert not task.done() and source.calls["n2"] > 2  # it kept polling
+    assert poller.last["n2"] is not None
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
 # ───────────────────────────── against the fake cluster ─────────────────────────────
 
 

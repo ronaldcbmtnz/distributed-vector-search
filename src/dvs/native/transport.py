@@ -26,6 +26,7 @@ coordinator does not change.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
@@ -52,10 +53,18 @@ from dvs.native import codec
 from dvs.native.codec import CodecError, GetQuery, NodeStatus, WriteBatch
 from dvs.native.proto import internal_pb2_grpc as pb_grpc
 
+#: How long a channel replaced after a misaddressed call keeps serving the calls already on it:
+#: above every deadline of a call (the longest is a search, `search_deadline_max` = 5 s).
+RETIRE_GRACE_S = 10.0
+
 CHANNEL_OPTIONS: tuple[tuple[str, int], ...] = (
     ("grpc.initial_reconnect_backoff_ms", 100),
     ("grpc.min_reconnect_backoff_ms", 100),
     ("grpc.max_reconnect_backoff_ms", 1000),
+    # A node that comes back may get another IP (Docker reassigns them). gRPC looks the name up
+    # again after a failure, but by default at most once every 30 s: a restarted node stayed
+    # unreachable to an old channel for ~9 s after it was ready (RJ-09). Once a second.
+    ("grpc.dns_min_time_between_resolutions_ms", 1000),
     ("grpc.use_local_subchannel_pool", 1),  # this transport's connections are its own
     # HTTP/2 keepalive (found in RJ-07): a partition that drops packets leaves the TCP
     # connection open, and once healed TCP only retransmits after its backed-off timer (11 s
@@ -128,11 +137,21 @@ class GrpcShardTransport:
         self._write_timeout_s = write_timeout_s
         self._channels: dict[str, grpc.aio.Channel] = {}
         self._stubs: dict[str, Any] = {}  # one ShardNodeStub per node, over its channel
+        self._closing: set[asyncio.Task[None]] = set()  # replaced channels, finishing their calls
 
     async def close(self) -> None:
         channels, self._channels, self._stubs = self._channels, {}, {}
         for channel in channels.values():
             await channel.close()
+        if self._closing:
+            await asyncio.gather(*self._closing, return_exceptions=True)
+
+    def _retire(self, channel: grpc.aio.Channel) -> None:
+        """Close a replaced channel without cancelling the calls still running on it (a search,
+        a write, the leader poller's Status): each ends by its own deadline within the grace."""
+        task = asyncio.get_running_loop().create_task(channel.close(grace=RETIRE_GRACE_S))
+        self._closing.add(task)
+        task.add_done_callback(self._closing.discard)
 
     # ───────────────────────────── ShardTransport ─────────────────────────────
 
@@ -245,7 +264,7 @@ class GrpcShardTransport:
                 # again, and report the replica unreachable (never "unknown": nothing ran).
                 self._stubs.pop(node, None)
                 if node in self._channels:
-                    await self._channels.pop(node).close()
+                    self._retire(self._channels.pop(node))
                 raise ReplicaUnreachable(target, e.details() or "misaddressed") from e
             raise _rpc_error(target, e, write=write) from e
 

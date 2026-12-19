@@ -1,0 +1,291 @@
+{
+  "run_id": "f2-rj12-proc-pause-light",
+  "scenario": "e1",
+  "target_kind": "native",
+  "base_url": "http://127.0.0.1:18081",
+  "gateways": [
+    "http://127.0.0.1:18081",
+    "http://127.0.0.1:18082",
+    "http://127.0.0.1:18083",
+    "http://127.0.0.1:18084",
+    "http://127.0.0.1:18085"
+  ],
+  "max_retries": 3,
+  "collection": "demo",
+  "seed": 20261125,
+  "vectors": 5000,
+  "dim": 128,
+  "n_clusters": 32,
+  "queries": 1000,
+  "k": 10,
+  "clients": 2,
+  "batch_size": 500,
+  "git_commit": "12638f7aabff557bf72c3ffcffd1b4b19fd664ca-dirty",
+  "started_at": "2026-12-18T19:12:42.270Z",
+  "started_mono": 583835.25,
+  "status": "completed",
+  "faults": [
+    "proc-pause:leader:s0/storage"
+  ],
+  "fault_status": "recovered",
+  "server_run_id": "f2-rj12-proc-pause-light",
+  "load": {
+    "loaded": 5000,
+    "retried_items": 674
+  },
+  "fault_windows": {
+    "fault_applied_mono": 583932.078,
+    "fault_recovered_mono": 583943.531,
+    "before": {
+      "ops": 100,
+      "errors": 0,
+      "partial": 28,
+      "searches": 34,
+      "writes": 66,
+      "p50_ms": 172.0,
+      "p99_ms": 672.4600000000003
+    },
+    "during": {
+      "ops": 92,
+      "errors": 0,
+      "partial": 31,
+      "searches": 34,
+      "writes": 58,
+      "p50_ms": 258.0,
+      "p99_ms": 649.9000000000003
+    },
+    "after": {
+      "ops": 1808,
+      "errors": 0,
+      "partial": 724,
+      "searches": 932,
+      "writes": 876,
+      "p50_ms": 313.0,
+      "p99_ms": 732.950000000001
+    },
+    "fault_applied_s": 11.453,
+    "fault_recovered_s": 22.906
+  },
+  "deadline_check": {
+    "deadline_ms": 300.0,
+    "margin_ms": 100.0,
+    "searches": 1000,
+    "violations": 53,
+    "max_latency_ms": 578.0000000959262,
+    "max_overshoot_ms": 278.0000000959262,
+    "ok": false
+  },
+  "faults_applied": [
+    "proc-pause:n2/storage"
+  ],
+  "leaders_at_fault": {
+    "0": "n2",
+    "1": "n3",
+    "2": "n3",
+    "3": "n4",
+    "4": "n1",
+    "5": "n4",
+    "6": "n3",
+    "7": "n1"
+  },
+  "ready_after_recovery": {
+    "nodes": [
+      "n2"
+    ],
+    "seconds": 3.406
+  },
+  "final_reads": {
+    "ids": 6008,
+    "found": 6008,
+    "not_found": 0,
+    "failed": 0
+  },
+  "history_check": {
+    "histories": [
+      "D:\\MATCOM\\4to año\\Sistemas Distribuidos\\Final_Proyect\\distributed-vector-search\\.claude\\worktrees\\magical-cannon-1b4fe2\\runs\\f2-rj12-proc-pause-light\\client\\history-e1-search00.jsonl",
+      "D:\\MATCOM\\4to año\\Sistemas Distribuidos\\Final_Proyect\\distributed-vector-search\\.claude\\worktrees\\magical-cannon-1b4fe2\\runs\\f2-rj12-proc-pause-light\\client\\history-e1-writer00.jsonl",
+      "D:\\MATCOM\\4to año\\Sistemas Distribuidos\\Final_Proyect\\distributed-vector-search\\.claude\\worktrees\\magical-cannon-1b4fe2\\runs\\f2-rj12-proc-pause-light\\client\\history-final-00.jsonl",
+      "D:\\MATCOM\\4to año\\Sistemas Distribuidos\\Final_Proyect\\distributed-vector-search\\.claude\\worktrees\\magical-cannon-1b4fe2\\runs\\f2-rj12-proc-pause-light\\client\\history-final-01.jsonl",
+      "D:\\MATCOM\\4to año\\Sistemas Distribuidos\\Final_Proyect\\distributed-vector-search\\.claude\\worktrees\\magical-cannon-1b4fe2\\runs\\f2-rj12-proc-pause-light\\client\\history-final-02.jsonl",
+      "D:\\MATCOM\\4to año\\Sistemas Distribuidos\\Final_Proyect\\distributed-vector-search\\.claude\\worktrees\\magical-cannon-1b4fe2\\runs\\f2-rj12-proc-pause-light\\client\\history-final-03.jsonl",
+      "D:\\MATCOM\\4to año\\Sistemas Distribuidos\\Final_Proyect\\distributed-vector-search\\.claude\\worktrees\\magical-cannon-1b4fe2\\runs\\f2-rj12-proc-pause-light\\client\\history-final-04.jsonl",
+      "D:\\MATCOM\\4to año\\Sistemas Distribuidos\\Final_Proyect\\distributed-vector-search\\.claude\\worktrees\\magical-cannon-1b4fe2\\runs\\f2-rj12-proc-pause-light\\client\\history-final-05.jsonl",
+      "D:\\MATCOM\\4to año\\Sistemas Distribuidos\\Final_Proyect\\distributed-vector-search\\.claude\\worktrees\\magical-cannon-1b4fe2\\runs\\f2-rj12-proc-pause-light\\client\\history-final-06.jsonl",
+      "D:\\MATCOM\\4to año\\Sistemas Distribuidos\\Final_Proyect\\distributed-vector-search\\.claude\\worktrees\\magical-cannon-1b4fe2\\runs\\f2-rj12-proc-pause-light\\client\\history-final-07.jsonl",
+      "D:\\MATCOM\\4to año\\Sistemas Distribuidos\\Final_Proyect\\distributed-vector-search\\.claude\\worktrees\\magical-cannon-1b4fe2\\runs\\f2-rj12-proc-pause-light\\client\\history-loader.jsonl",
+      "D:\\MATCOM\\4to año\\Sistemas Distribuidos\\Final_Proyect\\distributed-vector-search\\.claude\\worktrees\\magical-cannon-1b4fe2\\runs\\f2-rj12-proc-pause-light\\client\\history-probe-s0.jsonl",
+      "D:\\MATCOM\\4to año\\Sistemas Distribuidos\\Final_Proyect\\distributed-vector-search\\.claude\\worktrees\\magical-cannon-1b4fe2\\runs\\f2-rj12-proc-pause-light\\client\\history-probe-s1.jsonl",
+      "D:\\MATCOM\\4to año\\Sistemas Distribuidos\\Final_Proyect\\distributed-vector-search\\.claude\\worktrees\\magical-cannon-1b4fe2\\runs\\f2-rj12-proc-pause-light\\client\\history-probe-s2.jsonl",
+      "D:\\MATCOM\\4to año\\Sistemas Distribuidos\\Final_Proyect\\distributed-vector-search\\.claude\\worktrees\\magical-cannon-1b4fe2\\runs\\f2-rj12-proc-pause-light\\client\\history-probe-s3.jsonl",
+      "D:\\MATCOM\\4to año\\Sistemas Distribuidos\\Final_Proyect\\distributed-vector-search\\.claude\\worktrees\\magical-cannon-1b4fe2\\runs\\f2-rj12-proc-pause-light\\client\\history-probe-s4.jsonl",
+      "D:\\MATCOM\\4to año\\Sistemas Distribuidos\\Final_Proyect\\distributed-vector-search\\.claude\\worktrees\\magical-cannon-1b4fe2\\runs\\f2-rj12-proc-pause-light\\client\\history-probe-s5.jsonl",
+      "D:\\MATCOM\\4to año\\Sistemas Distribuidos\\Final_Proyect\\distributed-vector-search\\.claude\\worktrees\\magical-cannon-1b4fe2\\runs\\f2-rj12-proc-pause-light\\client\\history-probe-s6.jsonl",
+      "D:\\MATCOM\\4to año\\Sistemas Distribuidos\\Final_Proyect\\distributed-vector-search\\.claude\\worktrees\\magical-cannon-1b4fe2\\runs\\f2-rj12-proc-pause-light\\client\\history-probe-s7.jsonl"
+    ],
+    "observations": [],
+    "records": 20729,
+    "writes": {
+      "ok": 13044,
+      "timeout": 676
+    },
+    "reads": {
+      "eventual": 0,
+      "read_your_writes": 0,
+      "strong": 6008,
+      "final": 6008,
+      "failed": 0,
+      "unchecked": 0
+    },
+    "ids": 6008,
+    "violations": {
+      "lost_write": 0,
+      "stale_strong_read": 0,
+      "read_your_writes": 0,
+      "resurrection": 0,
+      "phantom": 0,
+      "duplicate_applied": 0,
+      "token_collision": 0,
+      "mixed": 0
+    },
+    "total_violations": 0,
+    "examples": {},
+    "invalid": 0,
+    "invalid_examples": [],
+    "assumptions": [
+      "every client reads the same monotonic clock (all run on one host), so the start and end times of different clients can be compared",
+      "a stored vector's version is the seq of the write that left it",
+      "the histories hold every write since the store was empty (a fresh cluster per run)"
+    ],
+    "ok": true
+  },
+  "durability_check": {
+    "confirmed_writes": 13044,
+    "lost": 0,
+    "unverifiable_no_survivor": 0,
+    "per_shard": {
+      "0": {
+        "confirmed": 1622,
+        "max_confirmed_seq": 1625,
+        "max_surviving_applied_seq": 1625,
+        "lost": 0
+      },
+      "1": {
+        "confirmed": 1634,
+        "max_confirmed_seq": 1638,
+        "max_surviving_applied_seq": 1638,
+        "lost": 0
+      },
+      "2": {
+        "confirmed": 1636,
+        "max_confirmed_seq": 1639,
+        "max_surviving_applied_seq": 1639,
+        "lost": 0
+      },
+      "3": {
+        "confirmed": 1617,
+        "max_confirmed_seq": 1619,
+        "max_surviving_applied_seq": 1619,
+        "lost": 0
+      },
+      "4": {
+        "confirmed": 1622,
+        "max_confirmed_seq": 1625,
+        "max_surviving_applied_seq": 1625,
+        "lost": 0
+      },
+      "5": {
+        "confirmed": 1630,
+        "max_confirmed_seq": 1632,
+        "max_surviving_applied_seq": 1632,
+        "lost": 0
+      },
+      "6": {
+        "confirmed": 1602,
+        "max_confirmed_seq": 1605,
+        "max_surviving_applied_seq": 1605,
+        "lost": 0
+      },
+      "7": {
+        "confirmed": 1681,
+        "max_confirmed_seq": 1684,
+        "max_surviving_applied_seq": 1684,
+        "lost": 0
+      }
+    },
+    "ok": true
+  },
+  "elections_from_status": 16,
+  "fault_applied_offsets_s": {
+    "proc-pause:n2/storage": 0.0
+  },
+  "failover": {
+    "per_shard": {
+      "s0": {
+        "failover_s": 2.593,
+        "writes_after": 929,
+        "failed_writes_after_fault_all_shards": 2
+      },
+      "s1": {
+        "failover_s": 0.578,
+        "writes_after": 947,
+        "failed_writes_after_fault_all_shards": 2
+      },
+      "s2": {
+        "failover_s": 1.015,
+        "writes_after": 955,
+        "failed_writes_after_fault_all_shards": 2
+      },
+      "s3": {
+        "failover_s": 0.125,
+        "writes_after": 978,
+        "failed_writes_after_fault_all_shards": 2
+      },
+      "s4": {
+        "failover_s": 0.25,
+        "writes_after": 972,
+        "failed_writes_after_fault_all_shards": 2
+      },
+      "s5": {
+        "failover_s": 0.187,
+        "writes_after": 985,
+        "failed_writes_after_fault_all_shards": 2
+      },
+      "s6": {
+        "failover_s": 0.937,
+        "writes_after": 944,
+        "failed_writes_after_fault_all_shards": 2
+      },
+      "s7": {
+        "failover_s": 0.109,
+        "writes_after": 1017,
+        "failed_writes_after_fault_all_shards": 2
+      }
+    },
+    "max_failover_s": 2.593
+  },
+  "loaded_vectors": 5000,
+  "completed_operations": 2000,
+  "completed_searches": 1000,
+  "completed_writes": 1000,
+  "recall_at_k": 0.3357,
+  "finished_at": "2026-12-18T19:20:52.900Z",
+  "duration_seconds": 491.3429999999935,
+  "server_logs": {
+    "source": "D:\\MATCOM\\4to año\\Sistemas Distribuidos\\Final_Proyect\\distributed-vector-search\\.claude\\worktrees\\magical-cannon-1b4fe2\\runs\\f2-rj12-proc-pause-light\\logs",
+    "copied": 0
+  },
+  "raft_events": {
+    "events": {
+      "raft.election_started": 16,
+      "raft.leader_elected": 14,
+      "raft.stepped_down": 14,
+      "raft.truncated": 1,
+      "replica.ready": 0,
+      "replica.not_ready": 0
+    },
+    "stepped_down_by_reason": {
+      "higher_term": 13,
+      "check_quorum": 1
+    }
+  }
+}

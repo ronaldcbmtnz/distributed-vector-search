@@ -29,6 +29,7 @@ class FakeDocker:
     def __init__(self) -> None:
         self.state = {n: "running" for n in fn.NODES}
         self.pids = {n: {"storage": 19, "gateway": 20} for n in fn.NODES}
+        self.stopped: set[tuple[str, str]] = set()  # (node, process) frozen with SIGSTOP
         self.netem: set[str] = set()
         self.chains: dict[str, str] = {}  # node -> partition script
         self.delays: dict[str, list[str]] = {}
@@ -92,6 +93,13 @@ class FakeDocker:
                 if pid == int(command[2]):  # the supervisor restarts it with a new pid
                     self.pids[node][process] = pid + 100
             return ""
+        if command[0] == "kill" and command[1] in ("-STOP", "-CONT"):
+            (process,) = [p for p, pid in self.pids[node].items() if pid == int(command[2])]
+            if command[1] == "-STOP":  # frozen: the supervisor does not see it, same pid
+                self.stopped.add((node, process))
+            else:
+                self.stopped.discard((node, process))
+            return ""
         if command[:3] == ["tc", "qdisc", "show"]:
             return "qdisc netem 7e57: root" if node in self.netem else "qdisc noqueue 0: root"
         if command[:3] == ["tc", "qdisc", "add"]:
@@ -103,6 +111,8 @@ class FakeDocker:
                 if node not in self.netem:
                     raise FaultError("no qdisc")
                 self.netem.discard(node)
+            elif script == fn._CONT_SCRIPT:
+                self.stopped = {(n, p) for n, p in self.stopped if n != node}
             elif script == fn._HEAL_SCRIPT:
                 if node not in self.chains:
                     raise FaultError("no chain")
@@ -200,6 +210,7 @@ def test_roles_are_resolved_from_the_admin_status(controller: NativeFaultControl
         (["node-kill:n1", "node-kill:n2"], 2),
         (["proc-kill:n1/storage", "node-kill:n3"], 2),
         (["proc-kill:n1/gateway", "proc-kill:n2/gateway"], 2),
+        (["proc-pause:n1/storage", "node-kill:n3"], 2),
         (["partition:n1,n2|n3,n4,n5"], 2),
         (["netem:n1;delay_ms=500", "native-delay:all;ms=100", "node-kill:n2"], 1),
     ],
@@ -219,6 +230,7 @@ def test_up_to_two_failed_components_are_allowed(
         ["partition:n1|n2|n3,n4,n5", "node-kill:n3"],  # 3 groups: n1 and n2 are both cut off
         ["partition:n1,n2|n3,n4|n5"],  # no group has a majority
         ["proc-kill:n1/storage", "proc-kill:n2/storage", "proc-kill:n3/gateway"],
+        ["proc-pause:n1/storage", "proc-pause:n2/storage", "proc-kill:n3/storage"],
     ],
 )
 def test_more_than_two_needs_beyond_tolerance(
@@ -240,6 +252,9 @@ def test_more_than_two_needs_beyond_tolerance(
         ["partition:n1,n2|n2,n3"],
         ["proc-kill:n1/raft"],
         ["node-kill:n1/storage"],
+        ["proc-pause:n1"],
+        ["proc-kill:n2/storage", "proc-pause:n2/storage"],
+        ["node-pause:n2", "proc-pause:n2/gateway"],
     ],
 )
 def test_overlapping_or_malformed_faults_are_refused(
@@ -270,6 +285,31 @@ def test_proc_kill_uses_the_pidfile_and_waits_for_the_supervisor(
     controller.recover_all([token])
     assert token["new_pid"] == 119
     assert docker.pids["n3"]["gateway"] == 20  # only that process
+
+
+def test_proc_pause_freezes_by_pidfile_and_resumes_the_same_process(
+    controller: NativeFaultController, docker: FakeDocker
+) -> None:
+    (token,) = controller.apply_all([parse_fault("proc-pause:leader:s0/storage")])
+    assert ["docker", "exec", "--user", "0", "cid-n3", "kill", "-STOP", "19"] in docker.commands
+    assert docker.stopped == {("n3", "storage")}
+    assert fn.failed_components(controller.plan([parse_fault("proc-pause:n3/storage")])) == {
+        "n3/storage"
+    }
+    controller.recover_all([token])
+    assert ["docker", "exec", "--user", "0", "cid-n3", "kill", "-CONT", "19"] in docker.commands
+    assert docker.stopped == set() and docker.pids["n3"] == {"storage": 19, "gateway": 20}
+
+
+def test_a_paused_process_that_was_replaced_is_not_resumed_blindly(
+    controller: NativeFaultController, docker: FakeDocker
+) -> None:
+    (token,) = controller.apply_all([parse_fault("proc-pause:n2/gateway")])
+    docker.pids["n2"]["gateway"] = 77  # not what a frozen process allows: the run is suspect
+    with pytest.raises(FaultError, match="not the paused 20"):
+        controller.recover_all([token])
+    assert not any(c[-2:] == ["-CONT", "77"] for c in docker.commands)
+    assert "fault_recovery_failed" in [e["event"] for e in journal(controller)]
 
 
 def test_netem_adds_and_removes_only_its_own_qdisc(
@@ -361,9 +401,10 @@ def test_heal_cleans_whatever_an_interrupted_run_left(
     docker.state.update({"n1": "exited", "n2": "paused"})
     docker.netem.add("n3")
     docker.chains["n4"] = "rules"
+    docker.stopped.add(("n5", "storage"))
     done = controller.heal()
     assert set(docker.state.values()) == {"running"}
-    assert docker.netem == set() and docker.chains == {}
+    assert docker.netem == set() and docker.chains == {} and docker.stopped == set()
     assert "n1: started" in done and "n2: unpaused" in done
 
 

@@ -1299,27 +1299,107 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
   `experiments/results/f2/f2-rj08-trace/`): se ve `write.committed` en `seq 13` del shard 3, la
   réplica seguidora que responde `stale` (12 < 13) sin esperar, la redirección al líder y la
   respuesta completa con `redirects = 1`; escritura en 8,5 ms y búsqueda en 11 ms.
-- [ ] **RJ-09** ★ — **Informe §5.3–5.5:** el par representativo (nodo con el líder del shard + otro
+- [x] **RJ-09** ★ — **Informe §5.3–5.5:** el par representativo (nodo con el líder del shard + otro
   nodo) traza a traza, con lo que ve el cliente, cómo se comprueba y qué pasa con más de 2 fallos,
   con la evidencia de RJ-05 y RJ-06. **Corte:** si a pocos días de la entrega RJ-05 no está, se
   usa la evidencia de R-15 (5 nodos locales), se declara así y se completa para la defensa
   (dep: R-18, RJ-05).
-- [ ] **RJ-10** ★ — **Revisión cruzada** (antiguo T236): cada uno revisa las secciones del otro.
+  - Decidido en RJ-09:
+    - §5.3 con un experimento propio en el Compose real (`experiments/rj09_pair_trace.{sh,py}`,
+      `tests/unit/test_rj09_pair_trace.py`): la pareja de la sección 4 (upsert + búsqueda RYW con
+      filtro en el shard 3) cada 0,25 s con el SDK y los 5 gateways, mientras caen el líder de `s3`
+      y otro nodo; una sonda de escritura (cada 0,1 s, sin reintentos, por un gateway vivo) mide la
+      disponibilidad aparte del failover del cliente; si el upsert falla, la búsqueda va con el
+      último token. §5.5 con el mismo experimento y 3 nodos (`--beyond-tolerance`);
+    - un solo reloj: muertes y arranques por los eventos `kill` (SIGKILL) y `start` de Docker
+      escuchados en directo (`die` llega 0,6-1,3 s tarde), logs, y el cliente movido con el desfase
+      de Cristian (±0,16 s);
+    - medido: líder nuevo a 1,31 s, primer `write.committed` a 1,73 s, la sonda escribe de nuevo a
+      1,78 s, réplicas reiniciadas listas a 20,15 s, 0 violaciones del checker; con 3 nodos, ninguna
+      escritura confirmada en 20 s, búsquedas servidas y 0 violaciones;
+    - el retraso de Windows (~2 s por conexión rechazada a un gateway muerto) se declara aparte: el
+      cliente con los 5 gateways volvió a escribir a 5,46 s.
+  - Arreglado de paso (lo destapó el experimento de 3 nodos; tests en
+    `tests/unit/native/leaders/test_leaders.py` y `tests/unit/native/transport/test_grpc_transport.py`):
+    - el sondeo de líderes del gateway moría con la cancelación de una llamada ajena (el
+      transporte cerraba de golpe el canal de una llamada mal dirigida): un gateway creyó líder a un
+      nodo muerto 10 s. Ahora el canal viejo se cierra en segundo plano (`RETIRE_GRACE_S`) y el
+      sondeo solo se para si se cancela su tarea;
+    - gRPC solo re-resolvía el DNS cada 30 s: el líder tardó ~9 s en ver nodos reiniciados con
+      otra IP. `grpc.dns_min_time_between_resolutions_ms` = 1000 en `CHANNEL_OPTIONS`; repetido: < 0,6 s.
+- [x] **RJ-10** ★ — **Revisión cruzada** (antiguo T236): cada uno revisa las secciones del otro.
   Cada afirmación debe apuntar a un test, un experimento o una línea de código. Además: el
   checklist de [`informe_arquitectura/README.md`](informe_arquitectura/README.md), el aviso de
   terceros y la exportación a un solo documento (PDF si se pide) (dep: R-17–R-19, J-18–J-20,
   RJ-08, RJ-09).
+  - Hecho por Josué (2026-12-18):
+    - revisión de las secciones de Ronald (§3.3–3.5, §4, §5.1–5.2, §6) y del informe entero con
+      un chequeo mecánico: las 181 referencias (rutas, enlaces, tests `archivo::test`, objetivos
+      `make`, módulos `python -m`) existen; corregido un valor desfasado tras RJ-04 (§4: sondeo
+      cada 0,5 s, no cada segundo) y las citas de decisiones del pre-voto (D05);
+    - checklist del informe: las 5 secciones y el anexo completos, los 17 temas de la
+      metodología con fila en §6, diagramas de cajas sin logos, todas las clases de pares (§5.2);
+    - aviso de terceros: `07_referencias_y_terceros.md` (Raft y la tesis de Ongaro, *The Tail at
+      Scale*, Cristian, sistemas de comparación, software y licencias, uso de IA);
+    - documento único: `informe_completo.md` con `python -m tools.build_report` (portada, índice,
+      secciones en orden; `tests/unit/test_build_report.py` falla si queda desactualizado).
+  - Revisión de las secciones de Josué (§1, §2, §3.1, §3.2, §3.6–3.8, §5.3–5.5, §B), cifra a
+    cifra contra el código, la configuración desplegada y la evidencia (2026-12-18). Cuadran los
+    plazos y límites (`config.native.yaml`, `RetryPolicy`/`FailoverPolicy` del SDK, supervisor,
+    opciones de los canales gRPC), las pruebas citadas y los tiempos de RJ-05..07 y RJ-09.
+    Corregido:
+    - §2.1: las esperas del SDK ante 503 suman como mucho 0,35 s (decía ~0,3 s);
+    - §2.1: las "2 de 8 ejecuciones con una elección de más" eran de antes de RJ-04 (con los
+      valores finales, 0 de 8);
+    - §5.4: réplicas listas 0,65 s y 1,38 s tras arrancar su storage (decía 0,6-1,7 s, que
+      mezclaba el primer arranque con la última réplica lista);
+    - §5.5: la negativa a escribir sin mayoría es D05; los parciales marcados, D09.
+
 - [ ] **RJ-11** ★ — **ENTREGA 2:** issue en GitHub con tema, nombre completo y grupo de cada uno y
   enlace (dep: RJ-10).
+  - Preparado (2026-12-18): el texto del issue (tema P19, los dos integrantes con su grupo C411,
+    enlace al repositorio y al informe único `docs/informe_arquitectura/informe_completo.md`).
+  - Falta: publicarlo cuando este trabajo esté en `main`, para que los enlaces apunten a la versión
+    entregada (antes del 1 ene 2027).
 
 ### 7.4 Cierre de la fase
 
-- [ ] **RJ-12** ★ — **Ensayo cruzado:** cada uno explica y **modifica** una pieza pequeña del otro
+- [x] **RJ-12** ★ — **Ensayo cruzado:** cada uno explica y **modifica** una pieza pequeña del otro
   (p. ej. Josué cambia el rango de elección y predice el efecto; Ronald añade un tipo de fallo al
   inyector). Se registra en `fase3_verificacion/04_preparacion_defensa.md` §Ensayos.
+  - Hecha la parte de Josué (2026-12-18): cambió el rango de elección del núcleo Raft de Ronald a
+    `[2000, 4000)` ms, predijo el efecto (pre-voto de media a 2,5 s por ser el mínimo de 3
+    plazos aleatorios; hueco de escrituras ~3,0 s; seguridad igual) y lo midió con el par
+    representativo de §5.3: pre-voto a 1,99 s, hueco de 2,46 s, 0 violaciones
+    (`experiments/results/f2/f2-rj12-election-2-4s/`; registrado en
+    `fase3_verificacion/04_preparacion_defensa.md` §Ensayos). La configuración se restauró.
+  - Hecha la pieza de Josué (2026-12-18; Ronald la revisa y la explica en la defensa): tipo de
+    fallo nuevo `proc-pause` en el inyector (`SIGSTOP`/`SIGCONT` por pidfile: un proceso
+    congelado, ni muerto ni respondiendo; tests en `tests/unit/test_faults_native.py`), predicción
+    escrita antes de medir y dos ejecuciones con el storage del líder de `s0` congelado 10 s
+    (`experiments/results/f2/rj12-proc-pause/`):
+    - se cumplió el mecanismo: elecciones solo en sus shards, las escrituras al líder congelado
+      agotan el plazo y dan 504 (no 503), el reintento recibe el mismo token por deduplicación, el
+      líder zombi se baja por término mayor al despertar sin provocar elecciones; 0 violaciones;
+    - failover de 2,59 s con 2 clientes (predicho ~2-2,5 s); 3,8-4,3 s con 8, porque el anfitrión
+      saturado retrasó el 504 más allá del plazo de 2,5 s de la sonda, que dio por caído un gateway
+      vivo (el plazo del cliente tiene que superar el de escritura más la cola);
+    - no evaluable en Docker Desktop: las búsquedas (parciales ya antes del fallo); hubo elecciones
+      durante la carga por la concentración de líderes en `n1`. Queda repetirlo en Linux.
+
 - [ ] **RJ-13** — **Cierre de la Fase 2:** `make check`, `make test-native`, contrato contra F1 y
   F2, tag `v2-native`, `.sdd/README.md` al día. La Fase 3 (campaña completa, análisis de
   garantías, comparación Ray/nativo y defensa) se planifica aparte a partir de aquí.
+  - Hecho (2026-12-18; evidencia en `experiments/results/f2/f2-rj13-closure/`):
+    - en un contenedor Linux sobre Docker Desktop (la imagen nativa con las herramientas de
+      desarrollo): ruff, mypy estricto y los tests unitarios (792 pasan); `make test-native` 7/7,
+      también en Windows;
+    - contrato sin cambios contra los 5 gateways nativos (F2) y contra el gateway Ray (F1): 8
+      pasan y 2 se saltan en cada uno (los de resultados parciales, que necesitan un shard caído
+      preparado: los cubrieron RJ-03 en F2 y la campaña de F1);
+    - `.sdd/README.md` al día.
+  - Falta: `make check` y `make test-native` en la máquina Linux de Ronald, y (tras fusionar en
+    `main`) el tag `v2-native` sobre ese commit.
 
 ---
 

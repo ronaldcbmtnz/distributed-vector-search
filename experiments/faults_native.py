@@ -7,12 +7,18 @@ A fault is written `KIND:TARGET[;key=value]...`:
 | `node-kill` | node | `docker kill` (both processes die) → `docker start`, same volume |
 | `node-pause` | node | `docker pause` (the node freezes) → `docker unpause` |
 | `proc-kill` | node`/storage` or node`/gateway` | `kill -9` by pidfile → the supervisor |
+| `proc-pause` | node`/storage` or node`/gateway` | `SIGSTOP` by pidfile (frozen) → `SIGCONT` |
 | `netem` | node (`delay_ms`, `loss_pct`) | `tc netem` on eth0 → qdisc removed |
 | `partition` | `n1,n2\\|n3,n4,n5` | iptables DROP between groups → rules removed |
 | `native-delay` | node or `all` (`ms`, `shards`, `ops`, `mode`) | InjectDelay → ClearFaults |
 
 A node is `n1`..`n5`, or a role resolved when the fault starts: `leader:s0` (the leader of shard
 0) or `follower:s0` (its first ready follower). Lists inside a parameter use `+` (`shards=0+1`).
+
+`proc-pause` is the one process that is neither dead nor answering: the kernel keeps its sockets
+open, so callers get no connection error and only their deadlines end the calls, and the
+supervisor does not restart it. On `SIGCONT` it resumes with the state it had, for example as the
+leader of a term that is already over.
 
 Several faults given together start at the same time (two simultaneous faults in one command).
 More than 2 failed components (a node, a process, or each node outside the largest group of a
@@ -53,7 +59,16 @@ PROJECT = "dvs-f2"
 NETWORK = f"{PROJECT}_dvs"
 NODES = ("n1", "n2", "n3", "n4", "n5")
 PROCESSES = ("storage", "gateway")
-KINDS = ("node-kill", "node-pause", "proc-kill", "netem", "partition", "native-delay")
+KINDS = (
+    "node-kill",
+    "node-pause",
+    "proc-kill",
+    "proc-pause",
+    "netem",
+    "partition",
+    "native-delay",
+)
+PROCESS_FAULTS = ("proc-kill", "proc-pause")  # target NODE/storage or NODE/gateway
 TOLERANCE = 2  # failed components that Raft with 5 replicas tolerates
 NETEM_HANDLE = "7e57:"
 CHAIN = "DVS-PARTITION"
@@ -217,7 +232,7 @@ class NativeFaultController:
         resolved: list[Fault] = []
         for fault in faults:
             target = fault.target
-            if fault.kind in ("node-kill", "node-pause", "netem", "proc-kill", "native-delay"):
+            if fault.kind in ("node-kill", "node-pause", "netem", "native-delay", *PROCESS_FAULTS):
                 node_part, slash, process = (
                     target.rpartition("/")
                     if "/" in target
@@ -227,15 +242,15 @@ class NativeFaultController:
                         "",
                     )
                 )
-                if fault.kind == "proc-kill" and process not in PROCESSES:
-                    raise FaultError(f"proc-kill needs NODE/storage or NODE/gateway: {target!r}")
-                if fault.kind != "proc-kill" and slash:
+                if fault.kind in PROCESS_FAULTS and process not in PROCESSES:
+                    raise FaultError(f"{fault.kind} needs NODE/storage or NODE/gateway: {target!r}")
+                if fault.kind not in PROCESS_FAULTS and slash:
                     raise FaultError(f"{fault.kind} takes a node, not a process: {target!r}")
                 if not (fault.kind == "native-delay" and node_part == "all"):
                     if node_part not in NODES and status is None:
                         status = self.admin_status()
                     node_part = self.resolve_node(node_part, status)
-                target = f"{node_part}/{process}" if fault.kind == "proc-kill" else node_part
+                target = f"{node_part}/{process}" if fault.kind in PROCESS_FAULTS else node_part
             elif fault.kind == "partition":
                 groups = _groups(target)
                 target = "|".join(",".join(g) for g in groups)
@@ -261,15 +276,13 @@ class NativeFaultController:
                 verb = ["kill", "--signal", "KILL"] if fault.kind == "node-kill" else ["pause"]
                 self._run("docker", *verb, container_id)
                 token["container_id"] = container_id
-            elif fault.kind == "proc-kill":
+            elif fault.kind in PROCESS_FAULTS:
                 node, _, process = fault.target.partition("/")
                 container_id, _ = self.container(node)
-                pid_file = f"/run/dvs/{process}.pid"
-                pid = self._run("docker", "exec", container_id, "cat", pid_file).strip()
-                if not pid.isdigit():
-                    raise FaultError(f"{node} has no valid {pid_file}")
-                self._run("docker", "exec", "--user", "0", container_id, "kill", "-9", pid)
-                token.update({"container_id": container_id, "pid": int(pid)})
+                pid = self._pid(container_id, node, process)
+                signal = "-9" if fault.kind == "proc-kill" else "-STOP"
+                self._run("docker", "exec", "--user", "0", container_id, "kill", signal, str(pid))
+                token.update({"container_id": container_id, "pid": pid})
             elif fault.kind == "netem":
                 container_id, _ = self.container(fault.target)
                 self._netem_add(container_id, fault)
@@ -311,6 +324,8 @@ class NativeFaultController:
                 self._run("docker", "unpause", token["container_id"])
             elif kind == "proc-kill":
                 self._wait_new_pid(token)
+            elif kind == "proc-pause":
+                self._resume(token)
             elif kind == "netem":
                 self._netem_del(token["container_id"])
             elif kind == "partition":
@@ -407,7 +422,12 @@ class NativeFaultController:
             elif state.get("Status") != "running":
                 self._run("docker", "start", container_id)
                 done.append(f"{node}: started")
-            for script, what in ((_HEAL_SCRIPT, "partition rules"), (_NETEM_DEL, "netem")):
+            scripts = (
+                (_HEAL_SCRIPT, "partition rules"),
+                (_NETEM_DEL, "netem"),
+                (_CONT_SCRIPT, "paused processes resumed"),
+            )
+            for script, what in scripts:
                 try:
                     self._run("docker", "exec", "--user", "0", container_id, "sh", "-c", script)
                     done.append(f"{node}: {what} removed")
@@ -510,6 +530,24 @@ class NativeFaultController:
             raise
         return touched
 
+    def _pid(self, container_id: str, node: str, process: str) -> int:
+        pid_file = f"/run/dvs/{process}.pid"
+        pid = self._run("docker", "exec", container_id, "cat", pid_file).strip()
+        if not pid.isdigit():
+            raise FaultError(f"{node} has no valid {pid_file}")
+        return int(pid)
+
+    def _resume(self, token: dict[str, Any]) -> None:
+        """SIGCONT to the paused process, if the pidfile still names it.
+
+        A stopped child is not reaped, so the supervisor keeps the same pid; another pid means
+        the process was replaced and the run is not what it claims to be."""
+        node, _, process = str(token["target"]).partition("/")
+        pid = self._pid(token["container_id"], node, process)
+        if pid != token["pid"]:
+            raise FaultError(f"{node}/{process} is pid {pid}, not the paused {token['pid']}")
+        self._run("docker", "exec", "--user", "0", token["container_id"], "kill", "-CONT", str(pid))
+
     def _wait_new_pid(self, token: dict[str, Any]) -> None:
         """The supervisor restarts a killed process: wait until its pidfile names a new pid."""
         node, _, process = str(token["target"]).partition("/")
@@ -544,6 +582,8 @@ _HEAL_SCRIPT = (
     f"iptables -F {CHAIN} 2>/dev/null; iptables -X {CHAIN}"
 )
 _NETEM_DEL = "tc qdisc del dev eth0 root"
+# SIGCONT to both processes of a node (a no-op for a running one) after an interrupted proc-pause.
+_CONT_SCRIPT = "kill -CONT $(cat /run/dvs/storage.pid /run/dvs/gateway.pid)"
 
 
 def _partition_script(other_ips: Iterable[str]) -> str:
@@ -598,7 +638,7 @@ def failed_components(faults: Iterable[Fault]) -> set[str]:
     for fault in faults:
         if fault.kind in ("node-kill", "node-pause"):
             nodes.add(fault.target)
-        elif fault.kind == "proc-kill":
+        elif fault.kind in PROCESS_FAULTS:
             processes.add(fault.target)
         elif fault.kind == "partition":
             groups = _groups(fault.target)
@@ -616,9 +656,9 @@ def _check_overlaps(faults: Sequence[Fault]) -> None:
         node = fault.target.partition("/")[0]
         if fault.kind not in ("node-kill", "node-pause", "partition") and node in whole:
             raise FaultError(f"{fault} acts on {node}, which another fault kills or pauses")
-    processes = [f.target for f in faults if f.kind == "proc-kill"]
+    processes = [f.target for f in faults if f.kind in PROCESS_FAULTS]
     if len(processes) != len(set(processes)):
-        raise FaultError("the same process is killed twice")
+        raise FaultError("the same process is killed or paused twice")
     if sum(f.kind == "partition" for f in faults) > 1:
         raise FaultError("only one partition at a time")
     netem = [f.target for f in faults if f.kind == "netem"]

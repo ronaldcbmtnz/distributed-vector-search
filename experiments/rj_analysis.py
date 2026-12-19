@@ -70,7 +70,7 @@ def _node_of(replica: dict[str, Any]) -> str:
 
 
 def storage_hit(run: Run) -> set[str]:
-    """Nodes whose storage process the faults stopped (killed or paused node, killed storage)."""
+    """Nodes whose storage process the faults stopped (killed or paused node or storage)."""
     nodes: set[str] = set()
     for f in run.journal:
         if f["event"] != "fault_applied":
@@ -78,7 +78,7 @@ def storage_hit(run: Run) -> set[str]:
         kind, target = f["kind"], str(f["target"])
         if kind in ("node-kill", "node-pause"):
             nodes.add(target)
-        elif kind == "proc-kill" and target.endswith("/storage"):
+        elif kind in ("proc-kill", "proc-pause") and target.endswith("/storage"):
             nodes.add(target.partition("/")[0])
     return nodes
 
@@ -91,7 +91,7 @@ def gateways_hit(run: Run) -> set[str]:
         kind, target = f["kind"], str(f["target"])
         if kind in ("node-kill", "node-pause"):
             nodes.add(target)
-        elif kind == "proc-kill" and target.endswith("/gateway"):
+        elif kind in ("proc-kill", "proc-pause") and target.endswith("/gateway"):
             nodes.add(target.partition("/")[0])
     return nodes
 

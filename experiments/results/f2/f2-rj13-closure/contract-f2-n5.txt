@@ -1,0 +1,14 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.10, pytest-9.2.0, pluggy-1.7.0
+rootdir: D:\MATCOM\4to año\Sistemas Distribuidos\Final_Proyect\distributed-vector-search\.claude\worktrees\magical-cannon-1b4fe2
+configfile: pyproject.toml
+plugins: anyio-4.16.0, hypothesis-6.170.17, asyncio-1.5.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collected 10 items
+
+tests\contract\test_http_contract.py ........ss                          [100%]
+
+=========================== short test summary info ===========================
+SKIPPED [1] tests\contract\test_http_contract.py:440: set DVS_FAULTS_EXPECT_PARTIAL=1 after preparing an unavailable shard
+SKIPPED [1] tests\contract\test_http_contract.py:461: set DVS_FAULTS_EXPECT_PARTIAL=1 after preparing an unavailable shard
+======================== 8 passed, 2 skipped in 13.39s ========================

@@ -13,8 +13,8 @@
 
 **Punto de partida.** El cliente es el SDK de referencia. Normalmente lleva la lista de los 5
 gateways (D15); en la traza se le dio solo el de `n1`, para que todo pase por el mismo. El
-gateway de `n1` conoce el líder de cada shard por su sondeo de `Status` cada segundo y por las
-pistas `not_leader` (D11). Los 5 procesos de almacenamiento tienen una réplica de cada uno de los
+gateway de `n1` conoce el líder de cada shard por su sondeo de `Status` (cada 0,5 s desde la
+calibración de RJ-04; cada segundo cuando se tomó esta traza) y por las pistas `not_leader` (D11). Los 5 procesos de almacenamiento tienen una réplica de cada uno de los
 8 shards (A1); la del shard 3 en `n4` es la líder del término 1.
 
 ## 4.1 Escritura: `upsert` de `trace-0`

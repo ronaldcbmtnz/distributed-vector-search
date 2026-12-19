@@ -1,0 +1,3 @@
+{"run_id": "f2-rj09-three", "task": "RJ-09", "git_commit": "12638f7+dirty",
+ "started": "2026-12-18T16:13:34Z", "command": "experiments/rj09_pair_trace.sh",
+ "nodes_down": 3, "shard": 3}
