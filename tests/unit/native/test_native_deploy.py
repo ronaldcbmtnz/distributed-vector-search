@@ -306,6 +306,21 @@ def test_the_compose_has_five_nodes_as_agreed_in_a1() -> None:
         assert service["init"] is True
 
 
+def test_every_node_has_a_fixed_address_that_every_container_knows() -> None:
+    """Review H2: Docker's DNS does not resolve a stopped container, and gRPC then dropped the
+    address of a node that was down and only saw it again at its next DNS retry, seconds after it
+    came back. Fixed IPs and the 5 names in /etc/hosts of every container take DNS out of it."""
+    data = compose()
+    subnet = data["networks"]["dvs"]["ipam"]["config"][0]["subnet"]
+    assert subnet == "${DVS_NET:-172.30.207}.0/24"
+    hosts = data["x-node"]["extra_hosts"]
+    for i, node in enumerate([f"n{i}" for i in range(1, 6)], start=1):
+        address = data["services"][node]["networks"]["dvs"]["ipv4_address"]
+        assert address == f"${{DVS_NET:-172.30.207}}.1{i}"
+        assert f"{node}:{address}" in hosts
+        assert data["services"][node]["extra_hosts"] == hosts  # through the x-node anchor
+
+
 def test_the_configuration_matches_the_compose_and_the_processes() -> None:
     config = load_config(NATIVE / "config.native.yaml")
     assert [n.node_id for n in config.nodes] == [f"n{i}" for i in range(1, 6)]

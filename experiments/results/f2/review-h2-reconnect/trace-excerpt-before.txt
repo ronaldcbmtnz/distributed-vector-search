@@ -1,0 +1,13 @@
+I1219 15:30:45.239650      68 ares_resolver.cc:691] (EventEngine c-ares resolver) resolver:0x7f6e6c0a0630 OnHostbynameDoneLocked: address lookup failed for n1:7000: DNS server returned general failure
+I1219 15:30:45.239770      75 ares_resolver.cc:691] (EventEngine c-ares resolver) resolver:0x7f6e6c0a0630 OnHostbynameDoneLocked: address lookup failed for n1:7000: DNS server returned general failure
+I1219 15:30:45.271103      85 pick_first.cc:522] Pick First 0x6ffe0c002cf0 received update with address error: UNAVAILABLE: errors resolving n1:7000: [field:hostname lookup error:address lookup failed
+I1219 15:30:46.441224      76 ares_resolver.cc:691] (EventEngine c-ares resolver) resolver:0x7f6ea4007aa0 OnHostbynameDoneLocked: address lookup failed for n1:7000: DNS server returned general failure
+I1219 15:30:46.441272      76 ares_resolver.cc:691] (EventEngine c-ares resolver) resolver:0x7f6ea4007aa0 OnHostbynameDoneLocked: address lookup failed for n1:7000: DNS server returned general failure
+I1219 15:30:46.471501      97 pick_first.cc:522] Pick First 0x6ffe0c002cf0 received update with address error: UNAVAILABLE: errors resolving n1:7000: [field:hostname lookup error:address lookup failed
+I1219 15:30:47.892834      91 pick_first.cc:522] Pick First 0x6ffe0c002cf0 received update with address error: UNAVAILABLE: errors resolving n1:7000: [field:hostname lookup error:address lookup failed
+I1219 15:30:47.929358      74 ares_resolver.cc:691] (EventEngine c-ares resolver) resolver:0x7f6e94011060 OnHostbynameDoneLocked: address lookup failed for n1:7000: DNS server returned general failure
+I1219 15:30:47.929372      74 ares_resolver.cc:691] (EventEngine c-ares resolver) resolver:0x7f6e94011060 OnHostbynameDoneLocked: address lookup failed for n1:7000: DNS server returned general failure
+I1219 15:30:50.409402      72 ares_resolver.cc:691] (EventEngine c-ares resolver) resolver:0x7f6e6800f9b0 OnHostbynameDoneLocked: address lookup failed for n1:7000: DNS server returned general failure
+I1219 15:30:50.409419      72 ares_resolver.cc:691] (EventEngine c-ares resolver) resolver:0x7f6e6800f9b0 OnHostbynameDoneLocked: address lookup failed for n1:7000: DNS server returned general failure
+I1219 15:30:50.684379      98 pick_first.cc:522] Pick First 0x6ffe0c002cf0 received update with address error: UNAVAILABLE: errors resolving n1:7000: [field:hostname lookup error:address lookup failed
+I1219 15:31:01.406468      67 ares_resolver.cc:696] (EventEngine c-ares resolver) resolver:0x7f6e8800fae0 OnHostbynameDoneLocked name=n1:7000 ARES_SUCCESS

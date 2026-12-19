@@ -122,7 +122,7 @@ componentes vivos** (liveness/disponibilidad) y de lo que es un **objetivo medid
 | Liveness | Con ≤ 2 componentes caídos, las búsquedas tienen cobertura completa y las escrituras se aceptan tras una ventana acotada de reconfiguración. |
 | Liveness | Un componente que vuelve se pone al día solo. |
 | Liveness | En una partición, el lado con mayoría de un shard sigue escribiendo; la minoría solo sirve lecturas `eventual`. |
-| Rendimiento (objetivo) | Búsqueda: hasta 25 búsquedas/s con 100 000 vectores, p99 ≤ 200 ms y sin parciales (por encima, parciales marcados dentro del plazo); escritura p99 ≤ 200 ms; visibilidad eventual p99 ≤ 1 s; failover ≤ 10 s. Calibrado en el Compose (RJ-04): búsqueda 27,4/s con p99 167 ms; escritura p99 93 ms con carga mixta; 0 elecciones en 10 min de carga sostenida. |
+| Rendimiento (objetivo) | Búsqueda: hasta 25 búsquedas/s con 100 000 vectores, p99 ≤ 200 ms y sin parciales (por encima, parciales marcados dentro del plazo); escritura p99 ≤ 200 ms; failover ≤ 10 s; visibilidad eventual p99 ≤ 1 s (objetivo aún sin medir: por diseño, un seguidor aprende el compromiso con el siguiente latido, ≤ 100 ms; se mide en la Fase 3). Calibrado en el Compose (RJ-04): búsqueda 27,4/s con p99 167 ms; escritura p99 93 ms con carga mixta; 0 elecciones en 10 min de carga sostenida. |
 
 ---
 
@@ -186,7 +186,7 @@ lo comprobamos**.
   cada shard antes o durante su búsqueda local.
 - **Elección:** filtrar **dentro del shard**, restringiendo la búsqueda local a los ids que
   cumplen el filtro.
-- **Por qué:** garantiza "exactamente k si existen k que cumplen" (REQ-2.3) y no mueve
+- **Por qué:** garantiza "exactamente k si existen k que cumplen" (contrato §3.7) y no mueve
   candidatos que se descartarían.
 - **Qué cuesta:** cada shard evalúa el filtro sobre sus metadatos (un recorrido o un índice
   invertido simple por campo).
@@ -272,13 +272,14 @@ lo comprobamos**.
 - **Comprobación:**
   - Tests deterministas del protocolo con red simulada (particiones, pérdidas, reordenamiento).
   - Checker de invariantes en cada tick y fuzz con 500 semillas sin violaciones; 3 mutaciones
-    deliberadas que el checker detecta (feature 003).
+    deliberadas que el checker detecta (`tests/unit/native/raft/`).
   - 5 procesos reales (`make test-native`): `kill -9` del líder sin perder escrituras
     confirmadas (nuevo líder en 1,1–1,5 s), partición 2|3 con renuncia del líder aislado,
     truncado y ninguna elección al reparar.
   - En Docker con el nodo real (RJ-05 a RJ-07): un par de fallos por clase, recuperación con
     100 000 vectores y dos particiones 2|3: 0 violaciones del checker y 0 escrituras confirmadas
-    perdidas en las 12 ejecuciones; failover visto por el cliente de 1,3–3,7 s.
+    perdidas en las 12 ejecuciones; failover visto por el cliente de 1,1–1,9 s con los plazos
+    calibrados en RJ-04 (antes de calibrar, hasta 3,7 s con dos nodos caídos).
 
 ### D06 — Orden, versiones e identidad sin relojes físicos ✅
 
@@ -304,7 +305,7 @@ lo comprobamos**.
   dirección (`n2:7000`) se resuelve a una IP que puede cambiar: Docker da a un contenedor
   reiniciado la IP libre, quizá la vieja de otro nodo. Por eso cada llamada interna lleva el
   `node_id` de destino y el receptor rechaza la que no es para él. Sin esto, el líder llegó a
-  contar la respuesta de n1 como de n2 (encontrado en la campaña de Docker; ver REQ-4.8).
+  contar la respuesta de n1 como de n2 (encontrado en la campaña de Docker; test `test_a_reply_from_the_wrong_node_is_never_counted`).
 - **Comprobación:** tests de que un líder con término viejo no logra confirmar nada, y de que una
   llamada dirigida a otro nodo se rechaza y no se cuenta.
 
@@ -465,7 +466,8 @@ lo comprobamos**.
     de un proceso Python. El índice exacto (un bucle por dimensión, para que las distancias sean
     bit a bit iguales en todas las réplicas) libera el GIL solo dentro de cada operación de
     NumPy, así que en la práctica las búsquedas de un nodo se calculan en serie (~1 núcleo). Con
-    100 000 vectores el clúster da ~30–50 búsquedas/s. Lo que sí garantiza el diseño se cumple:
+    100 000 vectores, ~30–35 búsquedas/s con procesos locales (R-16) y ~27/s sin parciales en el
+    Compose de 5 contenedores (RJ-04; objetivo declarado: 25/s). Lo que sí garantiza el diseño se cumple:
     los latidos de Raft no se retrasan (0 elecciones en 5 minutos de carga saturada).
 - **Comprobación:** tests de concurrencia upsert + search sobre el mismo id (nunca mezcla).
 
@@ -560,7 +562,7 @@ lo comprobamos**.
 | **Python** (elegido) | Dominio numérico (NumPy/Faiss). Reutiliza el núcleo de shard, el SDK y los tests de F1. La comparación Ray/nativo mantiene el lenguaje constante, así que las diferencias se deben al middleware. Velocidad de desarrollo. | Rendimiento y GIL: hay que cuidar no bloquear el event loop. La metodología marca Go como opción "normal" y hay que justificar no usarlo. |
 | Go | Opción normal del curso. Concurrencia real y binarios simples. Buen soporte de gRPC. | Reescribir núcleo, filtros y tests. Matemática vectorial a mano o con gonum. La comparación con Ray mezcla el efecto del lenguaje y el del middleware. |
 
-- **Elección:** Python 3.12, asyncio, grpcio y NumPy (Faiss opcional).
+- **Elección:** Python 3.12, asyncio, grpcio y NumPy (Faiss se consideró y no se usa: el índice exacto en NumPy da distancias idénticas bit a bit en todas las réplicas, G9).
 - **Justificación para el informe:** el dominio es numérico y el núcleo se comparte entre
   fases. Ningún framework distribuido esconde mecanismos: Raft, replicación, detección de
   fallos y enrutamiento son código nuestro.
@@ -648,15 +650,18 @@ ni autoscaling.
           └─────────────┴──── gRPC ─┴───────────┴───────────┘
      gateway → storage: Search / Write / Get / Status
      storage ↔ storage: RequestVote / AppendEntries (un grupo Raft por shard)
-     Líderes repartidos: cada nodo lidera ~S/5 shards
+     Líderes: los elige Raft en cada shard; no se reparten a propósito
 ```
 
 Con 5 nodos y RF = 5, cada nodo aloja una réplica de cada shard. El sharding sigue repartiendo
 dos cosas:
 
-- **El trabajo de cada búsqueda:** cada uno de los S sub-pedidos va a una réplica distinta y
-  recorre 1/S de los datos.
-- **El liderazgo de escritura:** cada shard tiene su propio líder.
+- **El trabajo de cada búsqueda:** cada uno de los S sub-pedidos va a una réplica de su shard y
+  recorre 1/S de los datos. (Hoy el turno de réplicas de todos los shards de una búsqueda empieza
+  en el mismo nodo; repartirlo es una mejora medida en la Fase 3.)
+- **El liderazgo de escritura:** cada shard tiene su propio líder, que elige Raft sin repartirlos
+  a propósito: se ha visto a un nodo liderar 5–7 de los 8 shards. Si cae ese nodo, esos shards
+  eligen líder a la vez (en paralelo, con el mismo failover que uno solo; §5.2).
 
 Con más de 5 nodos, cada uno alojaría solo una parte de los shards.
 

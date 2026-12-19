@@ -1,15 +1,15 @@
 # 4. Operación de extremo a extremo
 
-> ✅ **Completa (RJ-08).** Se sigue una petición propia del proyecto desde el cliente hasta el
-> resultado, con los **mensajes**, las **decisiones** y los **cambios de estado** de cada paso.
-> Son dos operaciones encadenadas que ejercitan lo distintivo del sistema:
-> 1. un `upsert` de un vector, que devuelve el token `{shard, seq}`;
-> 2. una búsqueda `read_your_writes` con ese token y un filtro de metadatos.
->
-> La traza de §4.3 es **real**: el Compose de 5 nodos con el nodo Raft real, `DVS_LOG_LEVEL=DEBUG`
-> y volúmenes nuevos (`experiments/rj08_trace.sh`; evidencia en
-> `experiments/results/f2/f2-rj08-trace/`). En esa ejecución el líder del shard 3 era `n4` y el
-> cliente habló con el gateway de `n1`.
+Se sigue una petición propia del proyecto desde el cliente hasta el resultado, con los
+**mensajes**, las **decisiones** y los **cambios de estado** de cada paso. Son dos operaciones
+encadenadas que ejercitan lo distintivo del sistema:
+1. un `upsert` de un vector, que devuelve el token `{shard, seq}`;
+2. una búsqueda `read_your_writes` con ese token y un filtro de metadatos.
+
+La traza de §4.3 es **real**: el Compose de 5 nodos con el nodo Raft real, `DVS_LOG_LEVEL=DEBUG`
+y volúmenes nuevos (`experiments/rj08_trace.sh`; evidencia en
+`experiments/results/f2/f2-rj08-trace/`). En esa ejecución el líder del shard 3 era `n4` y el
+cliente habló con el gateway de `n1`.
 
 **Punto de partida.** El cliente es el SDK de referencia. Normalmente lleva la lista de los 5
 gateways (D15); en la traza se le dio solo el de `n1`, para que todo pase por el mismo. El
@@ -26,7 +26,7 @@ calibración de RJ-04; cada segundo cuando se tomó esta traza) y por las pistas
 | 3 | Gateway, coordinador (`coordinator/writes.py`) | — | `shard = blake2b("demo", "trace-0") mod 8 = 3` (D01); líder conocido de `s3`: `n4` | — | — |
 | 4 | Gateway → storage `n4` | gRPC `ShardNode.Write{shard 3, ops [WriteOp upsert], timeout_ms 2000}` (A3; vector en bytes `<f4`) | Plazo de la llamada = plazo de escritura, 2 s | — | — |
 | 5 | Réplica `s3/n4`, hilo del *driver* (`replica._accept_writes`) | — | ¿Es líder y está lista? Sí. ¿Op de este shard y colección conocida? Sí. ¿`(demo, trace-0, request_id)` ya aplicada o en vuelo? No (D07). ¿Menos de `max_uncommitted` sin comprometer? Sí | `raft.propose`: entrada nueva en el log en memoria, **índice 13, término 1**; la petición queda en la tabla "en vuelo" | — |
-| 6 | Réplica `s3/n4`, hilo de disco (`replica._persist`) | — | El `Ready` del núcleo trae la entrada y los `AppendEntries` que dependen de ella: primero se persiste, luego se envía (REQ-2.2 de la 003) | `FileLogStore.append` + `fsync` de la entrada 13 en `/data/s3/raft.log` | — |
+| 6 | Réplica `s3/n4`, hilo de disco (`replica._persist`) | — | El `Ready` del núcleo trae la entrada y los `AppendEntries` que dependen de ella: primero se persiste, luego se envía (`replica._persist`; tests `test_replication.py::test_leader_counts_its_own_copy_only_after_persisting_it` y `test_replica_writes.py::test_vote_reply_is_sent_only_after_the_vote_is_persisted`) | `FileLogStore.append` + `fsync` de la entrada 13 en `/data/s3/raft.log` | — |
 | 7 | `n4` → `n1, n2, n3, n5` | gRPC `Raft.AppendEntries{term 1, prev 12/1, entries [13], leader_commit 12}` | — | — | — |
 | 8 | Cada seguidor `s3/nX` | `AppendReply{success, match_index 13}` → `n4`, **después** de su `fsync` | Término ≥ el suyo y `prev_log_index/term` coincide (Log Matching): acepta | Entrada 13 en su log y en su disco; su `commitIndex` sigue en 12 | — |
 | 9 | Réplica `s3/n4` | — | `matchIndex` de la mayoría ≥ 13 (3 de 5 contando su propia copia, ya persistida) y la entrada es del término actual (Figura 8) | `commitIndex = 13` | — |
@@ -98,8 +98,8 @@ del anfitrión). Δt en ms desde la primera línea. Fichero completo:
 - El paso de replicación (4.1, pasos 6 a 9 y 12) no deja una línea por entrada: el log de Raft no
   registra cada `AppendEntries` normal, solo las transiciones (elecciones, renuncias, truncados;
   A8). Su evidencia es la posición `seq 13` comprometida y, en las pruebas, el checker de
-  invariantes de Raft (feature 003).
-- No aparece ningún vector ni el contenido del filtro (REQ-9.3); solo que la búsqueda iba
+  invariantes de Raft (`tests/unit/native/raft/invariants.py`).
+- No aparece ningún vector ni el contenido del filtro (los logs nunca llevan vectores ni credenciales, §1.5); solo que la búsqueda iba
   filtrada.
 
 **Reproducir:** `sg docker -c experiments/rj08_trace.sh` (~1 min). Hace 5 parejas

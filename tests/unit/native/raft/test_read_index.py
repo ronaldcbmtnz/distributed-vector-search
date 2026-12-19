@@ -70,6 +70,29 @@ def test_several_reads_share_rounds_and_all_get_answered_in_order() -> None:
     assert list(read_indexes(net, "n1")) == ["a", "b"]
 
 
+def test_a_lost_reply_of_a_read_round_is_made_up_by_the_next_heartbeat() -> None:
+    """Review of phase 2: with two members down the leader needs BOTH live followers. Its round
+    went out in one AppendEntries; if a reply was lost, the read waited until its deadline. Now
+    the heartbeats carry the pending round, so the next one completes it."""
+    net = Net()
+    net.elect("n1")
+    net.settle()
+    net.crash("n4")
+    net.crash("n5")  # quorum 3 = n1 + n2 + n3: every live follower counts
+    n1 = net.nodes["n1"]
+    n1.read_index("r")
+    first_round = [m for m in net.flush("n1") if isinstance(m.body, AppendRequest)]
+    assert first_round and all(m.body.read_ctx for m in first_round)
+    for m in first_round:  # the round never reaches n2 (as if its reply were lost)
+        if m.dst == "n3":
+            net.deliver([m])
+    net.settle()
+    assert "r" not in read_indexes(net, "n1")  # n2's ack never came back
+    net.tick("n1", n1.cfg.heartbeat_ticks)  # one heartbeat later
+    net.settle()
+    assert read_indexes(net, "n1")["r"] == n1.commit_index
+
+
 def test_stale_leader_never_serves_a_strong_read() -> None:
     net = Net()
     net.elect("n1")

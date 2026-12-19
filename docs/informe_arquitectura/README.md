@@ -20,6 +20,7 @@
 | 5 | **Dos fallos y recuperación** | Por qué el diseño cubre cualquier par de componentes (se pueden agrupar pares). Un par representativo traza a traza: qué observa el cliente y cómo se comprueba | [`05_dos_fallos_y_recuperacion.md`](05_dos_fallos_y_recuperacion.md) | ✅ con experimento propio del par (RJ-09) |
 | A | Registro de decisiones | Tabla Requisito \| Fase 1 Ray \| Alternativas nativas \| Diseño elegido \| Razón/compromiso | [`06_registro_decisiones.md`](06_registro_decisiones.md) | ✅ |
 | B | Referencias y avisos de terceros | Trabajos en los que se apoya el diseño, sistemas citados como comparación, software de terceros y uso de IA | [`07_referencias_y_terceros.md`](07_referencias_y_terceros.md) | ✅ |
+| C | Códigos internos | Qué es cada código corto del informe (G, D, C, A, tareas) y dónde se detalla | [`08_codigos_internos.md`](08_codigos_internos.md) | ✅ |
 
 ## Reglas de redacción
 

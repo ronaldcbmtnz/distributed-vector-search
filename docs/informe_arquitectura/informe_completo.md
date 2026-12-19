@@ -18,6 +18,7 @@
 - [5. Dos fallos y recuperación](#5-dos-fallos-y-recuperación)
 - [Registro de decisiones](#registro-de-decisiones)
 - [Referencias y avisos de terceros](#referencias-y-avisos-de-terceros)
+- [Códigos internos](#códigos-internos)
 
 ---
 
@@ -63,7 +64,10 @@ fallos para los experimentos (`experiments/faults_native.py`).
 Toda escritura lleva un `request_id` (obligatorio): la escritura lógica es el par (`id`,
 `request_id`). Los errores que se pueden reintentar son 429, 503 y 504. Un **504
 (`deadline_exceeded`) significa resultado desconocido**: la escritura pudo aplicarse o no, y se
-resuelve reintentándola con el mismo `request_id` (G2). El contrato completo, con límites y
+resuelve reintentándola con el mismo `request_id` (G2). **Un 503 en una escritura también puede
+serlo**: si el proceso del líder muere con la escritura ya recibida, el gateway ve la conexión
+cortada y responde 503, aunque la escritura quedara confirmada en la mayoría (contrato v1.2).
+El remedio es el mismo, y el SDK ya lo hace solo. El contrato completo, con límites y
 códigos de error, está en [`../fase1_ray/01_contrato_api.md`](../fase1_ray/01_contrato_api.md).
 
 ## 1.3 Resultados observables prometidos
@@ -100,7 +104,7 @@ la tiene (§3.4, §3.6).
 ### G2. Reintentar una escritura es seguro
 
 **Historia.** A envía `upsert(v7, request_id=r1)` y la conexión se corta antes de la respuesta,
-o recibe 504. No sabe si se aplicó. Reintenta con el **mismo** `request_id`, en el mismo gateway o
+o recibe 504 (o un 503 tras caer el líder). No sabe si se aplicó. Reintenta con el **mismo** `request_id`, en el mismo gateway o
 en otro (el SDK lo hace solo). Si la primera llegó a aplicarse, recibe exactamente el mismo
 resultado y el mismo token; si no, se aplica ahora. En ningún caso se aplica dos veces.
 
@@ -133,7 +137,9 @@ aplica entera, en un único hilo, antes de atender la siguiente lectura (§3.5).
 **Evidencia.**
 - Experimento E3 de la Fase 1: 2000 lecturas concurrentes con escrituras, **0 mezclas**
   (`experiments/results/f1/f1-e3/report.md`, comprobado con `experiments/e3_checker.py`).
-- El harness de la Fase 2 aplica el mismo checker a sus historias.
+- `tests/unit/native/node/test_replica_runtime.py::test_concurrent_reads_never_see_vector_and_metadata_of_different_versions`:
+  lecturas concurrentes con escrituras sobre la réplica de la Fase 2, nunca una mezcla.
+- E3 contra la Fase 2 en el Compose, con el mismo checker (`experiments/results/f2/f2-e3/`).
 
 ### G4. Cada shard tiene una sola historia, y para un id gana la última escritura
 
@@ -204,7 +210,13 @@ este vence (§3.2).
   y `::test_search_without_partial_results_returns_unavailable_when_faults_are_prepared`, sin
   cambios desde la Fase 1.
 - `deadline_check` del harness: 0 búsquedas por encima de 300 + 100 ms en la campaña de la Fase 1
-  (`experiments/results/f1/`).
+  (`experiments/results/f1/`) y, en la Fase 2, en todas las ejecuciones de pares, recuperación y
+  partición (RJ-05…RJ-07) y con un nodo lento para el resto del clúster (`netem` con
+  `scope=cluster`, `rj12-netem-cluster/`).
+- **Condición** (§1.6): el tramo cliente → gateway sano y el anfitrión sin saturar. Fuera de ella
+  hay búsquedas que llegan tarde, y se declaran: con `netem` sobre todo el tráfico de un nodo,
+  23 por su propio gateway, cuya respuesta sale con +200 ms (`f2-rj12-netem-all`); con un
+  proceso congelado y el anfitrión saturado (Docker Desktop), hasta 906 (`f2-rj12-proc-pause`).
 
 ### G9. Con cobertura completa, el top-k es exacto y determinista
 
@@ -295,7 +307,7 @@ otro nodo). Con 5 réplicas por shard, la mayoría es 3 y quedan como mínimo 3 
 | Aspecto | Decisión |
 |---|---|
 | Activos | Los vectores y sus metadatos. |
-| Principales | Clientes con API key, con permisos de lectura y/o escritura por colección; claves de administración, que además leen `/v1/admin/status`. |
+| Principales | Clientes con API key, con permisos de lectura y/o escritura por colección; claves de administración, que leen `/v1/admin/status` (y solo eso, salvo que se les den también permisos de colección). |
 | Frontera de confianza | Entre el cliente y el gateway. La red interna entre nodos se supone confiable. |
 | Controles | Autenticación por API key (en la configuración solo se guarda su `sha256`); permisos por colección comprobados en el servidor, nunca con un filtro enviado por el cliente; límites de entrada (dimensión, `k`, metadatos, lote, complejidad del filtro); límite de peticiones por clave; el `request_id` hace que repetir una escritura autenticada no tenga un segundo efecto; los logs nunca llevan credenciales ni vectores completos (D16). |
 | Fuera de alcance | Atacantes dentro de la máquina o de la red interna; componentes bizantinos. |
@@ -325,7 +337,7 @@ conectados**. El **rendimiento** son objetivos medidos.
 | Cada lectura ve tanto como pidió, o lo declara (G5–G7) | Safety | Siempre | `test_replica_reads.py`; `test_read_index.py`; `history_checker` |
 | Un resultado incompleto siempre va marcado (G8) | Safety | Siempre | Suite de contrato, `-m faults` |
 | Top-k exacto y determinista (G9) | Safety | Con `coverage = 1` | `test_vector_store.py`; `test_merge.py` |
-| La búsqueda responde dentro de `deadline_ms` + 100 ms (G8) | Liveness acotada | Cliente en la misma máquina | `deadline_check` (Fase 1: 0 violaciones); en la Fase 2 lo mide la campaña (§5) |
+| La búsqueda responde dentro de `deadline_ms` + 100 ms (G8) | Liveness acotada | Cliente en la misma máquina; tramo cliente → gateway sano; anfitrión sin saturar | `deadline_check`: 0 violaciones en la Fase 1 y en las ejecuciones de RJ-05…RJ-07 y `rj12-netem-cluster`; las excepciones fuera de la condición, en G8 |
 | Las búsquedas tienen cobertura completa | Liveness | ≤ 2 fallos | §5.1; `make test-native` |
 | Las escrituras se aceptan tras una ventana acotada | Liveness | ≤ 2 fallos; ventana `T_FAILOVER` ≤ 10 s solo en los shards cuyo líder cayó | §3.4; `make test-native` (`test_kill_9_of_a_leader_elects_another_and_loses_no_confirmed_write` mide el failover) |
 | Un cliente sigue teniendo punto de entrada | Liveness | ≤ 2 gateways caídos | `test_gateway_failover.py`; `test_client_failover.py` |
@@ -410,7 +422,7 @@ dice qué hace cada uno al vencer y por qué tiene ese valor:
 | `deadline_ms` de la búsqueda | Cliente → gateway | El gateway responde con los shards que tenga, marcando los que faltan (G8) | 300 ms por defecto (el cliente elige entre 50 y 5000) |
 | Timeout de petición del SDK | Cliente → gateway | El SDK reintenta con el mismo `request_id`; si el gateway no contestó, lo aparta durante un enfriamiento creciente y prueba otro | 5 s; hasta 3 reintentos con espera de 0,05 a 1 s; enfriamiento de 1 a 10 s. Si todos los gateways responden 503 (una elección en curso), las esperas entre reintentos suman como mucho 0,35 s (0,05 + 0,1 + 0,2 s, con *jitter*): la aplicación ve el 503 reintentable de C1 en vez de esperar |
 | Plazo por intento (`attempt`) | Gateway → storage | La búsqueda de ese shard se repite en otra réplica (*hedge*, como mucho uno por shard); gana la primera respuesta | 120 ms: por debajo de la capacidad repite menos del 2 % de las llamadas a un shard. Por encima, casi todas lanzan su *hedge*: la carga de las réplicas se duplica como mucho (§1.6) |
-| Plazo de escritura (`write`) | Gateway → storage | 504: resultado desconocido, que el cliente resuelve reintentando (G2) | 2000 ms: 4 × el p99,9 de las escrituras con 200 ms de retraso de red en el líder (611 ms). Es también lo que espera un gateway que aún escribe a un líder aislado por una partición |
+| Plazo de escritura (`write`) | Gateway → storage | 504: resultado desconocido, que el cliente resuelve reintentando (G2) | 2000 ms. El criterio, fijado antes de medir, era `max(1000 ms, 4 × p99,9)` con un tope de 2000 ms: con 200 ms de retraso de red en el líder el p99,9 de las escrituras fue 611 ms (4 × 611 = 2444, por encima del tope). El gateway da a la llamada un margen sobre ese plazo (`max(0,5 s, 25 %)`), así que espera hasta 2,5 s, también a un líder aislado por una partición, antes de responder 504 |
 | Sondeo de `Status` | Gateway → storage | El gateway actualiza a qué réplica lidera cada shard; entre sondeos, una respuesta `not_leader` con pista lo corrige al momento. Si el líder murió no hay pista: el sondeo es la única fuente | cada 500 ms (1 s antes de RJ-04): +1 punto de CPU por nodo en reposo; 250 ms costaba +2,9 |
 | Copia del mapa de líderes (`map_cache_ttl`) | Dentro del gateway | — | 0: el coordinador lee siempre el seguimiento de líderes, que está en memoria. Con 2 s (el valor de F1, donde protege una llamada al `Catalog`) el gateway seguía mandando escrituras a un líder muerto hasta 2 s después de conocer al nuevo |
 | Heartbeat | Storage ↔ storage | El líder manda `AppendEntries` aunque no haya entradas, para que los seguidores no lo den por caído | cada 100 ms (2 *ticks* de 50 ms): 10 latidos por cada mínimo de elección |
@@ -507,49 +519,13 @@ CPU y disco (§1.5).
 
 # 3. Fichas por componente
 
-> ✅ **Completo:** §3.3–3.5 (R-17); §3.1, §3.2, §3.6, §3.7 y §3.8 (J-20).
-> Se repite la misma ficha por cada componente.
-> Componentes previstos (Raft por shard, RF = 5):
-> 1. Cliente / SDK de referencia
-> 2. Gateway (API + coordinador de consultas)
-> 3. Proceso de almacenamiento (nodo)
-> 4. Réplica de shard: módulo de consenso (Raft)
-> 5. Réplica de shard: máquina de estados (`ShardCore` + dedup)
-> 6. Almacenamiento persistente (log + estado de Raft)
-> 7. Configuración de clúster (bootstrap)
->
-> Herramientas de verificación (fuera del runtime, pero se describen): inyector de fallos y
-> checker de historias.
-
----
-
-## Plantilla de ficha
-
-### Componente: _nombre_
-
-| Campo | Contenido |
-|---|---|
-| **Responsabilidad** | |
-| **Ubicación** | (qué nodo/proceso; cuántas instancias) |
-| **Entradas** | (mensajes que recibe, de quién) |
-| **Salidas** | (mensajes que emite, a quién) |
-| **Estado que posee** | (qué, dónde vive, si es durable, quién es autoritativo) |
-| **Dependencias** | |
-| **Protocolo** | (RPC, formato, versión, timeouts) |
-
-**Cómo toma decisiones:** _(p. ej. qué réplica elegir, cuándo hacer hedge, cuándo confirmar,
-cuándo convocar elección)_
-
-**Por qué este diseño:** _(alternativas consideradas y compromiso)_
-
-**Fallo propio:** _(qué pasa si este componente cae, se cuelga o se reinicia; quién lo detecta;
-qué estado se pierde o se recupera)_
-
-**Fallo de una dependencia:** _(qué hace si su dependencia está lenta, caída o particionada)_
-
-**Evidencia:** _(tests y experimentos que lo respaldan)_
-
----
+Cada componente tiene la misma ficha: una tabla con su responsabilidad, ubicación, entradas,
+salidas, estado que posee, dependencias y protocolo; y después cómo toma decisiones, por qué este
+diseño, qué pasa ante su propio fallo y ante el de una dependencia, y la evidencia que lo respalda.
+Los componentes del sistema en marcha son el cliente (§3.1), el gateway (§3.2), el proceso de
+almacenamiento (§3.3), el consenso por shard (§3.4), la máquina de estados del shard (§3.5), el
+almacenamiento persistente (§3.6) y la configuración del clúster (§3.7). Las herramientas de
+verificación, fuera del runtime, van en §3.8.
 
 ## 3.1 Cliente / SDK
 
@@ -718,7 +694,7 @@ paraba y el gateway solo aprendía líderes por las pistas `not_leader`.
   Lo confirmado no se pierde: estaba persistido en una mayoría.
 - **Reinicio.** Nueva `incarnation`; carga su log del disco (0,33 s para 132 000 entradas) y
   todas sus réplicas quedan **no listas** hasta alcanzar lo que el líder había comprometido: en
-  2,5 s las 8 estaban listas (R-16, RNF-4). Mientras tanto responde `unserved` a las lecturas.
+  2,5 s las 8 estaban listas (R-16). Mientras tanto responde `unserved` a las lecturas.
 - **Error de disco en marcha.** Sale con código 70 sin responder nada que dependa de esa
   escritura (C4-1); los otros 4 nodos siguen (R-15, con `RLIMIT_FSIZE`).
 - **Log corrupto al arrancar** (un registro dañado con registros válidos detrás). No arranca
@@ -781,7 +757,11 @@ paraba y el gateway solo aprendía líderes por las pistas `not_leader`.
 - **Lectura `strong` (ReadIndex).** El líder fija como posición de lectura su índice comprometido,
   confirma que sigue siendo líder con una ronda de latidos posterior a la petición (eco de
   `read_ctx` de una mayoría) y avisa cuando lo aplicado alcanza esa posición. Antes necesita
-  tener comprometida su no-op.
+  tener comprometida su no-op. Mientras haya rondas pendientes, cada latido lleva la más reciente:
+  si se pierde una respuesta, la del latido siguiente la sustituye (una respuesta a una ronda
+  confirma todas las anteriores). Si no se reúne la mayoría antes del plazo de la lectura, no hay
+  respuesta: el `get` da 503 y la búsqueda marca el shard como `unserved`, nunca datos atrasados
+  (`test_read_index.py::test_a_lost_reply_of_a_read_round_is_made_up_by_the_next_heartbeat`).
 - **Contrato del driver.** Con cada `Ready`: persistir (primero `hard_state`, luego truncado,
   luego entradas) → enviar → aplicar → resolver propuestas y lecturas → `advance()`. Persistir el
   término y el voto **antes** que las entradas garantiza que un crash entre dos escrituras nunca
@@ -821,7 +801,7 @@ paraba y el gateway solo aprendía líderes por las pistas `not_leader`.
   Matching); en una partición solo el lado con mayoría compromete.
 
 **Evidencia:**
-- Feature 003: tests guionizados de cada regla; 8 escenarios en red simulada; fuzz con
+- Tests del núcleo (`tests/unit/native/raft/`): tests guionizados de cada regla; 8 escenarios en red simulada; fuzz con
   comprobador de invariantes en cada tick (Election Safety, Log Matching, Leader Completeness,
   State Machine Safety) con 500 semillas sin violaciones (`make test-raft-long`); 3 mutaciones
   deliberadas que el comprobador detecta (`tests/unit/native/raft/test_mutations.py`).
@@ -1024,16 +1004,16 @@ en la misma máquina (un único reloj monotónico). Las tres tienen pruebas prop
 
 # 4. Operación de extremo a extremo
 
-> ✅ **Completa (RJ-08).** Se sigue una petición propia del proyecto desde el cliente hasta el
-> resultado, con los **mensajes**, las **decisiones** y los **cambios de estado** de cada paso.
-> Son dos operaciones encadenadas que ejercitan lo distintivo del sistema:
-> 1. un `upsert` de un vector, que devuelve el token `{shard, seq}`;
-> 2. una búsqueda `read_your_writes` con ese token y un filtro de metadatos.
->
-> La traza de §4.3 es **real**: el Compose de 5 nodos con el nodo Raft real, `DVS_LOG_LEVEL=DEBUG`
-> y volúmenes nuevos (`experiments/rj08_trace.sh`; evidencia en
-> `experiments/results/f2/f2-rj08-trace/`). En esa ejecución el líder del shard 3 era `n4` y el
-> cliente habló con el gateway de `n1`.
+Se sigue una petición propia del proyecto desde el cliente hasta el resultado, con los
+**mensajes**, las **decisiones** y los **cambios de estado** de cada paso. Son dos operaciones
+encadenadas que ejercitan lo distintivo del sistema:
+1. un `upsert` de un vector, que devuelve el token `{shard, seq}`;
+2. una búsqueda `read_your_writes` con ese token y un filtro de metadatos.
+
+La traza de §4.3 es **real**: el Compose de 5 nodos con el nodo Raft real, `DVS_LOG_LEVEL=DEBUG`
+y volúmenes nuevos (`experiments/rj08_trace.sh`; evidencia en
+`experiments/results/f2/f2-rj08-trace/`). En esa ejecución el líder del shard 3 era `n4` y el
+cliente habló con el gateway de `n1`.
 
 **Punto de partida.** El cliente es el SDK de referencia. Normalmente lleva la lista de los 5
 gateways (D15); en la traza se le dio solo el de `n1`, para que todo pase por el mismo. El
@@ -1050,7 +1030,7 @@ calibración de RJ-04; cada segundo cuando se tomó esta traza) y por las pistas
 | 3 | Gateway, coordinador (`coordinator/writes.py`) | — | `shard = blake2b("demo", "trace-0") mod 8 = 3` (D01); líder conocido de `s3`: `n4` | — | — |
 | 4 | Gateway → storage `n4` | gRPC `ShardNode.Write{shard 3, ops [WriteOp upsert], timeout_ms 2000}` (A3; vector en bytes `<f4`) | Plazo de la llamada = plazo de escritura, 2 s | — | — |
 | 5 | Réplica `s3/n4`, hilo del *driver* (`replica._accept_writes`) | — | ¿Es líder y está lista? Sí. ¿Op de este shard y colección conocida? Sí. ¿`(demo, trace-0, request_id)` ya aplicada o en vuelo? No (D07). ¿Menos de `max_uncommitted` sin comprometer? Sí | `raft.propose`: entrada nueva en el log en memoria, **índice 13, término 1**; la petición queda en la tabla "en vuelo" | — |
-| 6 | Réplica `s3/n4`, hilo de disco (`replica._persist`) | — | El `Ready` del núcleo trae la entrada y los `AppendEntries` que dependen de ella: primero se persiste, luego se envía (REQ-2.2 de la 003) | `FileLogStore.append` + `fsync` de la entrada 13 en `/data/s3/raft.log` | — |
+| 6 | Réplica `s3/n4`, hilo de disco (`replica._persist`) | — | El `Ready` del núcleo trae la entrada y los `AppendEntries` que dependen de ella: primero se persiste, luego se envía (`replica._persist`; tests `test_replication.py::test_leader_counts_its_own_copy_only_after_persisting_it` y `test_replica_writes.py::test_vote_reply_is_sent_only_after_the_vote_is_persisted`) | `FileLogStore.append` + `fsync` de la entrada 13 en `/data/s3/raft.log` | — |
 | 7 | `n4` → `n1, n2, n3, n5` | gRPC `Raft.AppendEntries{term 1, prev 12/1, entries [13], leader_commit 12}` | — | — | — |
 | 8 | Cada seguidor `s3/nX` | `AppendReply{success, match_index 13}` → `n4`, **después** de su `fsync` | Término ≥ el suyo y `prev_log_index/term` coincide (Log Matching): acepta | Entrada 13 en su log y en su disco; su `commitIndex` sigue en 12 | — |
 | 9 | Réplica `s3/n4` | — | `matchIndex` de la mayoría ≥ 13 (3 de 5 contando su propia copia, ya persistida) y la entrada es del término actual (Figura 8) | `commitIndex = 13` | — |
@@ -1122,8 +1102,8 @@ del anfitrión). Δt en ms desde la primera línea. Fichero completo:
 - El paso de replicación (4.1, pasos 6 a 9 y 12) no deja una línea por entrada: el log de Raft no
   registra cada `AppendEntries` normal, solo las transiciones (elecciones, renuncias, truncados;
   A8). Su evidencia es la posición `seq 13` comprometida y, en las pruebas, el checker de
-  invariantes de Raft (feature 003).
-- No aparece ningún vector ni el contenido del filtro (REQ-9.3); solo que la búsqueda iba
+  invariantes de Raft (`tests/unit/native/raft/invariants.py`).
+- No aparece ningún vector ni el contenido del filtro (los logs nunca llevan vectores ni credenciales, §1.5); solo que la búsqueda iba
   filtrada.
 
 **Reproducir:** `sg docker -c experiments/rj08_trace.sh` (~1 min). Hace 5 parejas
@@ -1135,16 +1115,10 @@ upsert + búsqueda y elige la primera cuya búsqueda se redirigió; las demás q
 
 # 5. Dos fallos y recuperación
 
-> ✅ **Completa:** §5.1–5.2 (R-18, con la evidencia de RJ-05 a RJ-07) y §5.3–5.5 (RJ-09, con un
-> experimento propio del par representativo y de tres fallos). **Qué pide la metodología:**
-> - Justificar por qué el diseño cubre **cualquier par** de componentes. Se pueden agrupar
->   pares que se comportan igual, si se explica por qué.
-> - Para un **par representativo**, seguir la misma petición de la sección 4 durante los fallos
->   y la recuperación.
-> - Describir qué observaría el cliente y cómo se comprueba que conserva la funcionalidad
->   prometida.
->
-> Recordatorio: el fallo de un nodo afecta a **todos** los procesos que aloja.
+Esta sección justifica por qué el diseño cubre **cualquier par** de componentes caídos, agrupando
+los pares que se comportan igual (§5.1–5.2), sigue la petición de la sección 4 durante el fallo de
+un par representativo y su recuperación (§5.3), dice cómo se comprueba (§5.4) y qué pasa más allá
+de dos fallos (§5.5). El fallo de un nodo es el de **todos** los procesos que aloja.
 
 ## 5.1 Argumento general
 
@@ -1152,7 +1126,10 @@ upsert + búsqueda y elige la primera cuya búsqueda se redirigió; las demás q
 - un **proceso de almacenamiento**, con una réplica de cada uno de los S = 8 shards (§3.3);
 - un **gateway** sin estado, que solo guarda en caché quién lidera cada shard (§3.2).
 
-Son 10 procesos en 5 nodos, y el fallo de un nodo es el de sus dos procesos. Fuera del runtime
+Son 10 procesos en 5 nodos, y el fallo de un nodo es el de sus dos procesos. Cada contenedor
+tiene además un supervisor (`deploy/native/supervisor.py`) que lanza los dos y relanza el que
+muere; si muere el propio supervisor, el contenedor se para, que es el fallo de ese nodo: no es un
+punto único de fallo nuevo. Fuera del runtime
 quedan el cliente y la configuración, que es un fichero estático idéntico en cada nodo (D11):
 no hay ningún servicio de configuración, coordinador, registro ni broker que pueda caer.
 
@@ -1163,7 +1140,7 @@ nodos, o un proceso y un nodo distinto) elimina como mucho:
   (⌊5/2⌋ + 1 = 3). Con mayoría, el grupo sigue confirmando escrituras y, si el caído era su
   líder, elige otro (§3.4). Nada confirmado se pierde: cada escritura confirmada está persistida
   en 3 réplicas y, con 2 caídas, al menos una de ellas sobrevive y entra en cualquier mayoría
-  futura (Leader Completeness, REQ-7.3).
+  futura (propiedad *Leader Completeness* de Raft, comprobada por `tests/unit/native/raft/invariants.py`).
 - **2 gateways.** Quedan 3, todos equivalentes porque no tienen estado propio: el cliente de
   referencia cambia a otro con el mismo `request_id` (D15), y la deduplicación hace el
   reintento seguro (D07).
@@ -1194,8 +1171,8 @@ alguno.
 |---|---|---|---|---|---|
 | **A. 2 gateways** | `kill -9` de los gateways de n1 y n4 | Peticiones en curso contra esos gateways cortadas o sin respuesta | Los otros 3 gateways; failover del cliente con el mismo `request_id` (D15); dedup (D07) | Lo que tarde el cliente en detectar el fallo: inmediato si la conexión se rechaza, el plazo de la petición si cuelga | Un reintento transparente. Una escritura cortada tras enviarse tiene resultado **desconocido** hasta el reintento, que devuelve el mismo token |
 | **B. Gateway + proceso de almacenamiento** (de nodos distintos) | gateway de n2 + storage de n5 | La clase A con un gateway, más la clase C o D con una réplica por shard | Lo de A y lo de C/D, que son independientes | El máximo de las dos | Lo de A y lo de C/D |
-| **C. 2 procesos de almacenamiento, ningún líder entre ellos** | storage de n3 y n4 cuando no lideran nada | Cada shard pierde 2 seguidores; quedan 3 réplicas con su líder | Mayoría intacta; el gateway prueba otra réplica en las lecturas (*hedge* tras 120 ms, sospecha local de 2 s, D09) | Ninguna para escrituras. En lecturas, solo latencia: el intento que cae en una réplica muerta falla rápido o vence a los 120 ms y se repite en otra | Búsquedas con cobertura completa (REQ-7.1), alguna más lenta; escrituras normales |
-| **D. 2 procesos de almacenamiento, alguno líder** (el caso habitual) | storage de n1 (líder de s0, s5) + storage de n2 | Los shards que lideraban se quedan sin líder; los demás, como en C | Elección Raft en cada shard afectado, en paralelo e independiente, entre sus 3 réplicas vivas (§3.4); el gateway aprende el líder nuevo por las pistas `not_leader` y el sondeo de `Status` | Escrituras de esos shards: 503 reintentable hasta el líder nuevo (C1). Medido en local: **1,1–1,5 s** tras un `kill -9` (R-15); techo declarado `T_FAILOVER` ≤ 10 s. Búsquedas `eventual`/RYW: como en C | Algunas escrituras con 503 (o 504 si estaban en vuelo) que el cliente reintenta con el mismo `request_id`; ninguna escritura confirmada perdida; lecturas `strong` de esos shards como parciales marcados durante la ventana (`unreachable` si iban al líder caído, `unserved` si una réplica responde que no hay líder) |
+| **C. 2 procesos de almacenamiento, ningún líder entre ellos** | storage de n3 y n4 cuando no lideran nada | Cada shard pierde 2 seguidores; quedan 3 réplicas con su líder | Mayoría intacta; el gateway prueba otra réplica en las lecturas (*hedge* tras 120 ms, sospecha local de 2 s, D09) | Ninguna para escrituras. En lecturas, solo latencia: el intento que cae en una réplica muerta falla rápido o vence a los 120 ms y se repite en otra | Búsquedas con cobertura completa, alguna más lenta; escrituras normales |
+| **D. 2 procesos de almacenamiento, alguno líder** (el caso habitual) | storage de n1 (líder de s0, s5) + storage de n2 | Los shards que lideraban se quedan sin líder; los demás, como en C | Elección Raft en cada shard afectado, en paralelo e independiente, entre sus 3 réplicas vivas (§3.4); el gateway aprende el líder nuevo por las pistas `not_leader` y el sondeo de `Status` | Escrituras de esos shards: 503 reintentable hasta el líder nuevo (C1). Medido en local: **1,1–1,5 s** tras un `kill -9` (R-15); techo declarado `T_FAILOVER` ≤ 10 s. Búsquedas `eventual`/RYW: como en C | Algunas escrituras con 503 que el cliente reintenta con el mismo `request_id` (una que ya estaba en el líder cuando murió puede haberse aplicado: resultado desconocido, contrato v1.2; el reintento devuelve el mismo token); 504 solo si el líder sigue vivo pero no consigue la mayoría a tiempo (partición, pausa); ninguna escritura confirmada perdida; lecturas `strong` de esos shards como parciales marcados durante la ventana (`unreachable` si iban al líder caído, `unserved` si una réplica responde que no hay líder) |
 | **E. 2 nodos completos** | `docker kill` de n1 y n2 | D (2 procesos de almacenamiento) + A (2 gateways) a la vez | Lo de A y lo de D | El máximo de las dos | Lo de A y lo de D |
 | **F. Proceso + nodo distinto** | storage de n3 + nodo n5; o gateway de n3 + nodo n5 | Storage + nodo: 2 réplicas por shard y 1 gateway (D + A). Gateway + nodo: 1 réplica por shard y 2 gateways (C/D + A) | Lo de sus componentes | El máximo de sus componentes | Lo de sus componentes |
 | **P. Partición 2\|3** (extensión: campaña F5/F7) | n1, n2 \| n3, n4, n5 | Para la mayoría, como E. La minoría sigue viva pero aislada | Solo la mayoría confirma; el líder aislado renuncia solo (`check_quorum`); al reparar, sus entradas sin confirmar se truncan y el pre-voto evita elecciones innecesarias | Como D en los shards cuyo líder quedó en la minoría | Escrituras como en D. Un cliente conectado a un gateway de la minoría lee `eventual` atrasado con su posición (C4-2) y no puede escribir; con el failover del cliente pasa a la mayoría |
@@ -1214,6 +1191,11 @@ alguno.
   gateways no interactúan: una escritura necesita **un** gateway vivo **y** mayoría en su shard,
   y los dos se cumplen en todas las clases. Por eso B, E y F son combinaciones de A, C y D, y su
   ventana es el máximo de las de sus componentes.
+- **El peor caso de reparto no cambia la clase.** Raft no reparte los liderazgos: un nodo puede
+  liderar casi todos los shards (se ha visto liderar 5–7 de los 8). Si cae, todos esos shards
+  pierden el líder a la vez y eligen otro en paralelo, cada uno en su grupo: la ventana es la de
+  un solo shard, aunque afecte a casi todas las escrituras durante ese tiempo (clase E con 7 shards
+  sin líder en la ejecución de la revisión: failover de 1,1–1,6 s).
 - **Lo que distingue a D de C es solo el tiempo**: la ventana de elección. La seguridad (ninguna
   escritura confirmada perdida, sin dos líderes por término) es la misma en todas las clases
   porque no depende de cuál caiga, sino de que siempre quedan 3 de 5.
@@ -1315,7 +1297,8 @@ Es coherente con los 1,79 s de la sonda.
 **Repetido en Linux** (el mismo guion, con el transporte ya arreglado; evidencia en
 `experiments/results/f2/f2-rj09-pair-linux/`): `docker kill` de `n3` (líder de `s3`) y de `n5`;
 pre-voto a 0,97 s, líder nuevo (`n1`, término 2) a 1,15 s, hueco de escrituras de la sonda de
-1,70 s, y el cliente con los 5 gateways vuelve a escribir a 1,53 s: los 5,46 s de la ejecución en
+1,70 s, y el cliente con los 5 gateways vuelve a escribir a 1,32 s (un hueco de 1,53 s desde su
+última escritura antes del fallo): los 5,46 s de la ejecución en
 Windows eran el rechazo lento de las conexiones a los gateways muertos, no el sistema. Los
 gateways vivos ven a los nodos reiniciados ~1,2 s después de su `docker start`. Checker: 0
 violaciones (537 escrituras confirmadas, 517 lecturas finales).
@@ -1387,12 +1370,11 @@ recupera solo.
 
 # Registro de decisiones
 
-> ✅ **Completo (R-19).** **Qué pide la metodología:** una tabla compacta que demuestre que las
-> abstracciones de Ray se retiraron **deliberadamente**, y no que se sustituyó Ray por una
-> colección aleatoria de tecnologías. Las 17 decisiones arquitectónicas que enumera la
-> metodología tienen su fila (§A.1); las que no necesitan un mecanismo propio lo justifican en
-> §A.2. Detalle de cada decisión en [`../00_introduccion.md`](../00_introduccion.md) §5 (Dnn) y
-> evidencia en las fichas (§3) y en §5.
+Una tabla compacta que muestra que las abstracciones de Ray se retiraron **deliberadamente**, y
+no que se sustituyó Ray por una colección aleatoria de tecnologías. Las 17 decisiones
+arquitectónicas que enumera la metodología tienen su fila (§A.1); las que no necesitan un
+mecanismo propio lo justifican en §A.2. Detalle de cada decisión en
+[`../00_introduccion.md`](../00_introduccion.md) §5 (Dnn) y evidencia en las fichas (§3) y en §5.
 
 ## A.1 Tabla de decisiones
 
@@ -1410,7 +1392,7 @@ Las filas marcadas con ★ son las 17 decisiones de la metodología, en su orden
 | ★ Consistencia | 3 niveles sobre primario/backups | Solo lineal / solo eventual / niveles elegibles | `eventual`, `read_your_writes` y `strong` (ReadIndex) por petición; sin snapshot global entre shards (D08) | Cada nivel dice qué historias puede ver el cliente; solo paga coordinación quien la pide |
 | ★ Reintentos y duplicados | Ninguno automático (`max_restarts = 0`); reintentos del SDK | Idempotencia natural / dedup / no reintentar | `request_id` obligatorio y tabla de dedup dentro del estado replicado (D07) | Reintentar es seguro también tras un cambio de líder; una escritura que entra dos veces al log se aplica una vez |
 | ★ Detección de fallos | `RayActorError` y reinicio del actor | Heartbeats + leases / timeout de elección / detector externo | Timeout de elección aleatorio en cada grupo (1–2 s) con pre-voto; *check quorum* en el líder; en el gateway, sospecha local por timeouts que solo cambia el enrutamiento (D11, C3) | Un timeout es sospecha, no certeza: nunca borra estado y la seguridad no depende de acertar |
-| ★ Partición | No aplicaba | Ambos lados escriben (y reconcilian) / solo la mayoría | Solo el lado con mayoría de cada shard confirma; la minoría sirve `eventual` sin límite de tiempo (REQ-7.6, C4-2) | Las escrituras priorizan consistencia; las lecturas, disponibilidad con su posición declarada |
+| ★ Partición | No aplicaba | Ambos lados escriben (y reconcilian) / solo la mayoría | Solo el lado con mayoría de cada shard confirma; la minoría sirve `eventual` sin límite de tiempo (C4-2) | Las escrituras priorizan consistencia; las lecturas, disponibilidad con su posición declarada |
 | ★ Recuperación | Reinicio del actor **vacío**, marcado "no listo" | Reconstruir de otra réplica / snapshot / log local | Cargar el log local, ponerse al día con el líder por `AppendEntries` y no servir hasta estar "lista" (D10) | Medido: 2,5 s con 132 000 entradas. Un log corrupto deja la réplica caída: arrancar vacía no es seguro |
 | ★ Reconciliación | No aplicaba (primario fijo) | Anti-entropía / read-repair / truncado por log | Comprobación de `prev_log_index/term` y truncado de las entradas no confirmadas del líder viejo (D05) | Log Matching lo garantiza; evidencia `raft.truncated` |
 | ★ Scheduling / placement | Placement groups `STRICT_SPREAD` y recursos lógicos | Dinámico / estático | Estático: cada nodo aloja una réplica de cada shard (A1) | El problema no necesita mover trabajo; ver §A.2 |
@@ -1422,10 +1404,22 @@ Las filas marcadas con ★ son las 17 decisiones de la metodología, en su orden
 | Lecturas `strong` | Solo el primario | Lease de líder / ReadIndex / pasar por el log | ReadIndex tras la no-op del término | No depende de relojes, a diferencia de un lease |
 | Error de disco | No aplicaba | Seguir vivo rechazando / detener el proceso | Detener el proceso (salida 70): es un crash más (C4-1) | Tras un `fsync` fallido no se sabe qué hay en disco; seguir es el error "fsyncgate" |
 | Compactación del log | No aplicaba | Snapshots + `InstallSnapshot` / snapshot local solo para arrancar / sin compactar | Sin compactar y sin snapshot local (A5; J-07 descartada) | A esta escala el log cabe en disco y memoria (≈ 640 MB por nodo con 130 000 escrituras, R-16), y reaplicarlo es rápido: un nodo con 132 000 entradas está listo en 2,5 s. Un snapshot solo acortaría ese arranque, a cambio de un segundo formato durable y más riesgo en la recuperación. Coste: memoria y arranque crecen con la historia |
-| Concurrencia en la réplica | Actor async + `seq` | Locks / copy-on-write / un hilo por réplica | Un hilo de máquina de estados por réplica; el bucle asyncio solo para E/S (D12) | Lecturas coherentes sin locks. Coste medido: las búsquedas de un nodo comparten el GIL (~30–35 búsquedas/s con 100 000 vectores) |
+| Concurrencia en la réplica | Actor async + `seq` | Locks / copy-on-write / un hilo por réplica | Un hilo de máquina de estados por réplica; el bucle asyncio solo para E/S (D12) | Lecturas coherentes sin locks. Coste medido: las búsquedas de un nodo comparten el GIL (con 100 000 vectores, ~27 búsquedas/s sin parciales en el Compose; objetivo declarado 25/s, §1.6) |
 | Degradación de las búsquedas | `asyncio.wait_for` + `ray.cancel` | Esperar / fallar / parcial | Plazo global + timeout por intento + un *hedge* + parcial marcado (D09) | Por encima de la capacidad, las respuestas siguen dentro del plazo y marcadas |
 | Colecciones | Actor `Catalog` cargado de la config | Config estática / catálogo replicado | Config estática (C3) | Sin un grupo de consenso de metadatos; la API ya admite añadirlo |
 | Lenguaje | Python | Python / Go | Python 3.12 (D18) | Dominio numérico, reutilización del núcleo y comparación Ray/nativo con el lenguaje constante |
+
+**Por qué Python y no Go**, la opción normal según la metodología. Los mecanismos distribuidos
+son todos nuestros y están a la vista: el consenso (`src/dvs/native/raft/`), la réplica, la
+persistencia, el seguimiento de líderes, el failover del cliente. Las bibliotecas solo dan
+transporte y formato: `grpcio` mueve mensajes con un plazo, `asyncio` reparte el tiempo de un
+proceso y NumPy calcula distancias; ninguna replica, elige ni decide nada distribuido. Quedarse en
+Python permitió reutilizar el núcleo del shard, el SDK y los tests de la Fase 1, y comparar Ray
+con la versión nativa con el lenguaje fijo. El coste es medido: el índice exacto de un nodo
+calcula sus búsquedas en serie por el GIL, y el clúster da unas 27 búsquedas/s sin parciales con
+100 000 vectores (§1.6, RJ-04); Go habría usado todos los núcleos. No se usa Faiss: el índice es
+NumPy, con distancias calculadas siempre en el mismo orden para que sean idénticas bit a bit en
+todas las réplicas (G9).
 
 ## A.2 Mecanismos que no se implementan, y por qué
 
@@ -1492,3 +1486,53 @@ ni respaldado por ellos.
 Declarado en [`ai_use.yaml`](../../ai_use.yaml): herramientas, actividades en las que se usaron y
 cómo se verificó lo que produjeron. Cada integrante es responsable de entender, probar y poder
 modificar todo lo entregado, incluida la parte asistida.
+
+
+---
+
+# Códigos internos
+
+El informe nombra algunas piezas con un código corto. Esta tabla dice qué es cada uno y dónde se
+detalla dentro del repositorio; ninguno remite a material fuera de él.
+
+## Garantías, decisiones y acuerdos
+
+| Código | Qué es | Dónde |
+|---|---|---|
+| **G1–G10** | Garantías del contrato observable: G1 escritura confirmada no se pierde; G2 reintento seguro; G3 vector y metadatos juntos; G4 una historia por shard; G5 `eventual`; G6 `read_your_writes`; G7 `strong`; G8 plazo y parciales marcados; G9 top-k exacto; G10 sin snapshot global (no garantía) | §1.3 y [`../fase1_ray/01_contrato_api.md`](../fase1_ray/01_contrato_api.md) §5 |
+| **D01–D19** | Decisiones de diseño: D01 particionado; D02 scatter-gather; D03 filtros dentro del shard; D04 índice exacto; D05 Raft por shard con RF = 5; D06 orden e identidad sin relojes; D07 idempotencia; D08 niveles de lectura; D09 degradación (plazo, *hedge*, parciales); D10 durabilidad; D11 descubrimiento y membresía; D12 un hilo de aplicación por réplica; D13 *backpressure*; D14 comunicación; D15 puntos de entrada sin estado; D16 seguridad; D17 observabilidad; D18 lenguaje; D19 despliegue | [`../00_introduccion.md`](../00_introduccion.md) §5 |
+| **C1** | Ventana de failover acotada: durante una elección las escrituras del shard dan 503 reintentable; `T_FAILOVER` ≤ 10 s | §1.3, §3.4 |
+| **C3** | Las colecciones se declaran en la configuración, sin catálogo dinámico | §6 |
+| **C3-1**, **C3-2** | Pre-voto (una réplica aislada no sube su término) y *check quorum* (un líder sin mayoría renuncia solo) | §3.4 |
+| **C4-1**, **C4-2** | Un error de disco detiene el proceso (salida 70); una réplica lista en la minoría sigue sirviendo `eventual` sin límite | §3.3, §3.5 |
+| **A1–A10** | Acuerdos de interfaz entre las piezas: A1 topología, nombres y puertos; A2 configuración; A3 contrato gRPC interno; A4 semántica de las respuestas del nodo; A5 interfaz de persistencia; A6 arranque; A7 estado de administración; A8 logs; A9 ganchos de fallos; A10 propiedad de carpetas | [`../PLAN_FASE2.md`](../PLAN_FASE2.md) §2; versión de referencia en [`../interfaces_internas.md`](../interfaces_internas.md) §10–§15 |
+
+## Tareas y experimentos
+
+Los códigos de tarea remiten a [`../PLAN_FASE2.md`](../PLAN_FASE2.md), donde cada tarea cerrada
+lleva su nota con lo decidido y lo medido. La evidencia está en
+[`../../experiments/results/f2/`](../../experiments/results/f2/).
+
+| Código | Qué se hizo | Evidencia principal |
+|---|---|---|
+| **R-15** | Integración con 5 procesos nodo reales en local: elección, `kill -9` del líder, reinicio desde disco, partición 2\|3 | `make test-native` (`tests/integration/native/`) |
+| **R-16** | Rendimiento del nodo con 100 000 vectores: escritura, búsqueda, reinicio, memoria | `make perf-native` |
+| **R-17…R-19** | Fichas §3.3–3.5, §5.1–5.2 y registro de decisiones | este informe |
+| **J-07** | Snapshot local: descartado con justificación | §6, fila "Compactación del log" |
+| **J-12** | SDK con failover entre los 5 gateways | `tests/unit/native/test_gateway_failover.py` |
+| **J-15** | Checker de historias (G1–G7) | `experiments/history_checker.py` |
+| **J-20** | Fichas §3.1, §3.2, §3.6–3.8 | este informe |
+| **RJ-01** | `kill -9` del storage del líder en el Compose con 4 escritores | `f2-rj01-kill9/` |
+| **RJ-04** | Calibración de plazos y capacidad | `rj04-calibration/` |
+| **RJ-05…RJ-07** | Un par de fallos por clase de §5.2; recuperación con 100 000 vectores; partición 2\|3 | `rj05-07-summary/` y `f2-rj05-*`, `f2-rj06-*`, `f2-rj07-*` |
+| **RJ-08** | Traza real de §4 | `f2-rj08-trace/` |
+| **RJ-09** | Par representativo y tres nodos (§5.3–5.5) | `f2-rj09-*` |
+| **E1, E3** | Experimentos de la Fase 1: carga mixta con caídas; lecturas y escrituras concurrentes sobre los mismos ids (G3) | [`../../experiments/results/f1/`](../../experiments/results/f1/) |
+
+## Otros
+
+- **F1** y **F2**, a secas, son la Fase 1 (con Ray) y la Fase 2 (nativa). **F5**, **F7**, **F16**
+  y **F17** son escenarios del vocabulario común del curso (partición, heal, sobrecarga,
+  amplificación por reintentos).
+- **S** = número de shards (8); **RF** = réplicas por shard (5); **mayoría** = 3.
+- **`T_FAILOVER`**: tiempo desde el fallo hasta que el shard afectado vuelve a aceptar escrituras.

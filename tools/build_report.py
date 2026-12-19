@@ -25,6 +25,7 @@ SECTIONS = (  # the order of the architecture report model, then the annex and t
     "05_dos_fallos_y_recuperacion.md",
     "06_registro_decisiones.md",
     "07_referencias_y_terceros.md",
+    "08_codigos_internos.md",
 )
 TITLE = """# Informe de arquitectura: motor distribuido de búsqueda vectorial sin Ray
 
