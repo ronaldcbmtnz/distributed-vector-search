@@ -4,8 +4,21 @@ Mediciones de `experiments/rj04_calibration.sh` (orquesta un clúster nuevo con 
 por medición) y `experiments/rj04_calibration.py` (carga una vez y mide durante un tiempo fijo;
 cuenta los eventos de los logs en la ventana medida, porque los contenedores comparten el reloj
 monotónico del anfitrión). Configuración: imagen `Dockerfile.offline`, S = 8, RF = 5, una sola
-máquina de 16 núcleos para los 5 nodos y los clientes. Plan y criterios, fijados **antes** de
-medir: `.sdd/009-calibracion-rj04/tasks.md`.
+máquina de 16 núcleos para los 5 nodos y los clientes.
+
+## Criterios, fijados antes de medir (planificación del 2026-12-17)
+
+Se escribieron y aprobaron antes de la primera medición; aquí se copian tal cual:
+
+| Parámetro | Criterio |
+|---|---|
+| `map_cache_ttl` | 0 en F2: el mapa es una lectura en memoria del seguimiento de líderes (sin medida previa: lo decide el desglose de la sección 1) |
+| `status_poll_ms` | 250 ms si la CPU en reposo sube **menos de 2 puntos** por nodo frente a 1000 ms; si no, 500 ms |
+| `attempt` | Se queda en 120 ms salvo que los *hedges* pasen del **5 %** de las llamadas a un shard por debajo de la capacidad N; entonces, ~p99 + margen |
+| `write` | `max(1000 ms, 4 × p99,9 de las escrituras con netem de 200 ms en el líder)`, redondeado a 250 ms; **si sale ≥ 2000 ms, se queda en 2000** |
+| Plazos de Raft | Se quedan si hay **0 elecciones** en dos cargas sostenidas de ≥ 10 min (la de la campaña y la de la capacidad); si no, diagnóstico antes de ensanchar el rango |
+| S | Se queda en 8 salvo que S = 4 o S = 16 cambien la capacidad más de un 10 % de forma consistente |
+| RNF-2 | N = el mayor caudal con 0 % de parciales; objetivo "hasta N búsquedas/s, p99 ≤ X ms, sin parciales" |
 
 Contenido de cada carpeta: `result-*.json` (lo medido y la ventana), `config.native.yaml` (la
 configuración exacta de esa ejecución), `faults.jsonl` si hubo fallo, y `raft-events.jsonl` (los

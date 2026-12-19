@@ -1,48 +1,12 @@
 # 3. Fichas por componente
 
-> ✅ **Completo:** §3.3–3.5 (R-17); §3.1, §3.2, §3.6, §3.7 y §3.8 (J-20).
-> Se repite la misma ficha por cada componente.
-> Componentes previstos (Raft por shard, RF = 5):
-> 1. Cliente / SDK de referencia
-> 2. Gateway (API + coordinador de consultas)
-> 3. Proceso de almacenamiento (nodo)
-> 4. Réplica de shard: módulo de consenso (Raft)
-> 5. Réplica de shard: máquina de estados (`ShardCore` + dedup)
-> 6. Almacenamiento persistente (log + estado de Raft)
-> 7. Configuración de clúster (bootstrap)
->
-> Herramientas de verificación (fuera del runtime, pero se describen): inyector de fallos y
-> checker de historias.
-
----
-
-## Plantilla de ficha
-
-### Componente: _nombre_
-
-| Campo | Contenido |
-|---|---|
-| **Responsabilidad** | |
-| **Ubicación** | (qué nodo/proceso; cuántas instancias) |
-| **Entradas** | (mensajes que recibe, de quién) |
-| **Salidas** | (mensajes que emite, a quién) |
-| **Estado que posee** | (qué, dónde vive, si es durable, quién es autoritativo) |
-| **Dependencias** | |
-| **Protocolo** | (RPC, formato, versión, timeouts) |
-
-**Cómo toma decisiones:** _(p. ej. qué réplica elegir, cuándo hacer hedge, cuándo confirmar,
-cuándo convocar elección)_
-
-**Por qué este diseño:** _(alternativas consideradas y compromiso)_
-
-**Fallo propio:** _(qué pasa si este componente cae, se cuelga o se reinicia; quién lo detecta;
-qué estado se pierde o se recupera)_
-
-**Fallo de una dependencia:** _(qué hace si su dependencia está lenta, caída o particionada)_
-
-**Evidencia:** _(tests y experimentos que lo respaldan)_
-
----
+Cada componente tiene la misma ficha: una tabla con su responsabilidad, ubicación, entradas,
+salidas, estado que posee, dependencias y protocolo; y después cómo toma decisiones, por qué este
+diseño, qué pasa ante su propio fallo y ante el de una dependencia, y la evidencia que lo respalda.
+Los componentes del sistema en marcha son el cliente (§3.1), el gateway (§3.2), el proceso de
+almacenamiento (§3.3), el consenso por shard (§3.4), la máquina de estados del shard (§3.5), el
+almacenamiento persistente (§3.6) y la configuración del clúster (§3.7). Las herramientas de
+verificación, fuera del runtime, van en §3.8.
 
 ## 3.1 Cliente / SDK
 
@@ -211,7 +175,7 @@ paraba y el gateway solo aprendía líderes por las pistas `not_leader`.
   Lo confirmado no se pierde: estaba persistido en una mayoría.
 - **Reinicio.** Nueva `incarnation`; carga su log del disco (0,33 s para 132 000 entradas) y
   todas sus réplicas quedan **no listas** hasta alcanzar lo que el líder había comprometido: en
-  2,5 s las 8 estaban listas (R-16, RNF-4). Mientras tanto responde `unserved` a las lecturas.
+  2,5 s las 8 estaban listas (R-16). Mientras tanto responde `unserved` a las lecturas.
 - **Error de disco en marcha.** Sale con código 70 sin responder nada que dependa de esa
   escritura (C4-1); los otros 4 nodos siguen (R-15, con `RLIMIT_FSIZE`).
 - **Log corrupto al arrancar** (un registro dañado con registros válidos detrás). No arranca
@@ -274,7 +238,11 @@ paraba y el gateway solo aprendía líderes por las pistas `not_leader`.
 - **Lectura `strong` (ReadIndex).** El líder fija como posición de lectura su índice comprometido,
   confirma que sigue siendo líder con una ronda de latidos posterior a la petición (eco de
   `read_ctx` de una mayoría) y avisa cuando lo aplicado alcanza esa posición. Antes necesita
-  tener comprometida su no-op.
+  tener comprometida su no-op. Mientras haya rondas pendientes, cada latido lleva la más reciente:
+  si se pierde una respuesta, la del latido siguiente la sustituye (una respuesta a una ronda
+  confirma todas las anteriores). Si no se reúne la mayoría antes del plazo de la lectura, no hay
+  respuesta: el `get` da 503 y la búsqueda marca el shard como `unserved`, nunca datos atrasados
+  (`test_read_index.py::test_a_lost_reply_of_a_read_round_is_made_up_by_the_next_heartbeat`).
 - **Contrato del driver.** Con cada `Ready`: persistir (primero `hard_state`, luego truncado,
   luego entradas) → enviar → aplicar → resolver propuestas y lecturas → `advance()`. Persistir el
   término y el voto **antes** que las entradas garantiza que un crash entre dos escrituras nunca
@@ -314,7 +282,7 @@ paraba y el gateway solo aprendía líderes por las pistas `not_leader`.
   Matching); en una partición solo el lado con mayoría compromete.
 
 **Evidencia:**
-- Feature 003: tests guionizados de cada regla; 8 escenarios en red simulada; fuzz con
+- Tests del núcleo (`tests/unit/native/raft/`): tests guionizados de cada regla; 8 escenarios en red simulada; fuzz con
   comprobador de invariantes en cada tick (Election Safety, Log Matching, Leader Completeness,
   State Machine Safety) con 500 semillas sin violaciones (`make test-raft-long`); 3 mutaciones
   deliberadas que el comprobador detecta (`tests/unit/native/raft/test_mutations.py`).

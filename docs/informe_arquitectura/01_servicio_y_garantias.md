@@ -40,7 +40,10 @@ fallos para los experimentos (`experiments/faults_native.py`).
 Toda escritura lleva un `request_id` (obligatorio): la escritura lógica es el par (`id`,
 `request_id`). Los errores que se pueden reintentar son 429, 503 y 504. Un **504
 (`deadline_exceeded`) significa resultado desconocido**: la escritura pudo aplicarse o no, y se
-resuelve reintentándola con el mismo `request_id` (G2). El contrato completo, con límites y
+resuelve reintentándola con el mismo `request_id` (G2). **Un 503 en una escritura también puede
+serlo**: si el proceso del líder muere con la escritura ya recibida, el gateway ve la conexión
+cortada y responde 503, aunque la escritura quedara confirmada en la mayoría (contrato v1.2).
+El remedio es el mismo, y el SDK ya lo hace solo. El contrato completo, con límites y
 códigos de error, está en [`../fase1_ray/01_contrato_api.md`](../fase1_ray/01_contrato_api.md).
 
 ## 1.3 Resultados observables prometidos
@@ -77,7 +80,7 @@ la tiene (§3.4, §3.6).
 ### G2. Reintentar una escritura es seguro
 
 **Historia.** A envía `upsert(v7, request_id=r1)` y la conexión se corta antes de la respuesta,
-o recibe 504. No sabe si se aplicó. Reintenta con el **mismo** `request_id`, en el mismo gateway o
+o recibe 504 (o un 503 tras caer el líder). No sabe si se aplicó. Reintenta con el **mismo** `request_id`, en el mismo gateway o
 en otro (el SDK lo hace solo). Si la primera llegó a aplicarse, recibe exactamente el mismo
 resultado y el mismo token; si no, se aplica ahora. En ningún caso se aplica dos veces.
 
@@ -110,7 +113,9 @@ aplica entera, en un único hilo, antes de atender la siguiente lectura (§3.5).
 **Evidencia.**
 - Experimento E3 de la Fase 1: 2000 lecturas concurrentes con escrituras, **0 mezclas**
   (`experiments/results/f1/f1-e3/report.md`, comprobado con `experiments/e3_checker.py`).
-- El harness de la Fase 2 aplica el mismo checker a sus historias.
+- `tests/unit/native/node/test_replica_runtime.py::test_concurrent_reads_never_see_vector_and_metadata_of_different_versions`:
+  lecturas concurrentes con escrituras sobre la réplica de la Fase 2, nunca una mezcla.
+- E3 contra la Fase 2 en el Compose, con el mismo checker (`experiments/results/f2/f2-e3/`).
 
 ### G4. Cada shard tiene una sola historia, y para un id gana la última escritura
 
@@ -181,7 +186,13 @@ este vence (§3.2).
   y `::test_search_without_partial_results_returns_unavailable_when_faults_are_prepared`, sin
   cambios desde la Fase 1.
 - `deadline_check` del harness: 0 búsquedas por encima de 300 + 100 ms en la campaña de la Fase 1
-  (`experiments/results/f1/`).
+  (`experiments/results/f1/`) y, en la Fase 2, en todas las ejecuciones de pares, recuperación y
+  partición (RJ-05…RJ-07) y con un nodo lento para el resto del clúster (`netem` con
+  `scope=cluster`, `rj12-netem-cluster/`).
+- **Condición** (§1.6): el tramo cliente → gateway sano y el anfitrión sin saturar. Fuera de ella
+  hay búsquedas que llegan tarde, y se declaran: con `netem` sobre todo el tráfico de un nodo,
+  23 por su propio gateway, cuya respuesta sale con +200 ms (`f2-rj12-netem-all`); con un
+  proceso congelado y el anfitrión saturado (Docker Desktop), hasta 906 (`f2-rj12-proc-pause`).
 
 ### G9. Con cobertura completa, el top-k es exacto y determinista
 
@@ -272,7 +283,7 @@ otro nodo). Con 5 réplicas por shard, la mayoría es 3 y quedan como mínimo 3 
 | Aspecto | Decisión |
 |---|---|
 | Activos | Los vectores y sus metadatos. |
-| Principales | Clientes con API key, con permisos de lectura y/o escritura por colección; claves de administración, que además leen `/v1/admin/status`. |
+| Principales | Clientes con API key, con permisos de lectura y/o escritura por colección; claves de administración, que leen `/v1/admin/status` (y solo eso, salvo que se les den también permisos de colección). |
 | Frontera de confianza | Entre el cliente y el gateway. La red interna entre nodos se supone confiable. |
 | Controles | Autenticación por API key (en la configuración solo se guarda su `sha256`); permisos por colección comprobados en el servidor, nunca con un filtro enviado por el cliente; límites de entrada (dimensión, `k`, metadatos, lote, complejidad del filtro); límite de peticiones por clave; el `request_id` hace que repetir una escritura autenticada no tenga un segundo efecto; los logs nunca llevan credenciales ni vectores completos (D16). |
 | Fuera de alcance | Atacantes dentro de la máquina o de la red interna; componentes bizantinos. |
@@ -302,7 +313,7 @@ conectados**. El **rendimiento** son objetivos medidos.
 | Cada lectura ve tanto como pidió, o lo declara (G5–G7) | Safety | Siempre | `test_replica_reads.py`; `test_read_index.py`; `history_checker` |
 | Un resultado incompleto siempre va marcado (G8) | Safety | Siempre | Suite de contrato, `-m faults` |
 | Top-k exacto y determinista (G9) | Safety | Con `coverage = 1` | `test_vector_store.py`; `test_merge.py` |
-| La búsqueda responde dentro de `deadline_ms` + 100 ms (G8) | Liveness acotada | Cliente en la misma máquina | `deadline_check` (Fase 1: 0 violaciones); en la Fase 2 lo mide la campaña (§5) |
+| La búsqueda responde dentro de `deadline_ms` + 100 ms (G8) | Liveness acotada | Cliente en la misma máquina; tramo cliente → gateway sano; anfitrión sin saturar | `deadline_check`: 0 violaciones en la Fase 1 y en las ejecuciones de RJ-05…RJ-07 y `rj12-netem-cluster`; las excepciones fuera de la condición, en G8 |
 | Las búsquedas tienen cobertura completa | Liveness | ≤ 2 fallos | §5.1; `make test-native` |
 | Las escrituras se aceptan tras una ventana acotada | Liveness | ≤ 2 fallos; ventana `T_FAILOVER` ≤ 10 s solo en los shards cuyo líder cayó | §3.4; `make test-native` (`test_kill_9_of_a_leader_elects_another_and_loses_no_confirmed_write` mide el failover) |
 | Un cliente sigue teniendo punto de entrada | Liveness | ≤ 2 gateways caídos | `test_gateway_failover.py`; `test_client_failover.py` |

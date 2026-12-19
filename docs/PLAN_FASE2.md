@@ -20,7 +20,9 @@
 - `(usa: X)` = usa algo de la otra línea. Solo pasa en los casos de la §6, y está ordenado para
   que no bloquee.
 - `cubre:` = requisito de la spec (`REQ-x.y`) o decisión (`Dnn`) de
-  [`00_introduccion.md`](00_introduccion.md).
+  [`00_introduccion.md`](00_introduccion.md). Las specs con los `REQ-x.y` son documentos de
+  trabajo del equipo, locales y no versionados; lo observable que exigen está en el contrato
+  ([`fase1_ray/01_contrato_api.md`](fase1_ray/01_contrato_api.md)) y en §1 del informe.
 
 **Definición de "hecho"** (la de la constitución del proyecto):
 1. Pasan sus tests y los que ya existían (`make check`).
@@ -96,7 +98,7 @@ idéntico), así que nadie espera al otro para empezar.
 | Pieza | Acuerdo |
 |---|---|
 | Nodos | 5: `n1`..`n5`. Un contenedor por nodo con **dos procesos**: `storage` y `gateway` (D19) |
-| Shards | `S = 8` por defecto (configurable; se calibra en RJ-04). RF = 5: cada nodo aloja **una réplica de cada shard** |
+| Shards | `S = 8` por defecto (configurable; RJ-04 midió S = 4 y S = 16 y se quedó en 8). RF = 5: cada nodo aloja **una réplica de cada shard** |
 | Identificadores | `replica_id = "s{shard}/{node_id}"` (p. ej. `s3/n2`). `node_id` estable; `incarnation` nueva (UUID) en cada arranque de proceso |
 | Posición de historia | `seq` del contrato = **índice del log de Raft**. `commit_seq` = commitIndex, `applied_seq` = lastApplied |
 | Puertos (dentro del contenedor) | storage gRPC `7000`; gateway HTTP `8080` |
@@ -131,7 +133,7 @@ nodes:
 raft:
   tick_ms: 50                  # el núcleo Raft cuenta el tiempo en ticks (feature 003)
   heartbeat_ms: 100            # = 2 ticks
-  election_timeout_ms: [1000, 2000]   # = [20, 40) ticks, aleatorio; se calibra en RJ-04
+  election_timeout_ms: [1000, 2000]   # = [20, 40) ticks, aleatorio; RJ-04 lo mantiene
   rpc_timeout_ms: 500
   max_entries_per_append: 256
   max_uncommitted: 1000        # propuestas sin comprometer por grupo; más → overloaded
@@ -147,7 +149,7 @@ node:
   command_queue: 1000          # por réplica; llena → overloaded
 
 gateway:
-  status_poll_ms: 1000         # sondeo de Status para conocer líderes
+  status_poll_ms: 500          # sondeo de Status para conocer líderes (1000 hasta RJ-04)
   leader_retry: 1              # reintentos con la pista not_leader dentro del plazo
 ```
 
@@ -512,7 +514,7 @@ Cambios en `core/model.py` y `coordinator/` (los hace Josué en J-03 y J-10, sin
 
 | Proceso | Eventos |
 |---|---|
-| storage (Ronald) | `storage.started` (con `recovered_entries` y `recovery_ms`), `raft.pre_vote_started`, `raft.election_started`, `raft.vote_granted`, `raft.leader_elected`, `raft.stepped_down` (con `reason`: `check_quorum` = líder sin mayoría, `higher_term` = vio un término mayor), `raft.append_rejected`, `raft.truncated` (con `from_index`: **evidencia de reconciliación**), `replica.ready`, `replica.not_ready`, `write.committed`, `write.dedup_hit`, `write.timeout`, `write.leadership_lost`, `fault.set`, `fault.cleared` |
+| storage (Ronald) | `storage.started` (con `recovered_entries` y `recovery_ms`), `raft.pre_vote_started`, `raft.election_started`, `raft.vote_granted`, `raft.leader_elected`, `raft.stepped_down` (con `reason`: `check_quorum` = líder sin mayoría, `higher_term` = vio un término mayor), `raft.append_rejected`, `raft.truncated` (con `from_index`: **evidencia de reconciliación**), `replica.ready`, `replica.not_ready`, `write.committed`, `write.dedup_hit`, `write.timeout`, `write.leadership_lost`, `fault.set`, `fault.cleared`. Del proceso y de los canales (añadidos durante la fase): `storage.stopped`, `storage.exit`, `storage.fatal` (error de disco, C4-1), `storage.corrupt` (log corrupto), `raft.peer_unreachable`, `raft.peer_recovered` (racha de fallos hacia un par), `raft.peer_backlog`, `raft.peer_misaddressed` (A3, `dvs-to`) |
 | gateway (Josué) | `gateway.ready`, `leader.changed` (shard, viejo, nuevo, término), `write.done`, `write.not_leader_retry`, `search.done`, `search.hedge`, `search.stale_redirect`, `search.leader_retry`, `map.refresh_failed` |
 
 **Lecturas (añadido en RJ-08, para que el `query_id` llegue a todos los componentes que tocan
@@ -1328,7 +1330,7 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
     - gRPC solo re-resolvía el DNS cada 30 s: el líder tardó ~9 s en ver nodos reiniciados con
       otra IP. `grpc.dns_min_time_between_resolutions_ms` = 1000 en `CHANNEL_OPTIONS`; repetido: < 0,6 s.
   - Repetido en Linux por Ronald en la revisión (`f2-rj09-pair-linux`, `f2-rj09-three-linux`): par
-    con hueco de la sonda de 1,70 s y el cliente con los 5 gateways de vuelta a 1,53 s (el 5,46 s
+    con hueco de la sonda de 1,70 s y el cliente con los 5 gateways de vuelta a 1,32 s (el 5,46 s
     era de Windows); tres nodos con 66/66 búsquedas completas y 0 violaciones en los dos.
 - [x] **RJ-10** ★ — **Revisión cruzada** (antiguo T236): cada uno revisa las secciones del otro.
   Cada afirmación debe apuntar a un test, un experimento o una línea de código. Además: el
@@ -1388,7 +1390,9 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
       saturado retrasó el 504 más allá del plazo de 2,5 s de la sonda, que dio por caído un gateway
       vivo (el plazo del cliente tiene que superar el de escritura más la cola);
     - no evaluable en Docker Desktop: las búsquedas (parciales ya antes del fallo); hubo elecciones
-      durante la carga por la concentración de líderes en `n1`. Queda repetirlo en Linux.
+      durante la carga por la concentración de líderes en `n1`. Se repite en Linux: la pausa de dos
+      nodos en la evidencia final de la revisión de la fase, y con carga de búsquedas en la Fase 3
+      (R3-08).
   - Hecha la parte de Ronald (2026-12-19): parámetro `scope` de `netem` en el inyector de Josué
     (`scope=cluster`: retrasa todo lo que sale del nodo salvo las respuestas de su gateway a los
     clientes; cola `prio`, `netem` en una banda y filtro `u32` para `sport 8080`; un parámetro

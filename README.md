@@ -1,5 +1,13 @@
 # Distributed Vector Search
 
+Proyecto final de Sistemas Distribuidos 2026 (MatCom, Universidad de La Habana), tema **P19 —
+Motor distribuido de búsqueda vectorial**. Equipo:
+- Ronald Cabrera Martínez, grupo C411.
+- Josué Javier Senarega, grupo C411.
+
+Informe de arquitectura de la Fase 2 (sin Ray), en un solo documento:
+[`docs/informe_arquitectura/informe_completo.md`](docs/informe_arquitectura/informe_completo.md).
+
 Prototipo académico de búsqueda vectorial para Sistemas Distribuidos, con la misma API HTTP en
 dos implementaciones:
 - **Fase 1 (Ray):** el gateway FastAPI enruta operaciones a réplicas de shards ejecutadas como

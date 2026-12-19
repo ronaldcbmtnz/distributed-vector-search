@@ -23,8 +23,8 @@
 
 | Fecha | Sugerencia | ¿Aceptada? | Por qué / cómo se verificó |
 |---|---|---|---|
-| 2026-11-23 | Usar RF = 5 en lugar del RF = 3 de la guía de diseño para cumplir la tolerancia a 2 fallos | ✅ | Argumento de quórum 2f + 1; se verificará en la campaña P1 |
-| 2026-11-23 | Raft por shard en vez de plano de control + primario-backup (guía) | ✅ | Un solo protocolo; mismo coste por escritura (1 RTT a la mayoría); se verificará con tests de invariantes |
+| 2026-11-23 | Usar RF = 5 en lugar del RF = 3 de la guía de diseño para cumplir la tolerancia a 2 fallos | ✅ | Argumento de quórum 2f + 1; verificado en el Compose con un par de fallos por clase (RJ-05…RJ-07) y con 3 fallos como límite (RJ-09): 0 escrituras confirmadas perdidas |
+| 2026-11-23 | Raft por shard en vez de plano de control + primario-backup (guía) | ✅ | Un solo protocolo; mismo coste por escritura (1 RTT a la mayoría); verificado con el comprobador de invariantes en cada paso y el fuzz de 500 semillas (`make test-raft-long`) |
 | 2026-12-12 | Núcleo de Raft puro (sin red, disco ni reloj) con contrato `Ready`/`advance` | ✅ | Permite probar sin sleeps: red simulada con semilla, checker de invariantes en cada tick, fuzz con 500 semillas y 3 mutaciones que el checker detecta |
 | 2026-12-12 | Pre-voto y *check quorum* (C3-1, C3-2) | ✅ | Tests guionizados y escenarios; con procesos reales, partición 2\|3 con renuncia del líder aislado y 0 elecciones al reparar (R-15) |
 | 2026-12-12 | Respuestas de consenso síncronas emparejadas con su petición por una FIFO por (par, tipo), en vez de cambiar A3 | ✅ | Test de propiedad: el núcleo responde exactamente una vez y en orden a cada petición de un par |

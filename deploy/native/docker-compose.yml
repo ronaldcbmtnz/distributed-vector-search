@@ -5,6 +5,12 @@
 #   DVS_DOCKERFILE=deploy/native/Dockerfile.offline make up-native   slow network
 # Faults (J-14) act only on containers of this project; `kill -9` of one process uses the
 # pidfiles /run/dvs/{storage,gateway}.pid written by the supervisor.
+# Fixed addresses (review of phase 2, H2): every node has a fixed IP on the `dvs` network and every
+# container lists the 5 names in /etc/hosts, so a name never depends on Docker's DNS, which does
+# not resolve a stopped container: gRPC then dropped the address and only saw the node again at
+# its next DNS retry (seconds later). A restarted node keeps its IP, so two nodes can no longer swap
+# addresses either (the `dvs-to` check stays as a second guard). If 172.30.207.0/24 clashes with
+# another network on the host: DVS_NET=10.207.47 make up-native (the first three octets).
 name: dvs-f2
 
 x-node: &node
@@ -13,8 +19,12 @@ x-node: &node
   restart: unless-stopped
   cap_add:
     - NET_ADMIN  # tc netem and iptables (J-14)
-  networks:
-    - dvs
+  extra_hosts:  # the 5 names, static (see the header)
+    - "n1:${DVS_NET:-172.30.207}.11"
+    - "n2:${DVS_NET:-172.30.207}.12"
+    - "n3:${DVS_NET:-172.30.207}.13"
+    - "n4:${DVS_NET:-172.30.207}.14"
+    - "n5:${DVS_NET:-172.30.207}.15"
   healthcheck:
     # Only this node (storage answers Status, gateway answers HTTP); `make up-native` then waits
     # for the whole cluster with check_cluster.py.
@@ -38,6 +48,7 @@ services:
       context: ../..
       dockerfile: ${DVS_DOCKERFILE:-deploy/native/Dockerfile}
     hostname: n1
+    networks: {dvs: {ipv4_address: "${DVS_NET:-172.30.207}.11"}}
     environment: {<<: *environment, DVS_NODE_ID: n1}
     ports: ["127.0.0.1:8081:8080"]
     volumes:
@@ -48,6 +59,7 @@ services:
   n2:
     <<: *node
     hostname: n2
+    networks: {dvs: {ipv4_address: "${DVS_NET:-172.30.207}.12"}}
     environment: {<<: *environment, DVS_NODE_ID: n2}
     ports: ["127.0.0.1:8082:8080"]
     volumes:
@@ -59,6 +71,7 @@ services:
   n3:
     <<: *node
     hostname: n3
+    networks: {dvs: {ipv4_address: "${DVS_NET:-172.30.207}.13"}}
     environment: {<<: *environment, DVS_NODE_ID: n3}
     ports: ["127.0.0.1:8083:8080"]
     volumes:
@@ -70,6 +83,7 @@ services:
   n4:
     <<: *node
     hostname: n4
+    networks: {dvs: {ipv4_address: "${DVS_NET:-172.30.207}.14"}}
     environment: {<<: *environment, DVS_NODE_ID: n4}
     ports: ["127.0.0.1:8084:8080"]
     volumes:
@@ -81,6 +95,7 @@ services:
   n5:
     <<: *node
     hostname: n5
+    networks: {dvs: {ipv4_address: "${DVS_NET:-172.30.207}.15"}}
     environment: {<<: *environment, DVS_NODE_ID: n5}
     ports: ["127.0.0.1:8085:8080"]
     volumes:
@@ -99,3 +114,6 @@ volumes:  # one per node: its Raft logs survive the container (A1)
 networks:
   dvs:
     driver: bridge
+    ipam:
+      config:
+        - subnet: "${DVS_NET:-172.30.207}.0/24"

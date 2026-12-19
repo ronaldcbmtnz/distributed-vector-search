@@ -420,6 +420,12 @@ class RaftNode:
             self._send_append(p, read_ctx)
 
     def _send_append(self, peer: str, read_ctx: int = 0) -> None:
+        if not read_ctx and self._read_rounds:
+            # A heartbeat (or any append without a round of its own) carries the latest pending
+            # ReadIndex round: it was sent after that round started, so its reply proves the
+            # leadership that round needs (REQ-5.1). Without this, a lost reply left an isolated
+            # strong read waiting until its deadline whenever every live follower was needed.
+            read_ctx = max(self._read_rounds)
         nxt = self._next[peer]
         prev = nxt - 1
         batch = self.log.slice(nxt, self.log.last_index, self.cfg.max_entries_per_append)

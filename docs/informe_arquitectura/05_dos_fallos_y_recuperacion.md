@@ -1,15 +1,9 @@
 # 5. Dos fallos y recuperación
 
-> ✅ **Completa:** §5.1–5.2 (R-18, con la evidencia de RJ-05 a RJ-07) y §5.3–5.5 (RJ-09, con un
-> experimento propio del par representativo y de tres fallos). **Qué pide la metodología:**
-> - Justificar por qué el diseño cubre **cualquier par** de componentes. Se pueden agrupar
->   pares que se comportan igual, si se explica por qué.
-> - Para un **par representativo**, seguir la misma petición de la sección 4 durante los fallos
->   y la recuperación.
-> - Describir qué observaría el cliente y cómo se comprueba que conserva la funcionalidad
->   prometida.
->
-> Recordatorio: el fallo de un nodo afecta a **todos** los procesos que aloja.
+Esta sección justifica por qué el diseño cubre **cualquier par** de componentes caídos, agrupando
+los pares que se comportan igual (§5.1–5.2), sigue la petición de la sección 4 durante el fallo de
+un par representativo y su recuperación (§5.3), dice cómo se comprueba (§5.4) y qué pasa más allá
+de dos fallos (§5.5). El fallo de un nodo es el de **todos** los procesos que aloja.
 
 ## 5.1 Argumento general
 
@@ -17,7 +11,10 @@
 - un **proceso de almacenamiento**, con una réplica de cada uno de los S = 8 shards (§3.3);
 - un **gateway** sin estado, que solo guarda en caché quién lidera cada shard (§3.2).
 
-Son 10 procesos en 5 nodos, y el fallo de un nodo es el de sus dos procesos. Fuera del runtime
+Son 10 procesos en 5 nodos, y el fallo de un nodo es el de sus dos procesos. Cada contenedor
+tiene además un supervisor (`deploy/native/supervisor.py`) que lanza los dos y relanza el que
+muere; si muere el propio supervisor, el contenedor se para, que es el fallo de ese nodo: no es un
+punto único de fallo nuevo. Fuera del runtime
 quedan el cliente y la configuración, que es un fichero estático idéntico en cada nodo (D11):
 no hay ningún servicio de configuración, coordinador, registro ni broker que pueda caer.
 
@@ -28,7 +25,7 @@ nodos, o un proceso y un nodo distinto) elimina como mucho:
   (⌊5/2⌋ + 1 = 3). Con mayoría, el grupo sigue confirmando escrituras y, si el caído era su
   líder, elige otro (§3.4). Nada confirmado se pierde: cada escritura confirmada está persistida
   en 3 réplicas y, con 2 caídas, al menos una de ellas sobrevive y entra en cualquier mayoría
-  futura (Leader Completeness, REQ-7.3).
+  futura (propiedad *Leader Completeness* de Raft, comprobada por `tests/unit/native/raft/invariants.py`).
 - **2 gateways.** Quedan 3, todos equivalentes porque no tienen estado propio: el cliente de
   referencia cambia a otro con el mismo `request_id` (D15), y la deduplicación hace el
   reintento seguro (D07).
@@ -59,8 +56,8 @@ alguno.
 |---|---|---|---|---|---|
 | **A. 2 gateways** | `kill -9` de los gateways de n1 y n4 | Peticiones en curso contra esos gateways cortadas o sin respuesta | Los otros 3 gateways; failover del cliente con el mismo `request_id` (D15); dedup (D07) | Lo que tarde el cliente en detectar el fallo: inmediato si la conexión se rechaza, el plazo de la petición si cuelga | Un reintento transparente. Una escritura cortada tras enviarse tiene resultado **desconocido** hasta el reintento, que devuelve el mismo token |
 | **B. Gateway + proceso de almacenamiento** (de nodos distintos) | gateway de n2 + storage de n5 | La clase A con un gateway, más la clase C o D con una réplica por shard | Lo de A y lo de C/D, que son independientes | El máximo de las dos | Lo de A y lo de C/D |
-| **C. 2 procesos de almacenamiento, ningún líder entre ellos** | storage de n3 y n4 cuando no lideran nada | Cada shard pierde 2 seguidores; quedan 3 réplicas con su líder | Mayoría intacta; el gateway prueba otra réplica en las lecturas (*hedge* tras 120 ms, sospecha local de 2 s, D09) | Ninguna para escrituras. En lecturas, solo latencia: el intento que cae en una réplica muerta falla rápido o vence a los 120 ms y se repite en otra | Búsquedas con cobertura completa (REQ-7.1), alguna más lenta; escrituras normales |
-| **D. 2 procesos de almacenamiento, alguno líder** (el caso habitual) | storage de n1 (líder de s0, s5) + storage de n2 | Los shards que lideraban se quedan sin líder; los demás, como en C | Elección Raft en cada shard afectado, en paralelo e independiente, entre sus 3 réplicas vivas (§3.4); el gateway aprende el líder nuevo por las pistas `not_leader` y el sondeo de `Status` | Escrituras de esos shards: 503 reintentable hasta el líder nuevo (C1). Medido en local: **1,1–1,5 s** tras un `kill -9` (R-15); techo declarado `T_FAILOVER` ≤ 10 s. Búsquedas `eventual`/RYW: como en C | Algunas escrituras con 503 (o 504 si estaban en vuelo) que el cliente reintenta con el mismo `request_id`; ninguna escritura confirmada perdida; lecturas `strong` de esos shards como parciales marcados durante la ventana (`unreachable` si iban al líder caído, `unserved` si una réplica responde que no hay líder) |
+| **C. 2 procesos de almacenamiento, ningún líder entre ellos** | storage de n3 y n4 cuando no lideran nada | Cada shard pierde 2 seguidores; quedan 3 réplicas con su líder | Mayoría intacta; el gateway prueba otra réplica en las lecturas (*hedge* tras 120 ms, sospecha local de 2 s, D09) | Ninguna para escrituras. En lecturas, solo latencia: el intento que cae en una réplica muerta falla rápido o vence a los 120 ms y se repite en otra | Búsquedas con cobertura completa, alguna más lenta; escrituras normales |
+| **D. 2 procesos de almacenamiento, alguno líder** (el caso habitual) | storage de n1 (líder de s0, s5) + storage de n2 | Los shards que lideraban se quedan sin líder; los demás, como en C | Elección Raft en cada shard afectado, en paralelo e independiente, entre sus 3 réplicas vivas (§3.4); el gateway aprende el líder nuevo por las pistas `not_leader` y el sondeo de `Status` | Escrituras de esos shards: 503 reintentable hasta el líder nuevo (C1). Medido en local: **1,1–1,5 s** tras un `kill -9` (R-15); techo declarado `T_FAILOVER` ≤ 10 s. Búsquedas `eventual`/RYW: como en C | Algunas escrituras con 503 que el cliente reintenta con el mismo `request_id` (una que ya estaba en el líder cuando murió puede haberse aplicado: resultado desconocido, contrato v1.2; el reintento devuelve el mismo token); 504 solo si el líder sigue vivo pero no consigue la mayoría a tiempo (partición, pausa); ninguna escritura confirmada perdida; lecturas `strong` de esos shards como parciales marcados durante la ventana (`unreachable` si iban al líder caído, `unserved` si una réplica responde que no hay líder) |
 | **E. 2 nodos completos** | `docker kill` de n1 y n2 | D (2 procesos de almacenamiento) + A (2 gateways) a la vez | Lo de A y lo de D | El máximo de las dos | Lo de A y lo de D |
 | **F. Proceso + nodo distinto** | storage de n3 + nodo n5; o gateway de n3 + nodo n5 | Storage + nodo: 2 réplicas por shard y 1 gateway (D + A). Gateway + nodo: 1 réplica por shard y 2 gateways (C/D + A) | Lo de sus componentes | El máximo de sus componentes | Lo de sus componentes |
 | **P. Partición 2\|3** (extensión: campaña F5/F7) | n1, n2 \| n3, n4, n5 | Para la mayoría, como E. La minoría sigue viva pero aislada | Solo la mayoría confirma; el líder aislado renuncia solo (`check_quorum`); al reparar, sus entradas sin confirmar se truncan y el pre-voto evita elecciones innecesarias | Como D en los shards cuyo líder quedó en la minoría | Escrituras como en D. Un cliente conectado a un gateway de la minoría lee `eventual` atrasado con su posición (C4-2) y no puede escribir; con el failover del cliente pasa a la mayoría |
@@ -79,6 +76,11 @@ alguno.
   gateways no interactúan: una escritura necesita **un** gateway vivo **y** mayoría en su shard,
   y los dos se cumplen en todas las clases. Por eso B, E y F son combinaciones de A, C y D, y su
   ventana es el máximo de las de sus componentes.
+- **El peor caso de reparto no cambia la clase.** Raft no reparte los liderazgos: un nodo puede
+  liderar casi todos los shards (se ha visto liderar 5–7 de los 8). Si cae, todos esos shards
+  pierden el líder a la vez y eligen otro en paralelo, cada uno en su grupo: la ventana es la de
+  un solo shard, aunque afecte a casi todas las escrituras durante ese tiempo (clase E con 7 shards
+  sin líder en la ejecución de la revisión: failover de 1,1–1,6 s).
 - **Lo que distingue a D de C es solo el tiempo**: la ventana de elección. La seguridad (ninguna
   escritura confirmada perdida, sin dos líderes por término) es la misma en todas las clases
   porque no depende de cuál caiga, sino de que siempre quedan 3 de 5.
@@ -180,7 +182,8 @@ Es coherente con los 1,79 s de la sonda.
 **Repetido en Linux** (el mismo guion, con el transporte ya arreglado; evidencia en
 `experiments/results/f2/f2-rj09-pair-linux/`): `docker kill` de `n3` (líder de `s3`) y de `n5`;
 pre-voto a 0,97 s, líder nuevo (`n1`, término 2) a 1,15 s, hueco de escrituras de la sonda de
-1,70 s, y el cliente con los 5 gateways vuelve a escribir a 1,53 s: los 5,46 s de la ejecución en
+1,70 s, y el cliente con los 5 gateways vuelve a escribir a 1,32 s (un hueco de 1,53 s desde su
+última escritura antes del fallo): los 5,46 s de la ejecución en
 Windows eran el rechazo lento de las conexiones a los gateways muertos, no el sistema. Los
 gateways vivos ven a los nodos reiniciados ~1,2 s después de su `docker start`. Checker: 0
 violaciones (537 escrituras confirmadas, 517 lecturas finales).

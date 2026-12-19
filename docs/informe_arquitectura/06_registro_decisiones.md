@@ -1,11 +1,10 @@
 # Registro de decisiones
 
-> ✅ **Completo (R-19).** **Qué pide la metodología:** una tabla compacta que demuestre que las
-> abstracciones de Ray se retiraron **deliberadamente**, y no que se sustituyó Ray por una
-> colección aleatoria de tecnologías. Las 17 decisiones arquitectónicas que enumera la
-> metodología tienen su fila (§A.1); las que no necesitan un mecanismo propio lo justifican en
-> §A.2. Detalle de cada decisión en [`../00_introduccion.md`](../00_introduccion.md) §5 (Dnn) y
-> evidencia en las fichas (§3) y en §5.
+Una tabla compacta que muestra que las abstracciones de Ray se retiraron **deliberadamente**, y
+no que se sustituyó Ray por una colección aleatoria de tecnologías. Las 17 decisiones
+arquitectónicas que enumera la metodología tienen su fila (§A.1); las que no necesitan un
+mecanismo propio lo justifican en §A.2. Detalle de cada decisión en
+[`../00_introduccion.md`](../00_introduccion.md) §5 (Dnn) y evidencia en las fichas (§3) y en §5.
 
 ## A.1 Tabla de decisiones
 
@@ -23,7 +22,7 @@ Las filas marcadas con ★ son las 17 decisiones de la metodología, en su orden
 | ★ Consistencia | 3 niveles sobre primario/backups | Solo lineal / solo eventual / niveles elegibles | `eventual`, `read_your_writes` y `strong` (ReadIndex) por petición; sin snapshot global entre shards (D08) | Cada nivel dice qué historias puede ver el cliente; solo paga coordinación quien la pide |
 | ★ Reintentos y duplicados | Ninguno automático (`max_restarts = 0`); reintentos del SDK | Idempotencia natural / dedup / no reintentar | `request_id` obligatorio y tabla de dedup dentro del estado replicado (D07) | Reintentar es seguro también tras un cambio de líder; una escritura que entra dos veces al log se aplica una vez |
 | ★ Detección de fallos | `RayActorError` y reinicio del actor | Heartbeats + leases / timeout de elección / detector externo | Timeout de elección aleatorio en cada grupo (1–2 s) con pre-voto; *check quorum* en el líder; en el gateway, sospecha local por timeouts que solo cambia el enrutamiento (D11, C3) | Un timeout es sospecha, no certeza: nunca borra estado y la seguridad no depende de acertar |
-| ★ Partición | No aplicaba | Ambos lados escriben (y reconcilian) / solo la mayoría | Solo el lado con mayoría de cada shard confirma; la minoría sirve `eventual` sin límite de tiempo (REQ-7.6, C4-2) | Las escrituras priorizan consistencia; las lecturas, disponibilidad con su posición declarada |
+| ★ Partición | No aplicaba | Ambos lados escriben (y reconcilian) / solo la mayoría | Solo el lado con mayoría de cada shard confirma; la minoría sirve `eventual` sin límite de tiempo (C4-2) | Las escrituras priorizan consistencia; las lecturas, disponibilidad con su posición declarada |
 | ★ Recuperación | Reinicio del actor **vacío**, marcado "no listo" | Reconstruir de otra réplica / snapshot / log local | Cargar el log local, ponerse al día con el líder por `AppendEntries` y no servir hasta estar "lista" (D10) | Medido: 2,5 s con 132 000 entradas. Un log corrupto deja la réplica caída: arrancar vacía no es seguro |
 | ★ Reconciliación | No aplicaba (primario fijo) | Anti-entropía / read-repair / truncado por log | Comprobación de `prev_log_index/term` y truncado de las entradas no confirmadas del líder viejo (D05) | Log Matching lo garantiza; evidencia `raft.truncated` |
 | ★ Scheduling / placement | Placement groups `STRICT_SPREAD` y recursos lógicos | Dinámico / estático | Estático: cada nodo aloja una réplica de cada shard (A1) | El problema no necesita mover trabajo; ver §A.2 |
@@ -35,10 +34,22 @@ Las filas marcadas con ★ son las 17 decisiones de la metodología, en su orden
 | Lecturas `strong` | Solo el primario | Lease de líder / ReadIndex / pasar por el log | ReadIndex tras la no-op del término | No depende de relojes, a diferencia de un lease |
 | Error de disco | No aplicaba | Seguir vivo rechazando / detener el proceso | Detener el proceso (salida 70): es un crash más (C4-1) | Tras un `fsync` fallido no se sabe qué hay en disco; seguir es el error "fsyncgate" |
 | Compactación del log | No aplicaba | Snapshots + `InstallSnapshot` / snapshot local solo para arrancar / sin compactar | Sin compactar y sin snapshot local (A5; J-07 descartada) | A esta escala el log cabe en disco y memoria (≈ 640 MB por nodo con 130 000 escrituras, R-16), y reaplicarlo es rápido: un nodo con 132 000 entradas está listo en 2,5 s. Un snapshot solo acortaría ese arranque, a cambio de un segundo formato durable y más riesgo en la recuperación. Coste: memoria y arranque crecen con la historia |
-| Concurrencia en la réplica | Actor async + `seq` | Locks / copy-on-write / un hilo por réplica | Un hilo de máquina de estados por réplica; el bucle asyncio solo para E/S (D12) | Lecturas coherentes sin locks. Coste medido: las búsquedas de un nodo comparten el GIL (~30–35 búsquedas/s con 100 000 vectores) |
+| Concurrencia en la réplica | Actor async + `seq` | Locks / copy-on-write / un hilo por réplica | Un hilo de máquina de estados por réplica; el bucle asyncio solo para E/S (D12) | Lecturas coherentes sin locks. Coste medido: las búsquedas de un nodo comparten el GIL (con 100 000 vectores, ~27 búsquedas/s sin parciales en el Compose; objetivo declarado 25/s, §1.6) |
 | Degradación de las búsquedas | `asyncio.wait_for` + `ray.cancel` | Esperar / fallar / parcial | Plazo global + timeout por intento + un *hedge* + parcial marcado (D09) | Por encima de la capacidad, las respuestas siguen dentro del plazo y marcadas |
 | Colecciones | Actor `Catalog` cargado de la config | Config estática / catálogo replicado | Config estática (C3) | Sin un grupo de consenso de metadatos; la API ya admite añadirlo |
 | Lenguaje | Python | Python / Go | Python 3.12 (D18) | Dominio numérico, reutilización del núcleo y comparación Ray/nativo con el lenguaje constante |
+
+**Por qué Python y no Go**, la opción normal según la metodología. Los mecanismos distribuidos
+son todos nuestros y están a la vista: el consenso (`src/dvs/native/raft/`), la réplica, la
+persistencia, el seguimiento de líderes, el failover del cliente. Las bibliotecas solo dan
+transporte y formato: `grpcio` mueve mensajes con un plazo, `asyncio` reparte el tiempo de un
+proceso y NumPy calcula distancias; ninguna replica, elige ni decide nada distribuido. Quedarse en
+Python permitió reutilizar el núcleo del shard, el SDK y los tests de la Fase 1, y comparar Ray
+con la versión nativa con el lenguaje fijo. El coste es medido: el índice exacto de un nodo
+calcula sus búsquedas en serie por el GIL, y el clúster da unas 27 búsquedas/s sin parciales con
+100 000 vectores (§1.6, RJ-04); Go habría usado todos los núcleos. No se usa Faiss: el índice es
+NumPy, con distancias calculadas siempre en el mismo orden para que sean idénticas bit a bit en
+todas las réplicas (G9).
 
 ## A.2 Mecanismos que no se implementan, y por qué
 
