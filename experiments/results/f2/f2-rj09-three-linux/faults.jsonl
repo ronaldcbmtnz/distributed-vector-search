@@ -1,0 +1,11 @@
+{"event": "faults_started", "ts": "2026-12-19T13:34:44.003+00:00", "mono": 1115.137050199, "faults": ["node-kill:n3", "node-kill:n5", "node-kill:n4"]}
+{"event": "fault_requested", "ts": "2026-12-19T13:34:44.004+00:00", "mono": 1115.138263612, "fault": "node-kill:n5", "kind": "node-kill", "target": "n5"}
+{"event": "fault_requested", "ts": "2026-12-19T13:34:44.003+00:00", "mono": 1115.13784633, "fault": "node-kill:n3", "kind": "node-kill", "target": "n3"}
+{"event": "fault_requested", "ts": "2026-12-19T13:34:44.005+00:00", "mono": 1115.13954212, "fault": "node-kill:n4", "kind": "node-kill", "target": "n4"}
+{"event": "fault_applied", "ts": "2026-12-19T13:34:44.357+00:00", "mono": 1115.4912616, "fault": "node-kill:n5", "kind": "node-kill", "target": "n5", "container_id": "5cf75fc070c7bdf2162614d5168708079ed56d48ee286d22ee0bf76414860692"}
+{"event": "fault_applied", "ts": "2026-12-19T13:34:44.437+00:00", "mono": 1115.571103484, "fault": "node-kill:n3", "kind": "node-kill", "target": "n3", "container_id": "9911fe96eb973e26ec8efadbe98056d54ae166875bcd036e6c14ab6543a4fdf0"}
+{"event": "fault_applied", "ts": "2026-12-19T13:34:44.483+00:00", "mono": 1115.617331989, "fault": "node-kill:n4", "kind": "node-kill", "target": "n4", "container_id": "7b1fb43b382ca1b6d94f64f45abc9d82fdc7e0c8cfd4a2c8e7f828510b51d9a4"}
+{"event": "fault_recovered", "ts": "2026-12-19T13:34:59.686+00:00", "mono": 1130.819882968, "fault": "node-kill:n4", "kind": "node-kill", "target": "n4", "container_id": "7b1fb43b382ca1b6d94f64f45abc9d82fdc7e0c8cfd4a2c8e7f828510b51d9a4"}
+{"event": "fault_recovered", "ts": "2026-12-19T13:34:59.914+00:00", "mono": 1131.048186067, "fault": "node-kill:n5", "kind": "node-kill", "target": "n5", "container_id": "5cf75fc070c7bdf2162614d5168708079ed56d48ee286d22ee0bf76414860692"}
+{"event": "fault_recovered", "ts": "2026-12-19T13:35:00.160+00:00", "mono": 1131.293901002, "fault": "node-kill:n3", "kind": "node-kill", "target": "n3", "container_id": "9911fe96eb973e26ec8efadbe98056d54ae166875bcd036e6c14ab6543a4fdf0"}
+{"event": "faults_recovered", "ts": "2026-12-19T13:35:05.847+00:00", "mono": 1136.980989062, "faults": ["node-kill:n3", "node-kill:n5", "node-kill:n4"]}

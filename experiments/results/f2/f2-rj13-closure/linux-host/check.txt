@@ -1,0 +1,82 @@
+.venv/bin/python -m ruff check .
+All checks passed!
+.venv/bin/python -m mypy
+Success: no issues found in 42 source files
+.venv/bin/python -m pytest
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: /home/ronald/Proyecto SD/distributed-vector-search
+configfile: pyproject.toml
+testpaths: tests/unit
+plugins: asyncio-1.5.0, platformdirs-4.14.8, hypothesis-6.170.17, anyio-4.16.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collected 793 items
+
+tests/unit/api/test_api.py .................................             [  4%]
+tests/unit/coordinator/test_routing.py .......                           [  5%]
+tests/unit/coordinator/test_scatter_gather.py ...............            [  6%]
+tests/unit/coordinator/test_writes_backend.py ..........                 [  8%]
+tests/unit/core/test_filters.py ......................                   [ 10%]
+tests/unit/core/test_hashing.py .....                                    [ 11%]
+tests/unit/core/test_merge.py ....                                       [ 12%]
+tests/unit/core/test_replication.py ..................                   [ 14%]
+tests/unit/core/test_shard_core.py ..............                        [ 16%]
+tests/unit/core/test_validation.py ................................      [ 20%]
+tests/unit/core/test_vector_store.py ......                              [ 20%]
+tests/unit/native/codec/test_codec.py .................................. [ 25%]
+.............                                                            [ 26%]
+tests/unit/native/leaders/test_leaders.py .........                      [ 27%]
+tests/unit/native/node/test_node_grpc.py ...............                 [ 29%]
+tests/unit/native/node/test_node_main.py ...                             [ 30%]
+tests/unit/native/node/test_replica_reads.py ..........                  [ 31%]
+tests/unit/native/node/test_replica_runtime.py ................          [ 33%]
+tests/unit/native/node/test_replica_writes.py ..............             [ 35%]
+tests/unit/native/persistence/test_file_store.py ....................... [ 38%]
+                                                                         [ 38%]
+tests/unit/native/raft/test_driver_hooks.py ............................ [ 41%]
+.....                                                                    [ 42%]
+tests/unit/native/raft/test_election.py .............                    [ 44%]
+tests/unit/native/raft/test_foundations.py ...........................   [ 47%]
+tests/unit/native/raft/test_fuzz.py ....................                 [ 49%]
+tests/unit/native/raft/test_liveness.py ....                             [ 50%]
+tests/unit/native/raft/test_mutations.py ......                          [ 51%]
+tests/unit/native/raft/test_prevote_checkquorum.py .........             [ 52%]
+tests/unit/native/raft/test_proposals.py .........                       [ 53%]
+tests/unit/native/raft/test_read_index.py .......                        [ 54%]
+tests/unit/native/raft/test_replication.py ...........                   [ 55%]
+tests/unit/native/raft/test_scenarios.py .........................       [ 58%]
+tests/unit/native/test_gateway.py ........                               [ 59%]
+tests/unit/native/test_gateway_failover.py ..                            [ 60%]
+tests/unit/native/test_history_end_to_end.py .                           [ 60%]
+tests/unit/native/test_native_deploy.py ...............                  [ 62%]
+tests/unit/native/test_no_ray_needed.py .                                [ 62%]
+tests/unit/native/test_proto.py ......                                   [ 63%]
+tests/unit/native/transport/test_grpc_transport.py ..................    [ 65%]
+tests/unit/test_analysis_windows.py ........                             [ 66%]
+tests/unit/test_build_report.py ....                                     [ 66%]
+tests/unit/test_client.py .............                                  [ 68%]
+tests/unit/test_client_failover.py .......................               [ 71%]
+tests/unit/test_client_load.py ...                                       [ 71%]
+tests/unit/test_client_outcomes.py .......                               [ 72%]
+tests/unit/test_client_stub.py .                                         [ 72%]
+tests/unit/test_config.py ...............                                [ 74%]
+tests/unit/test_config_native.py ...............................         [ 78%]
+tests/unit/test_data_gen.py .............                                [ 80%]
+tests/unit/test_experiments.py .............................             [ 83%]
+tests/unit/test_fake_cluster.py ................                         [ 85%]
+tests/unit/test_faults_native.py ....................................... [ 90%]
+.                                                                        [ 90%]
+tests/unit/test_fsync_cost.py ..                                         [ 91%]
+tests/unit/test_history_checker.py .........................             [ 94%]
+tests/unit/test_native_status.py ...                                     [ 94%]
+tests/unit/test_rj04_calibration.py ........                             [ 95%]
+tests/unit/test_rj09_pair_trace.py .....                                 [ 96%]
+tests/unit/test_rj_analysis.py ...                                       [ 96%]
+tests/unit/test_runner_native.py .................                       [ 98%]
+tests/unit/test_runner_snapshots.py .                                    [ 98%]
+tests/unit/test_scaffold.py ..                                           [ 99%]
+tests/unit/test_sdk_writers.py ..                                        [ 99%]
+tests/unit/test_stub_server.py ....                                      [100%]
+
+============================= 793 passed in 46.23s =============================
+exit=0

@@ -113,6 +113,10 @@ partición con `DROP` y TCP retransmitía tarde (`raft.peer_recovered` 11 s desp
   estaban listas a 1,5 s del `docker start` (`replica.ready` en su log) y los líderes ya le
   replicaban. La misma variabilidad estaba en las tandas anteriores (0,1–7,4 s) y no afecta al
   cliente (búsquedas con cobertura completa); el dato de recuperación de RJ-06 sale de los logs
-  del storage. Queda para la Fase 3.
+  del storage. **Causa encontrada después, en RJ-09:** gRPC solo vuelve a resolver el nombre de
+  un nodo cada 30 s, así que un canal hacia un nodo que volvió con otra IP seguía probando la
+  vieja; desde RJ-09 los canales la resuelven como mucho cada 1 s
+  (`grpc.dns_min_time_between_resolutions_ms`, `src/dvs/native/transport.py`). Estas 12
+  ejecuciones son anteriores a ese arreglo.
 - La clase P se probó con dos particiones 2|3 concretas; particiones asimétricas o en varias
   piezas no se ejecutaron (el inyector las admite).
