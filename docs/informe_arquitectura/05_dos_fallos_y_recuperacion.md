@@ -177,6 +177,14 @@ un resultado incompleto sin marcarlo.
 En Linux, la clase E con 8 clientes (RJ-05, §5.2) dio un failover visto por el cliente de 1,6-1,9 s.
 Es coherente con los 1,79 s de la sonda.
 
+**Repetido en Linux** (el mismo guion, con el transporte ya arreglado; evidencia en
+`experiments/results/f2/f2-rj09-pair-linux/`): `docker kill` de `n3` (líder de `s3`) y de `n5`;
+pre-voto a 0,97 s, líder nuevo (`n1`, término 2) a 1,15 s, hueco de escrituras de la sonda de
+1,70 s, y el cliente con los 5 gateways vuelve a escribir a 1,53 s: los 5,46 s de la ejecución en
+Windows eran el rechazo lento de las conexiones a los gateways muertos, no el sistema. Los
+gateways vivos ven a los nodos reiniciados ~1,2 s después de su `docker start`. Checker: 0
+violaciones (537 escrituras confirmadas, 517 lecturas finales).
+
 ## 5.4 Cómo se comprueba
 
 La propiedad prometida tiene tres partes, y cada una se mide:
@@ -230,7 +238,11 @@ disponibilidad marcada para las lecturas (D05 para las escrituras, D09 para las 
 | 19,91-19,99 s | Primera escritura comprometida; la sonda vuelve a escribir |
 | 20,71 s | Todas las réplicas, listas |
 
-Checker: **0 violaciones**, con 633 lecturas finales. Más allá de la garantía, el sistema deja de
+Checker: **0 violaciones**, con 633 lecturas finales. Repetido en Linux
+(`experiments/results/f2/f2-rj09-three-linux/`, caen `n3`, `n5` y `n4`): ninguna escritura confirmada en 17,6 s (175
+respuestas 503 de la sonda), 66 de 66 búsquedas completas mientras las escrituras fallaban, líder
+nuevo de `s3` en el término 2 a 17,53 s (2,0 s después del primer `docker start`) y 0 violaciones.
+Más allá de la garantía, el sistema deja de
 aceptar escrituras, pero no corrompe nada ni pierde nada que hubiera confirmado. Las búsquedas
 siguen sirviéndose y declaran lo que no pueden garantizar. En cuanto vuelve una mayoría, se
 recupera solo.

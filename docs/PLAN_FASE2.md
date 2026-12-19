@@ -1327,6 +1327,9 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
       sondeo solo se para si se cancela su tarea;
     - gRPC solo re-resolvía el DNS cada 30 s: el líder tardó ~9 s en ver nodos reiniciados con
       otra IP. `grpc.dns_min_time_between_resolutions_ms` = 1000 en `CHANNEL_OPTIONS`; repetido: < 0,6 s.
+  - Repetido en Linux por Ronald en la revisión (`f2-rj09-pair-linux`, `f2-rj09-three-linux`): par
+    con hueco de la sonda de 1,70 s y el cliente con los 5 gateways de vuelta a 1,53 s (el 5,46 s
+    era de Windows); tres nodos con 66/66 búsquedas completas y 0 violaciones en los dos.
 - [x] **RJ-10** ★ — **Revisión cruzada** (antiguo T236): cada uno revisa las secciones del otro.
   Cada afirmación debe apuntar a un test, un experimento o una línea de código. Además: el
   checklist de [`informe_arquitectura/README.md`](informe_arquitectura/README.md), el aviso de
@@ -1364,7 +1367,7 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
 
 ### 7.4 Cierre de la fase
 
-- [x] **RJ-12** ★ — **Ensayo cruzado:** cada uno explica y **modifica** una pieza pequeña del otro
+- [ ] **RJ-12** ★ — **Ensayo cruzado:** cada uno explica y **modifica** una pieza pequeña del otro
   (p. ej. Josué cambia el rango de elección y predice el efecto; Ronald añade un tipo de fallo al
   inyector). Se registra en `fase3_verificacion/04_preparacion_defensa.md` §Ensayos.
   - Hecha la parte de Josué (2026-12-18): cambió el rango de elección del núcleo Raft de Ronald a
@@ -1386,6 +1389,9 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
       vivo (el plazo del cliente tiene que superar el de escritura más la cola);
     - no evaluable en Docker Desktop: las búsquedas (parciales ya antes del fallo); hubo elecciones
       durante la carga por la concentración de líderes en `n1`. Queda repetirlo en Linux.
+  - Falta la parte de Ronald: modificar **él mismo** una pieza pequeña de Josué, predecir el efecto
+    por escrito y medirlo (la de `proc-pause` la escribió Josué: Ronald la revisa, pero no cuenta
+    como su ensayo).
 
 - [ ] **RJ-13** — **Cierre de la Fase 2:** `make check`, `make test-native`, contrato contra F1 y
   F2, tag `v2-native`, `.sdd/README.md` al día. La Fase 3 (campaña completa, análisis de
@@ -1398,8 +1404,11 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
       pasan y 2 se saltan en cada uno (los de resultados parciales, que necesitan un shard caído
       preparado: los cubrieron RJ-03 en F2 y la campaña de F1);
     - `.sdd/README.md` al día.
-  - Falta: `make check` y `make test-native` en la máquina Linux de Ronald, y (tras fusionar en
-    `main`) el tag `v2-native` sobre ese commit.
+  - Hecho en la máquina Linux de Ronald (2026-12-19, sobre `main` tras fusionar este trabajo;
+    `experiments/results/f2/f2-rj13-closure/linux-host/`): `make check` (793), `make test-native`
+    (7/7), `make test-integration` de F1 (19), `make test-raft-long` (500 semillas) y el contrato
+    sin cambios contra los 5 gateways nativos (8 pasan y 2 se saltan en cada uno).
+  - Falta: el tag `v2-native` sobre el commit de `main` que se entrega.
 
 ---
 

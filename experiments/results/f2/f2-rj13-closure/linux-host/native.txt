@@ -1,0 +1,14 @@
+.venv/bin/python -m pytest tests/integration/native -m native
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: /home/ronald/Proyecto SD/distributed-vector-search
+configfile: pyproject.toml
+plugins: asyncio-1.5.0, platformdirs-4.14.8, hypothesis-6.170.17, anyio-4.16.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collected 7 items
+
+tests/integration/native/test_crash_recovery.py .                        [ 14%]
+tests/integration/native/test_five_processes.py ......                   [100%]
+
+============================== 7 passed in 15.38s ==============================
+exit=0

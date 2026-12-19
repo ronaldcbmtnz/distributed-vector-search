@@ -24,7 +24,7 @@ Cada entrega se formaliza abriendo un **issue en GitHub** con:
 | [`00_introduccion.md`](00_introduccion.md) | **Empezar aquí.** El problema, qué lo hace difícil y por qué elegimos cada pieza del diseño. |
 | [`interfaces_internas.md`](interfaces_internas.md) | Acuerdos técnicos entre las piezas del repositorio: claves de prueba, arranque, ganchos de fallos, formatos de datos, logs, métricas y estructura de los experimentos. |
 | [`fase1_ray/`](fase1_ray/README.md) | Contrato de API, arquitectura con Ray, mapa de dependencias del middleware y experimento inicial. |
-| [`informe_arquitectura/`](informe_arquitectura/README.md) | Informe de la arquitectura nativa, según el modelo de la metodología (5 secciones) + registro de decisiones. |
+| [`informe_arquitectura/`](informe_arquitectura/README.md) | Informe de la arquitectura nativa, según el modelo de la metodología (5 secciones) + registro de decisiones y referencias; unido en [`informe_completo.md`](informe_arquitectura/informe_completo.md) para la entrega. |
 | [`fase3_verificacion/`](fase3_verificacion/README.md) | Campaña de fallos y carga, análisis de garantías, comparación Ray/nativo y preparación de la defensa. |
 
 ## Equipo

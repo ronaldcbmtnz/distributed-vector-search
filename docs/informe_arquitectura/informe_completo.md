@@ -671,7 +671,7 @@ paraba y el gateway solo aprendía líderes por las pistas `not_leader`.
 | **Salidas** | Las respuestas de A3/A4 a cada RPC. Hacia los pares: las peticiones de consenso de sus réplicas (`GrpcPeerBus`). Logs JSON con los eventos de A8. Códigos de salida: 0 (SIGTERM), 2 (configuración inválida o `node_id` desconocido), 3 (log corrupto), 70 (error de disco en marcha). |
 | **Estado que posee** | Volátil: la `incarnation` (UUID nuevo en cada arranque), los ganchos de fallos activos y los canales gRPC. Durable, a través de sus réplicas: `<data_dir>/s{shard}/raft.log` y `hardstate.json` (A1), uno por shard. No es autoritativo sobre nada por sí mismo: cada réplica lo es solo de su copia, y lo confirmado lo decide el grupo Raft de cada shard. |
 | **Dependencias** | Configuración estática (A2), disco local (A5, `FileLogStore`), red hacia los otros 4 nodos. |
-| **Protocolo** | gRPC (A3), un canal reutilizado por par. Plazos: cada RPC de consenso, `raft.rpc_timeout_ms` (500 ms); cada llamada recibida trabaja dentro del plazo que trae el cliente menos un margen (10 %, como mucho 50 ms) para que la respuesta llegue antes de que venza (`server.budget`); una escritura respeta además el plazo del líder (`WriteRequest.timeout_ms`). Todos los mensajes llevan `version = 1`. Los canales llevan keepalive HTTP/2 (ping cada 1 s; el servidor lo admite): sin él, tras reparar una partición la conexión TCP abierta tardaba hasta 11 s en volver a transmitir (RJ-07). Cada llamada nombra su nodo destino (cabecera gRPC `dvs-to`): el nodo que no es ese destino la rechaza sin efecto y quien llama rehace el canal. Los canales vuelven a resolver el nombre del par como mucho cada 1 s: con el valor de gRPC (30 s), el líder tardó ~9 s en ver a nodos reiniciados con otra IP (RJ-09). Sin esto, cuando Docker dio a un contenedor reiniciado la IP vieja de otro nodo, el líder contó la respuesta de n1 como de n2 (§3.4). |
+| **Protocolo** | gRPC (A3), un canal reutilizado por par. Plazos: cada RPC de consenso, `raft.rpc_timeout_ms` (500 ms); cada llamada recibida trabaja dentro del plazo que trae el cliente menos un margen (10 %, como mucho 50 ms) para que la respuesta llegue antes de que venza (`server.budget`); una escritura respeta además el plazo del líder (`WriteRequest.timeout_ms`). Todos los mensajes llevan `version = 1`. Los canales llevan keepalive HTTP/2 (ping cada 1 s; el servidor lo admite): sin él, tras reparar una partición la conexión TCP abierta tardaba hasta 11 s en volver a transmitir (RJ-07). Cada llamada nombra su nodo destino (cabecera gRPC `dvs-to`): el nodo que no es ese destino la rechaza sin efecto y quien llama rehace el canal. Sin esto, cuando Docker dio a un contenedor reiniciado la IP vieja de otro nodo, el líder contó la respuesta de n1 como de n2 (§3.4). Además, los canales vuelven a resolver el nombre del par como mucho cada 1 s: con el valor de gRPC (30 s), el líder tardó ~9 s en ver a nodos reiniciados con otra IP (RJ-09). |
 
 **Cómo toma decisiones:**
 - **Traducción de A4.** La réplica decide cada caso y el servidor solo lo convierte en gRPC
@@ -1312,6 +1312,14 @@ un resultado incompleto sin marcarlo.
 En Linux, la clase E con 8 clientes (RJ-05, §5.2) dio un failover visto por el cliente de 1,6-1,9 s.
 Es coherente con los 1,79 s de la sonda.
 
+**Repetido en Linux** (el mismo guion, con el transporte ya arreglado; evidencia en
+`experiments/results/f2/f2-rj09-pair-linux/`): `docker kill` de `n3` (líder de `s3`) y de `n5`;
+pre-voto a 0,97 s, líder nuevo (`n1`, término 2) a 1,15 s, hueco de escrituras de la sonda de
+1,70 s, y el cliente con los 5 gateways vuelve a escribir a 1,53 s: los 5,46 s de la ejecución en
+Windows eran el rechazo lento de las conexiones a los gateways muertos, no el sistema. Los
+gateways vivos ven a los nodos reiniciados ~1,2 s después de su `docker start`. Checker: 0
+violaciones (537 escrituras confirmadas, 517 lecturas finales).
+
 ## 5.4 Cómo se comprueba
 
 La propiedad prometida tiene tres partes, y cada una se mide:
@@ -1365,7 +1373,11 @@ disponibilidad marcada para las lecturas (D05 para las escrituras, D09 para las 
 | 19,91-19,99 s | Primera escritura comprometida; la sonda vuelve a escribir |
 | 20,71 s | Todas las réplicas, listas |
 
-Checker: **0 violaciones**, con 633 lecturas finales. Más allá de la garantía, el sistema deja de
+Checker: **0 violaciones**, con 633 lecturas finales. Repetido en Linux
+(`experiments/results/f2/f2-rj09-three-linux/`, caen `n3`, `n5` y `n4`): ninguna escritura confirmada en 17,6 s (175
+respuestas 503 de la sonda), 66 de 66 búsquedas completas mientras las escrituras fallaban, líder
+nuevo de `s3` en el término 2 a 17,53 s (2,0 s después del primer `docker start`) y 0 violaciones.
+Más allá de la garantía, el sistema deja de
 aceptar escrituras, pero no corrompe nada ni pierde nada que hubiera confirmado. Las búsquedas
 siguen sirviéndose y declaran lo que no pueden garantizar. En cuanto vuelve una mayoría, se
 recupera solo.

@@ -1,0 +1,196 @@
+{
+  "shard": 3,
+  "leader_before": "n3",
+  "victims": [
+    "n3",
+    "n5",
+    "n4"
+  ],
+  "beyond_tolerance": true,
+  "clock_offset_s": 0.0172,
+  "clock_offset_uncertainty_s": 0.0198,
+  "pairs": 137,
+  "probe_gateway": "http://127.0.0.1:8081",
+  "probe_period_s": 0.1,
+  "period_s": 0.25,
+  "down_s": 15.0,
+  "injector_exit": 0,
+  "timeline": {
+    "t1_utc": "2026-12-19T13:34:44.158+00:00",
+    "kill_source": "docker kill events (SIGKILL)",
+    "kills_s": [
+      0.0,
+      0.006,
+      0.006
+    ],
+    "torn_down_s": [
+      0.198,
+      0.279,
+      0.324
+    ],
+    "restarts_s": [
+      15.525,
+      15.754,
+      15.997
+    ],
+    "last_write_ok_before_kill_s": -0.233,
+    "pre_vote_s": 1.097,
+    "election_s": 17.528,
+    "leader_elected": {
+      "s": 17.532,
+      "node": "n2",
+      "term": 2
+    },
+    "gateways_learned_s": [
+      [
+        "n1",
+        17.578
+      ],
+      [
+        "n2",
+        17.549
+      ],
+      [
+        "n3",
+        17.626
+      ],
+      [
+        "n4",
+        17.896
+      ],
+      [
+        "n5",
+        18.001
+      ]
+    ],
+    "first_write_failed": {
+      "started_s": 0.252,
+      "status": "transport_error",
+      "attempts": [
+        [
+          "http://127.0.0.1:8082",
+          "unavailable"
+        ],
+        [
+          "http://127.0.0.1:8083",
+          "connect_error"
+        ],
+        [
+          "http://127.0.0.1:8084",
+          "connect_error"
+        ],
+        [
+          "http://127.0.0.1:8085",
+          "connect_error"
+        ]
+      ]
+    },
+    "first_write_ok_again": {
+      "started_s": 17.393,
+      "answered_s": 17.604,
+      "ms": 211.1,
+      "attempts": [
+        [
+          "http://127.0.0.1:8082",
+          "unavailable"
+        ],
+        [
+          "http://127.0.0.1:8081",
+          "unavailable"
+        ],
+        [
+          "http://127.0.0.1:8082",
+          "unavailable"
+        ]
+      ]
+    },
+    "client_write_gap_s": 17.837,
+    "first_commit_in_shard": {
+      "s": 17.584,
+      "node": "n2",
+      "term": 2,
+      "seq": 130
+    },
+    "probe": {
+      "writes": 349,
+      "last_ok_before_kill_s": -0.094,
+      "first_failed_s": 0.096,
+      "first_ok_again_s": 17.637,
+      "gap_s": 17.731,
+      "failed_by_status": {
+        "unavailable": 175
+      }
+    },
+    "writes_in_window": {
+      "total": 105,
+      "ok": 39,
+      "failed_by_status": {
+        "transport_error": 4,
+        "unavailable": 62
+      },
+      "unknown_outcome": 0
+    },
+    "reads_while_writes_fail": {
+      "tried": 66,
+      "answered": 66,
+      "partial": 0,
+      "min_coverage": 1.0,
+      "missing_reasons": {},
+      "shard_s_status": {
+        "ok": 66
+      },
+      "errors": {}
+    },
+    "searches_in_window": {
+      "answered": 105,
+      "partial": 0,
+      "found_own_write": 39,
+      "own_token": 39
+    },
+    "storage_restarted": {
+      "n3": {
+        "s": 16.803,
+        "recovered_entries": 164,
+        "recovery_ms": 12.1
+      },
+      "n5": {
+        "s": 16.496,
+        "recovered_entries": 164,
+        "recovery_ms": 13.8
+      },
+      "n4": {
+        "s": 16.357,
+        "recovered_entries": 164,
+        "recovery_ms": 16.9
+      }
+    },
+    "replicas_ready_again": 24,
+    "all_ready_s": 17.738
+  },
+  "checker": {
+    "writes": {
+      "ok": 285,
+      "timeout": 241
+    },
+    "reads": {
+      "eventual": 0,
+      "read_your_writes": 0,
+      "strong": 486,
+      "final": 486,
+      "failed": 0,
+      "unchecked": 0
+    },
+    "violations": {
+      "lost_write": 0,
+      "stale_strong_read": 0,
+      "read_your_writes": 0,
+      "resurrection": 0,
+      "phantom": 0,
+      "duplicate_applied": 0,
+      "token_collision": 0,
+      "mixed": 0
+    },
+    "total_violations": 0,
+    "ok": true
+  }
+}
