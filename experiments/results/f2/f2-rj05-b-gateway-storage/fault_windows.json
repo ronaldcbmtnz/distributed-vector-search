@@ -1,33 +1,33 @@
 {
-  "fault_applied_mono": 1473.417891386,
-  "fault_recovered_mono": 1484.374151503,
+  "fault_applied_mono": 5160.666691659,
+  "fault_recovered_mono": 5170.715461577,
   "before": {
-    "ops": 516,
+    "ops": 587,
     "errors": 0,
     "partial": 0,
-    "searches": 194,
-    "writes": 322,
-    "p50_ms": 34.0367105,
-    "p99_ms": 251.2695559
+    "searches": 236,
+    "writes": 351,
+    "p50_ms": 33.791038,
+    "p99_ms": 74.40827749999997
   },
   "during": {
-    "ops": 1590,
-    "errors": 13,
-    "partial": 23,
-    "searches": 642,
-    "writes": 948,
-    "p50_ms": 36.654101499999996,
-    "p99_ms": 566.4584904399997
+    "ops": 2377,
+    "errors": 26,
+    "partial": 0,
+    "searches": 933,
+    "writes": 1444,
+    "p50_ms": 33.545241,
+    "p99_ms": 102.37695415999941
   },
   "after": {
-    "ops": 1894,
+    "ops": 1036,
     "errors": 0,
-    "partial": 31,
-    "searches": 1164,
-    "writes": 730,
-    "p50_ms": 37.781988999999996,
-    "p99_ms": 450.3686318999993
+    "partial": 0,
+    "searches": 831,
+    "writes": 205,
+    "p50_ms": 34.037634,
+    "p99_ms": 76.11217905000012
   },
-  "fault_applied_s": 2.224,
-  "fault_recovered_s": 13.18
+  "fault_applied_s": 2.266,
+  "fault_recovered_s": 12.315
 }

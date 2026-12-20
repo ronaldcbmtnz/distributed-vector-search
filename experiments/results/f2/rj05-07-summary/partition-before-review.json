@@ -1,0 +1,300 @@
+[
+  {
+    "run": "f2-rj07-partition-a",
+    "partition": "n1,n2|n3,n4,n5",
+    "held_s": 15.39,
+    "minority": [
+      "n1",
+      "n2"
+    ],
+    "leaders_isolated": [
+      0,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "minority_commits_after_2s": 0,
+    "writes_through_minority_after_2s": {
+      "writes": 1,
+      "confirmed": 1,
+      "not_confirmed": {}
+    },
+    "confirmed_by_minority_before_heal": 0,
+    "step_downs_check_quorum": [
+      {
+        "shard": 6,
+        "node": "n1",
+        "at_s": 0.781
+      },
+      {
+        "shard": 5,
+        "node": "n2",
+        "at_s": 0.843
+      },
+      {
+        "shard": 7,
+        "node": "n1",
+        "at_s": 0.881
+      },
+      {
+        "shard": 0,
+        "node": "n1",
+        "at_s": 0.944
+      },
+      {
+        "shard": 3,
+        "node": "n1",
+        "at_s": 0.945
+      },
+      {
+        "shard": 4,
+        "node": "n1",
+        "at_s": 1.132
+      },
+      {
+        "shard": 2,
+        "node": "n1",
+        "at_s": 1.382
+      }
+    ],
+    "majority_new_leaders": [
+      {
+        "shard": 6,
+        "node": "n4",
+        "term": 2,
+        "at_s": 0.857
+      },
+      {
+        "shard": 2,
+        "node": "n3",
+        "term": 2,
+        "at_s": 0.867
+      },
+      {
+        "shard": 4,
+        "node": "n3",
+        "term": 2,
+        "at_s": 0.925
+      },
+      {
+        "shard": 5,
+        "node": "n3",
+        "term": 2,
+        "at_s": 0.926
+      },
+      {
+        "shard": 3,
+        "node": "n4",
+        "term": 2,
+        "at_s": 0.957
+      },
+      {
+        "shard": 0,
+        "node": "n4",
+        "term": 2,
+        "at_s": 1.064
+      },
+      {
+        "shard": 7,
+        "node": "n5",
+        "term": 2,
+        "at_s": 1.097
+      }
+    ],
+    "minority_pre_votes": 152,
+    "minority_elections": 0,
+    "searches_through_minority_after_2s": {
+      "searches": 410,
+      "answered": 410,
+      "complete": 410,
+      "partial": 0,
+      "min_coverage": 1.0,
+      "mean_coverage": 1.0,
+      "errors": {}
+    },
+    "probe_strong_gets": {
+      "error/503": 152
+    },
+    "probe_eventual_gets": {
+      "ok/200": 152
+    },
+    "truncated_after_heal": [
+      {
+        "shard": 2,
+        "node": "n2",
+        "from_index": 700,
+        "at_s": 15.488
+      },
+      {
+        "shard": 4,
+        "node": "n1",
+        "from_index": 692,
+        "at_s": 15.664
+      },
+      {
+        "shard": 2,
+        "node": "n1",
+        "from_index": 700,
+        "at_s": 15.664
+      },
+      {
+        "shard": 3,
+        "node": "n2",
+        "from_index": 646,
+        "at_s": 15.796
+      }
+    ],
+    "elections_after_heal": 0,
+    "pre_votes_after_heal": 3,
+    "checker_ok": true,
+    "violations": 0,
+    "lost": 0,
+    "failover_s_max": 1.791
+  },
+  {
+    "run": "f2-rj07-partition-b",
+    "partition": "n4,n5|n1,n2,n3",
+    "held_s": 15.41,
+    "minority": [
+      "n4",
+      "n5"
+    ],
+    "leaders_isolated": [
+      0,
+      2,
+      4,
+      7
+    ],
+    "minority_commits_after_2s": 0,
+    "writes_through_minority_after_2s": {
+      "writes": 0,
+      "confirmed": 0,
+      "not_confirmed": {}
+    },
+    "confirmed_by_minority_before_heal": 0,
+    "step_downs_check_quorum": [
+      {
+        "shard": 4,
+        "node": "n5",
+        "at_s": 1.351
+      },
+      {
+        "shard": 0,
+        "node": "n4",
+        "at_s": 1.382
+      },
+      {
+        "shard": 2,
+        "node": "n5",
+        "at_s": 1.4
+      },
+      {
+        "shard": 7,
+        "node": "n5",
+        "at_s": 1.7
+      }
+    ],
+    "majority_new_leaders": [
+      {
+        "shard": 0,
+        "node": "n2",
+        "term": 2,
+        "at_s": 0.868
+      },
+      {
+        "shard": 7,
+        "node": "n3",
+        "term": 2,
+        "at_s": 1.012
+      },
+      {
+        "shard": 2,
+        "node": "n3",
+        "term": 2,
+        "at_s": 1.448
+      },
+      {
+        "shard": 4,
+        "node": "n2",
+        "term": 2,
+        "at_s": 1.609
+      }
+    ],
+    "minority_pre_votes": 153,
+    "minority_elections": 0,
+    "searches_through_minority_after_2s": {
+      "searches": 416,
+      "answered": 416,
+      "complete": 416,
+      "partial": 0,
+      "min_coverage": 1.0,
+      "mean_coverage": 1.0,
+      "errors": {}
+    },
+    "probe_strong_gets": {
+      "error/503": 144
+    },
+    "probe_eventual_gets": {
+      "ok/200": 144
+    },
+    "truncated_after_heal": [
+      {
+        "shard": 0,
+        "node": "n4",
+        "from_index": 719,
+        "at_s": 15.591
+      },
+      {
+        "shard": 4,
+        "node": "n4",
+        "from_index": 713,
+        "at_s": 15.611
+      },
+      {
+        "shard": 0,
+        "node": "n5",
+        "from_index": 719,
+        "at_s": 15.681
+      },
+      {
+        "shard": 4,
+        "node": "n5",
+        "from_index": 713,
+        "at_s": 15.712
+      },
+      {
+        "shard": 2,
+        "node": "n5",
+        "from_index": 683,
+        "at_s": 15.977
+      },
+      {
+        "shard": 7,
+        "node": "n5",
+        "from_index": 655,
+        "at_s": 15.984
+      },
+      {
+        "shard": 7,
+        "node": "n4",
+        "from_index": 655,
+        "at_s": 16.201
+      },
+      {
+        "shard": 2,
+        "node": "n4",
+        "from_index": 683,
+        "at_s": 16.211
+      }
+    ],
+    "elections_after_heal": 0,
+    "pre_votes_after_heal": 5,
+    "checker_ok": true,
+    "violations": 0,
+    "lost": 0,
+    "failover_s_max": 1.951
+  }
+]
