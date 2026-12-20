@@ -6,66 +6,66 @@
     "n5"
   ],
   "beyond_tolerance": false,
-  "clock_offset_s": 0.0171,
-  "clock_offset_uncertainty_s": 0.0196,
-  "pairs": 147,
+  "clock_offset_s": 0.0176,
+  "clock_offset_uncertainty_s": 0.0199,
+  "pairs": 143,
   "probe_gateway": "http://127.0.0.1:8081",
   "probe_period_s": 0.1,
   "period_s": 0.25,
   "down_s": 15.0,
   "injector_exit": 0,
   "timeline": {
-    "t1_utc": "2026-12-19T13:33:53.710+00:00",
+    "t1_utc": "2026-12-20T13:41:15.057+00:00",
     "kill_source": "docker kill events (SIGKILL)",
     "kills_s": [
       0.0,
-      0.002
+      0.0
     ],
     "torn_down_s": [
-      0.186,
-      0.269
+      0.159,
+      0.223
     ],
     "restarts_s": [
-      15.467,
-      15.685
+      15.333,
+      15.505
     ],
-    "last_write_ok_before_kill_s": -0.212,
-    "pre_vote_s": 0.966,
-    "election_s": 1.141,
+    "last_write_ok_before_kill_s": -0.116,
+    "pre_vote_s": 1.102,
+    "election_s": 1.106,
     "leader_elected": {
-      "s": 1.145,
-      "node": "n1",
+      "s": 1.111,
+      "node": "n4",
       "term": 2
     },
     "gateways_learned_s": [
       [
         "n1",
-        1.554
+        1.564
       ],
       [
         "n2",
-        1.23
+        1.371
       ],
       [
         "n3",
-        16.904
+        16.179
       ],
       [
         "n4",
-        1.309
+        1.396
       ],
       [
         "n5",
-        16.729
+        16.037
       ]
     ],
     "first_write_failed": {
-      "started_s": 0.027,
+      "started_s": 0.127,
       "status": "transport_error",
       "attempts": [
         [
           "http://127.0.0.1:8085",
-          "connection_lost"
+          "connect_error"
         ],
         [
           "http://127.0.0.1:8081",
@@ -82,31 +82,31 @@
       ]
     },
     "first_write_ok_again": {
-      "started_s": 1.304,
-      "answered_s": 1.315,
-      "ms": 10.7,
+      "started_s": 1.419,
+      "answered_s": 1.429,
+      "ms": 10.2,
       "attempts": []
     },
-    "client_write_gap_s": 1.527,
+    "client_write_gap_s": 1.545,
     "first_commit_in_shard": {
-      "s": 1.296,
-      "node": "n1",
+      "s": 1.409,
+      "node": "n4",
       "term": 2,
-      "seq": 129
+      "seq": 127
     },
     "probe": {
-      "writes": 370,
-      "last_ok_before_kill_s": -0.088,
-      "first_failed_s": 0.104,
-      "first_ok_again_s": 1.615,
-      "gap_s": 1.703,
+      "writes": 358,
+      "last_ok_before_kill_s": -0.067,
+      "first_failed_s": 0.027,
+      "first_ok_again_s": 1.638,
+      "gap_s": 1.705,
       "failed_by_status": {
-        "unavailable": 15
+        "unavailable": 16
       }
     },
     "writes_in_window": {
-      "total": 115,
-      "ok": 110,
+      "total": 111,
+      "ok": 106,
       "failed_by_status": {
         "transport_error": 1,
         "unavailable": 4
@@ -125,36 +125,36 @@
       "errors": {}
     },
     "searches_in_window": {
-      "answered": 115,
+      "answered": 111,
       "partial": 0,
-      "found_own_write": 110,
-      "own_token": 110
+      "found_own_write": 106,
+      "own_token": 106
     },
     "storage_restarted": {
       "n3": {
-        "s": 16.418,
-        "recovered_entries": 163,
-        "recovery_ms": 12.1
+        "s": 15.965,
+        "recovered_entries": 161,
+        "recovery_ms": 6.7
       },
       "n5": {
-        "s": 16.238,
-        "recovered_entries": 163,
-        "recovery_ms": 13.5
+        "s": 15.796,
+        "recovered_entries": 161,
+        "recovery_ms": 12.6
       }
     },
     "replicas_ready_again": 16,
-    "all_ready_s": 18.072
+    "all_ready_s": 16.923
   },
   "checker": {
     "writes": {
-      "ok": 537,
-      "timeout": 20
+      "ok": 520,
+      "timeout": 21
     },
     "reads": {
       "eventual": 0,
       "read_your_writes": 0,
-      "strong": 517,
-      "final": 517,
+      "strong": 501,
+      "final": 501,
       "failed": 0,
       "unchecked": 0
     },

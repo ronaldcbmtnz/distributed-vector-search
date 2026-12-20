@@ -6,7 +6,7 @@
 - Fault: `proc-kill:n2/storage, proc-kill:n3/storage`; status: `recovered`.
 - Target kind: `native` (declared by the operator).
 - Target URL: `http://127.0.0.1:8081`.
-- Commit: `669e9b6eb03b8bd495acce262f9a555bca3a6a73-dirty`; seed: `20261125`.
+- Commit: `577212c82a492449e2d731627d30077d0d954256`; seed: `20261125`.
 - Workload: 2000 searches + 2000 upserts; clients=8, top-k=10; dataset=5000 vectors × 128 dimensions.
 
 The target kind is an operator declaration. The contract stub is a single in-memory process and cannot demonstrate shard failures or partial-result resilience.
@@ -18,26 +18,26 @@ The target kind is an operator declaration. The contract stub is a single in-mem
 | Requests | 4000 |
 | Successful operations | 4000 |
 | Errors | 0 (0.00%) |
-| Partial search responses | 0 (0.00%) |
-| search latency p50 (ms) | 39.743 |
-| search latency p95 (ms) | 79.936 |
-| search latency p99 (ms) | 104.532 |
-| upsert latency p50 (ms) | 26.379 |
-| upsert latency p95 (ms) | 68.202 |
-| upsert latency p99 (ms) | 129.123 |
-| Recall@10 vs exact ground truth | 1.000 |
-| Searches over deadline + margin (G8: 300 + 100 ms) | 0 (slowest search 136.689 ms) |
-| Confirmed writes lost (vs surviving replicas) | 0 of 7776 (unverifiable, shard without survivor: 0) |
+| Partial search responses | 18 (0.90%) |
+| search latency p50 (ms) | 40.081 |
+| search latency p95 (ms) | 87.412 |
+| search latency p99 (ms) | 315.249 |
+| upsert latency p50 (ms) | 26.370 |
+| upsert latency p95 (ms) | 67.913 |
+| upsert latency p99 (ms) | 142.161 |
+| Recall@10 vs exact ground truth | 0.992 |
+| Searches over deadline + margin (G8: 300 + 100 ms) | 12 (slowest search 947.361 ms) |
+| Confirmed writes lost (vs surviving replicas) | 0 of 7809 (unverifiable, shard without survivor: 0) |
 
 ## Before / during / after the fault
 
-Fault applied at t=2.232 s and recovered at t=12.279 s (from the first operation; by invocation time). An operation invoked just before `fault_applied` may already be affected: the event is written when the injection command returns.
+Fault applied at t=2.229 s and recovered at t=12.277 s (from the first operation; by invocation time). An operation invoked just before `fault_applied` may already be affected: the event is written when the injection command returns.
 
 | Window | Ops | Searches | Writes | Errors | Partial | p50 (ms) | p99 (ms) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| before | 557 | 219 | 338 | 0 | 0 | 34.494 | 80.833 |
-| during | 2159 | 862 | 1297 | 0 | 0 | 36.624 | 124.076 |
-| after | 1284 | 919 | 365 | 0 | 0 | 37.812 | 93.705 |
+| before | 579 | 234 | 345 | 0 | 0 | 33.041 | 79.483 |
+| during | 1789 | 692 | 1097 | 0 | 8 | 38.238 | 164.077 |
+| after | 1632 | 1074 | 558 | 0 | 10 | 37.706 | 279.678 |
 
 Per-second series: `client/timeline.csv`.
 
@@ -66,20 +66,20 @@ From the moment every fault was in place to the first write that started after i
 
 | Shard | Leader at the fault | Failover (s) | Writes after the fault |
 |---|---|---:|---:|
-| s0 | n1 | 0.017 | 284 |
-| s1 | n5 | 0.108 | 312 |
-| s2 | n5 | 0.076 | 276 |
-| s3 | n4 | 0.085 | 269 |
-| s4 | n5 | 0.084 | 292 |
-| s5 | n1 | 0.067 | 318 |
-| s6 | n4 | 0.109 | 293 |
-| s7 | n1 | 0.063 | 314 |
+| s0 | n1 | 0.032 | 284 |
+| s1 | n1 | 0.235 | 315 |
+| s2 | n4 | 0.123 | 278 |
+| s3 | n1 | 0.235 | 275 |
+| s4 | n4 | 0.13 | 293 |
+| s5 | n1 | 0.024 | 321 |
+| s6 | n5 | 0.116 | 299 |
+| s7 | n1 | 0.042 | 316 |
 
-Maximum: 0.109 s.
+Maximum: 0.235 s.
 
 ### Recovery
 
-- Nodes hit: n2, n3; every replica ready 0.127 s after the recovery started (polled every 0.2 s).
+- Nodes hit: n2, n3; every replica ready 0.126 s after the recovery started (polled every 0.2 s).
 
 ### Raft and replica events
 
@@ -97,5 +97,5 @@ Step-downs by reason: none. Elections counted by Status: 0.
 ### History check (G1-G7)
 
 - ok: **True**, violations: 0, invalid: 0.
-- Writes: {'ok': 7776}; reads: {'eventual': 0, 'read_your_writes': 0, 'strong': 7008, 'final': 7008, 'failed': 0, 'unchecked': 0}.
+- Writes: {'ok': 7809}; reads: {'eventual': 0, 'read_your_writes': 0, 'strong': 7008, 'final': 7008, 'failed': 0, 'unchecked': 0}.
 - Final strong reads: {'ids': 7008, 'found': 7008, 'not_found': 0, 'failed': 0}.

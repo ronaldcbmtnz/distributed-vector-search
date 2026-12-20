@@ -20,9 +20,9 @@
   "k": 10,
   "clients": 8,
   "batch_size": 500,
-  "git_commit": "669e9b6eb03b8bd495acce262f9a555bca3a6a73-dirty",
-  "started_at": "2026-12-17T21:31:29.568Z",
-  "started_mono": 7681.216615305,
+  "git_commit": "577212c82a492449e2d731627d30077d0d954256",
+  "started_at": "2026-12-20T13:36:21.853Z",
+  "started_mono": 3204.872103477,
   "status": "completed",
   "faults": [
     "partition:n4,n5|n1,n2,n3"
@@ -34,59 +34,59 @@
     "retried_items": 0
   },
   "fault_windows": {
-    "fault_applied_mono": 7688.589025516,
-    "fault_recovered_mono": 7703.994663542,
+    "fault_applied_mono": 3212.173587639,
+    "fault_recovered_mono": 3227.560615039,
     "before": {
-      "ops": 680,
+      "ops": 679,
       "errors": 1,
-      "partial": 4,
-      "searches": 262,
-      "writes": 418,
-      "p50_ms": 34.010479000000004,
-      "p99_ms": 303.57626914
+      "partial": 3,
+      "searches": 263,
+      "writes": 416,
+      "p50_ms": 34.121386,
+      "p99_ms": 181.65536370000424
     },
     "during": {
-      "ops": 2113,
-      "errors": 4,
+      "ops": 2024,
+      "errors": 2,
       "partial": 4,
-      "searches": 1122,
-      "writes": 991,
-      "p50_ms": 44.753846,
-      "p99_ms": 190.0416118800001
+      "searches": 1115,
+      "writes": 909,
+      "p50_ms": 47.166078,
+      "p99_ms": 208.7847129299999
     },
     "after": {
-      "ops": 1207,
+      "ops": 1297,
       "errors": 0,
       "partial": 0,
-      "searches": 616,
-      "writes": 591,
-      "p50_ms": 33.195791,
-      "p99_ms": 99.78753174
+      "searches": 622,
+      "writes": 675,
+      "p50_ms": 33.51565,
+      "p99_ms": 105.78227275999991
     },
-    "fault_applied_s": 2.749,
-    "fault_recovered_s": 18.155
+    "fault_applied_s": 2.767,
+    "fault_recovered_s": 18.154
   },
   "deadline_check": {
     "deadline_ms": 300.0,
     "margin_ms": 100.0,
     "searches": 2000,
     "violations": 0,
-    "max_latency_ms": 304.9277379996056,
-    "max_overshoot_ms": 4.927737999605597,
+    "max_latency_ms": 316.58072799973525,
+    "max_overshoot_ms": 16.580727999735245,
     "ok": true
   },
   "faults_applied": [
     "partition:n4,n5|n1,n2,n3"
   ],
   "leaders_at_fault": {
-    "0": "n4",
-    "1": "n1",
-    "2": "n5",
+    "0": "n5",
+    "1": "n5",
+    "2": "n1",
     "3": "n1",
-    "4": "n5",
-    "5": "n2",
-    "6": "n2",
-    "7": "n5"
+    "4": "n1",
+    "5": "n4",
+    "6": "n1",
+    "7": "n3"
   },
   "ready_after_recovery": {
     "nodes": [
@@ -96,12 +96,12 @@
       "n4",
       "n5"
     ],
-    "seconds": 0.426
+    "seconds": 0.415
   },
   "final_reads": {
     "ids": 7008,
-    "found": 7004,
-    "not_found": 4,
+    "found": 7005,
+    "not_found": 3,
     "failed": 0
   },
   "history_check": {
@@ -134,17 +134,17 @@
       "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/client/history-probe-s7.jsonl"
     ],
     "observations": [],
-    "records": 17131,
+    "records": 17113,
     "writes": {
-      "ok": 7807,
-      "timeout": 9
+      "ok": 7776,
+      "timeout": 5
     },
     "reads": {
-      "eventual": 144,
+      "eventual": 152,
       "read_your_writes": 0,
       "strong": 7008,
       "final": 7008,
-      "failed": 144,
+      "failed": 152,
       "unchecked": 0
     },
     "ids": 7008,
@@ -170,132 +170,132 @@
     "ok": true
   },
   "durability_check": {
-    "confirmed_writes": 7807,
+    "confirmed_writes": 7776,
     "lost": 0,
     "unverifiable_no_survivor": 0,
     "per_shard": {
       "0": {
-        "confirmed": 997,
-        "max_confirmed_seq": 999,
-        "max_surviving_applied_seq": 999,
+        "confirmed": 988,
+        "max_confirmed_seq": 991,
+        "max_surviving_applied_seq": 991,
         "lost": 0
       },
       "1": {
+        "confirmed": 959,
+        "max_confirmed_seq": 961,
+        "max_surviving_applied_seq": 961,
+        "lost": 0
+      },
+      "2": {
+        "confirmed": 970,
+        "max_confirmed_seq": 971,
+        "max_surviving_applied_seq": 971,
+        "lost": 0
+      },
+      "3": {
+        "confirmed": 962,
+        "max_confirmed_seq": 963,
+        "max_surviving_applied_seq": 963,
+        "lost": 0
+      },
+      "4": {
+        "confirmed": 997,
+        "max_confirmed_seq": 998,
+        "max_surviving_applied_seq": 998,
+        "lost": 0
+      },
+      "5": {
+        "confirmed": 1003,
+        "max_confirmed_seq": 1005,
+        "max_surviving_applied_seq": 1005,
+        "lost": 0
+      },
+      "6": {
         "confirmed": 955,
         "max_confirmed_seq": 956,
         "max_surviving_applied_seq": 956,
         "lost": 0
       },
-      "2": {
-        "confirmed": 978,
-        "max_confirmed_seq": 980,
-        "max_surviving_applied_seq": 980,
-        "lost": 0
-      },
-      "3": {
-        "confirmed": 965,
-        "max_confirmed_seq": 966,
-        "max_surviving_applied_seq": 966,
-        "lost": 0
-      },
-      "4": {
-        "confirmed": 1002,
-        "max_confirmed_seq": 1005,
-        "max_surviving_applied_seq": 1005,
-        "lost": 0
-      },
-      "5": {
-        "confirmed": 1005,
-        "max_confirmed_seq": 1006,
-        "max_surviving_applied_seq": 1006,
-        "lost": 0
-      },
-      "6": {
-        "confirmed": 966,
-        "max_confirmed_seq": 967,
-        "max_surviving_applied_seq": 967,
-        "lost": 0
-      },
       "7": {
-        "confirmed": 939,
-        "max_confirmed_seq": 941,
-        "max_surviving_applied_seq": 941,
+        "confirmed": 942,
+        "max_confirmed_seq": 943,
+        "max_surviving_applied_seq": 943,
         "lost": 0
       }
     },
     "ok": true
   },
-  "elections_from_status": 4,
+  "elections_from_status": 3,
   "fault_applied_offsets_s": {
     "partition:n4,n5|n1,n2,n3": 0.0
   },
   "failover": {
     "per_shard": {
       "s0": {
-        "failover_s": 1.33,
-        "writes_after": 280,
-        "failed_writes_after_fault_all_shards": 5
+        "failover_s": 1.866,
+        "writes_after": 271,
+        "failed_writes_after_fault_all_shards": 3
       },
       "s1": {
-        "failover_s": 1.249,
-        "writes_after": 282,
-        "failed_writes_after_fault_all_shards": 5
+        "failover_s": 1.829,
+        "writes_after": 286,
+        "failed_writes_after_fault_all_shards": 3
       },
       "s2": {
-        "failover_s": 1.822,
-        "writes_after": 297,
-        "failed_writes_after_fault_all_shards": 5
+        "failover_s": 0.005,
+        "writes_after": 290,
+        "failed_writes_after_fault_all_shards": 3
       },
       "s3": {
-        "failover_s": 1.294,
-        "writes_after": 282,
-        "failed_writes_after_fault_all_shards": 5
+        "failover_s": 1.351,
+        "writes_after": 281,
+        "failed_writes_after_fault_all_shards": 3
       },
       "s4": {
-        "failover_s": 1.951,
-        "writes_after": 292,
-        "failed_writes_after_fault_all_shards": 5
+        "failover_s": 1.394,
+        "writes_after": 287,
+        "failed_writes_after_fault_all_shards": 3
       },
       "s5": {
-        "failover_s": 1.263,
-        "writes_after": 285,
-        "failed_writes_after_fault_all_shards": 5
+        "failover_s": 1.358,
+        "writes_after": 281,
+        "failed_writes_after_fault_all_shards": 3
       },
       "s6": {
-        "failover_s": 1.444,
-        "writes_after": 287,
-        "failed_writes_after_fault_all_shards": 5
+        "failover_s": 0.008,
+        "writes_after": 276,
+        "failed_writes_after_fault_all_shards": 3
       },
       "s7": {
-        "failover_s": 1.822,
-        "writes_after": 285,
-        "failed_writes_after_fault_all_shards": 5
+        "failover_s": 1.261,
+        "writes_after": 289,
+        "failed_writes_after_fault_all_shards": 3
       }
     },
-    "max_failover_s": 1.951
+    "max_failover_s": 1.866
   },
   "loaded_vectors": 5000,
   "completed_operations": 4000,
   "completed_searches": 2000,
   "completed_writes": 2000,
-  "recall_at_k": 0.9966499999999999,
-  "finished_at": "2026-12-17T21:32:06.926Z",
-  "duration_seconds": 37.36387763399944,
+  "recall_at_k": 0.9964500000000001,
+  "finished_at": "2026-12-20T13:36:58.668Z",
+  "duration_seconds": 36.818349292999756,
   "server_logs": {
     "source": "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-rj07-partition-b/logs",
     "copied": 0
   },
   "raft_events": {
     "events": {
-      "raft.election_started": 4,
-      "raft.leader_elected": 4,
-      "raft.stepped_down": 4,
-      "raft.truncated": 8,
+      "raft.election_started": 3,
+      "raft.leader_elected": 3,
+      "raft.stepped_down": 3,
+      "raft.truncated": 6,
       "replica.ready": 0,
       "replica.not_ready": 0
     },
     "stepped_down_by_reason": {
-      "check_quorum": 4
+      "check_quorum": 3
     }
   }
 }
