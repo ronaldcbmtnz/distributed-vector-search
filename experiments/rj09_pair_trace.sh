@@ -3,9 +3,13 @@
 # filter, on shard s) followed through the representative pair of failures, and through three.
 #
 #   experiments/rj09_pair_trace.sh [pair|three|both] [RUN_ID]  (default both; RUN_ID for pair or three)
+#   experiments/rj09_pair_trace.sh archive RUN_ID              (archive a finished run, see below)
 #
 #   pair   f2-rj09-pair: docker kill of the node that leads s and of another node (the guarantee)
 #   three  f2-rj09-three: the same with three nodes (--beyond-tolerance: past the guarantee)
+#
+# RJ09_ARCHIVE=0 leaves the run in runs/ without archiving it: archiving rewrites tracked files,
+# so a later run would record a dirty tree (experiments/phase2_final.sh archives at the end).
 #
 # Each run: fresh volumes and the native Compose (real node), then `python -m
 # experiments.rj09_pair_trace` (pairs every 0.25 s; nodes down 15 s; restart; until every replica
@@ -33,7 +37,7 @@ one() {  # one RUN_ID NODES
   mkdir -p "$run"
   cp deploy/native/config.native.yaml "$run/config.native.yaml"  # the configuration measured
   cat >"$run/run.json" <<JSON
-{"run_id": "$run_id", "task": "RJ-09", "git_commit": "$(git rev-parse --short HEAD)$(git diff --quiet || echo '+dirty')",
+{"run_id": "$run_id", "task": "RJ-09", "git_commit": "$(git rev-parse --short HEAD)$(git diff --quiet HEAD || echo '+dirty')",
  "started": "$(date -u +%Y-%m-%dT%H:%M:%SZ)", "command": "experiments/rj09_pair_trace.sh",
  "nodes_down": $nodes, "shard": $SHARD}
 JSON
@@ -46,10 +50,19 @@ JSON
     echo "$run_id: the trace or the checker failed, see $run/trace.txt" >&2
   fi
   tail -n 3 "$run/trace.txt"
+  $COMPOSE down --remove-orphans >/dev/null
+  if [ "${RJ09_ARCHIVE:-1}" = 0 ]; then
+    echo "== $run_id left in $run (not archived: RJ09_ARCHIVE=0)"
+  else
+    archive_run "$run_id"
+  fi
+}
+
+archive_run() {  # archive_run RUN_ID: the archiver's files plus the trace's own
+  local run="runs/$1" out="experiments/results/f2/$1"
   "$PY" -m experiments.archive "$run" --dest experiments/results/f2 >/dev/null
   cp "$run/summary.json" "$run/timeline.md" "$run/pairs.jsonl" "$run/injector.txt" \
     "$run/docker_events.json" "$run/probes.jsonl" "$run/config.native.yaml" "$out/"
-  $COMPOSE down --remove-orphans >/dev/null
   echo "== evidence in $out"
 }
 
@@ -57,6 +70,7 @@ case "$WHICH" in
   pair) one "${2:-f2-rj09-pair}" 2 ;;
   three) one "${2:-f2-rj09-three}" 3 ;;
   both) one f2-rj09-pair 2 && one f2-rj09-three 3 ;;
-  *) echo "usage: $0 [pair|three|both]" >&2; exit 2 ;;
+  archive) archive_run "${2:?usage: $0 archive RUN_ID}" ;;
+  *) echo "usage: $0 [pair|three|both] [RUN_ID] | archive RUN_ID" >&2; exit 2 ;;
 esac
 exit "$FAILED"
