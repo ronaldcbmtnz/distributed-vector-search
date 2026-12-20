@@ -1,7 +1,9 @@
 # Informe de arquitectura: motor distribuido de búsqueda vectorial sin Ray
 
 - **Tema:** P19, motor distribuido de búsqueda vectorial.
-- **Equipo (grupo C411):** Ronald Cabrera Martínez y Josué Javier Senarega.
+- **Equipo:**
+  - Ronald Cabrera Martínez, grupo C411.
+  - Josué Javier Senarega, grupo C411.
 - **Repositorio:** https://github.com/ronaldcbmtnz/distributed-vector-search
 - **Entrega:** 2, informe de arquitectura de la Fase 2 (sistema nativo, sin Ray).
 
@@ -1223,8 +1225,14 @@ escritura por shard y el checker de historias al final (RJ-05 a RJ-07, con los t
 calibrados en RJ-04 y el código final de la fase; detalle y registro experimental en
 `experiments/results/f2/rj05-07-summary/`, y la pausa en `experiments/results/f2/review-final/`).
 En todas: **0 violaciones del checker, 0 escrituras confirmadas perdidas y todas las búsquedas de
-la ventana del fallo con cobertura completa**; y ninguna elección más que una por shard que perdió
-su líder. Ocho de estas ejecuciones se repitieron porque, en la primera pasada, el firmware de la
+la ventana del fallo con cobertura completa**, salvo 7 parciales marcados (0,35 % de las búsquedas)
+en el primer medio segundo de cada partición; y ninguna elección más que una por shard que perdió
+su líder. Esos 7 tienen cobertura 0 y llegan por cualquiera de los 5 gateways: el turno de réplicas
+avanza a la vez en todos los shards (`src/dvs/coordinator/routing.py`, `read_order`), así que en
+una búsqueda todos empiezan por el mismo nodo y el *hedge* va al siguiente; si esos dos son
+justo los de la minoría y el gateway aún no sabe que no responden, los 8 shards agotan el plazo.
+En cuanto el gateway sospecha de esas réplicas, deja de pasar (pasó igual, 7 y 7, en la tanda
+anterior). Repartir el turno entre shards es una mejora prevista para la Fase 3. Ocho de estas ejecuciones se repitieron porque, en la primera pasada, el firmware de la
 máquina anfitriona la congeló durante segundos (se ve en el README del resumen); las
 repetidas, con la máquina en calma, son las que se citan.
 
@@ -1344,7 +1352,7 @@ La propiedad prometida tiene tres partes, y cada una se mide:
 |---|---|---|
 | **Seguridad:** nada confirmado se pierde, nada se aplica dos veces, cada lectura ve tanto como pidió o lo declara | Checker de historias (J-15) sobre todas las historias del SDK, con una lectura `strong` final de cada id escrito. Comprueba escrituras perdidas, lecturas `strong` atrasadas, RYW, resurrecciones, versiones fantasma, reaplicaciones y dos escrituras en la misma posición | 0 violaciones en el par representativo, en las 12 ejecuciones de RJ-05 a RJ-07 (todas las clases de §5.2) y en la pausa de dos nodos |
 | **Escrituras disponibles tras una ventana acotada** (`T_FAILOVER` ≤ 10 s) | Sonda de escritura por un gateway vivo, sin reintentos; y el primer `write.committed` del shard en los logs | 1,79 s en el par representativo (Docker Desktop) y 1,71 s al repetirlo en Linux; 0,9–2,0 s en las clases de §5.2 (Linux); 2,6–5,2 s con dos nodos congelados (`docker pause`) |
-| **Búsquedas con cobertura completa** durante el fallo | `coverage` y `missing_shards` de cada búsqueda de la ventana | 8/8 en el par representativo y en todas las clases de §5.2 |
+| **Búsquedas con cobertura completa** durante el fallo | `coverage` y `missing_shards` de cada búsqueda de la ventana | 8/8 en el par representativo y en las clases A–F de §5.2; en las dos particiones, todas salvo 7 parciales marcados en el primer medio segundo del corte (§5.2) |
 | **Recuperación automática** | Eventos `storage.started` (entradas leídas del disco), `raft.peer_recovered` y `replica.ready` de los nodos que vuelven | Clase E (cinco ejecuciones): cada líder vuelve a hablar al nodo 0,9–1,1 s después de que arranque su storage y sus réplicas están listas 1,8–2,2 s después de recuperarlo. Par representativo: 0,65 s (`n1`) y 1,38 s (`n5`) tras arrancar su storage en Docker Desktop; 1,4–1,6 s tras el `docker start` en Linux. Con 100 000 vectores, 2,2–2,5 s (RJ-06) |
 
 Además, `make test-native` repite en local, sin Docker, el `kill -9` de un líder con el checker
@@ -1435,7 +1443,7 @@ Las filas marcadas con ★ son las 17 decisiones de la metodología, en su orden
 | ★ Durabilidad | Ninguna (estado en memoria; `max_restarts` reinicia vacío) | Sin persistencia / WAL / WAL + snapshots + `InstallSnapshot` | Log de Raft en disco con `fsync` antes de responder; término y voto persistidos antes que las entradas; el log no se compacta (D10, A5) | "Confirmada" = persistida en 3 de 5. Coste: `fsync` en el camino crítico, amortizado agrupando un `Ready` por `fsync` |
 | ★ Replicación | Primario → backups en memoria, W = 2 de 3 | Primario-backup con quórum / Raft por shard / sin líder (R + W > N) / plano de control + primario-backup | Raft por shard, RF = 5, mayoría 3 (D05) | Tolera cualquier par de fallos con un solo protocolo. Coste: 5 copias y un latido por grupo |
 | ★ Consistencia | 3 niveles sobre primario/backups | Solo lineal / solo eventual / niveles elegibles | `eventual`, `read_your_writes` y `strong` (ReadIndex) por petición; sin snapshot global entre shards (D08) | Cada nivel dice qué historias puede ver el cliente; solo paga coordinación quien la pide |
-| ★ Reintentos y duplicados | Ninguno automático (`max_restarts = 0`); reintentos del SDK | Idempotencia natural / dedup / no reintentar | `request_id` obligatorio y tabla de dedup dentro del estado replicado (D07) | Reintentar es seguro también tras un cambio de líder; una escritura que entra dos veces al log se aplica una vez |
+| ★ Reintentos y duplicados | Ninguno automático (`max_restarts = 0`); reintentos del SDK | Idempotencia natural / dedup / no reintentar | `request_id` obligatorio y tabla de dedup dentro del estado replicado (D07) | Reintentar es seguro también tras un cambio de líder; una escritura que entra dos veces al log se aplica una vez. Contrato v1.2 (aclaración, sin cambio de API): un 503 en una escritura, como un 504, puede dejar el resultado desconocido si el líder murió con ella dentro; el remedio es el mismo reintento con el mismo `request_id` |
 | ★ Detección de fallos | `RayActorError` y reinicio del actor | Heartbeats + leases / timeout de elección / detector externo | Timeout de elección aleatorio en cada grupo (1–2 s) con pre-voto; *check quorum* en el líder; en el gateway, sospecha local por timeouts que solo cambia el enrutamiento (D11, C3) | Un timeout es sospecha, no certeza: nunca borra estado y la seguridad no depende de acertar |
 | ★ Partición | No aplicaba | Ambos lados escriben (y reconcilian) / solo la mayoría | Solo el lado con mayoría de cada shard confirma; la minoría sirve `eventual` sin límite de tiempo (C4-2) | Las escrituras priorizan consistencia; las lecturas, disponibilidad con su posición declarada |
 | ★ Recuperación | Reinicio del actor **vacío**, marcado "no listo" | Reconstruir de otra réplica / snapshot / log local | Cargar el log local, ponerse al día con el líder por `AppendEntries` y no servir hasta estar "lista" (D10) | Medido: 2,5 s con 132 000 entradas. Un log corrupto deja la réplica caída: arrancar vacía no es seguro |
@@ -1452,7 +1460,7 @@ Las filas marcadas con ★ son las 17 decisiones de la metodología, en su orden
 | Concurrencia en la réplica | Actor async + `seq` | Locks / copy-on-write / un hilo por réplica | Un hilo de máquina de estados por réplica; el bucle asyncio solo para E/S (D12) | Lecturas coherentes sin locks. Coste medido: las búsquedas de un nodo comparten el GIL (con 100 000 vectores, ~27 búsquedas/s sin parciales en el Compose; objetivo declarado 25/s, §1.6) |
 | Degradación de las búsquedas | `asyncio.wait_for` + `ray.cancel` | Esperar / fallar / parcial | Plazo global + timeout por intento + un *hedge* + parcial marcado (D09) | Por encima de la capacidad, las respuestas siguen dentro del plazo y marcadas |
 | Colecciones | Actor `Catalog` cargado de la config | Config estática / catálogo replicado | Config estática (C3) | Sin un grupo de consenso de metadatos; la API ya admite añadirlo |
-| Lenguaje | Python | Python / Go | Python 3.12 (D18) | Dominio numérico, reutilización del núcleo y comparación Ray/nativo con el lenguaje constante |
+| Lenguaje | Python | Python / Go | Python 3.12 (D18) | Reutilización del núcleo, el SDK y los tests de la Fase 1, y comparación Ray/nativo con el lenguaje constante; las bibliotecas solo dan transporte y cálculo. Coste: el GIL limita las búsquedas de un nodo |
 
 **Por qué Python y no Go**, la opción normal según la metodología. Los mecanismos distribuidos
 son todos nuestros y están a la vista: el consenso (`src/dvs/native/raft/`), la réplica, la

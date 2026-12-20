@@ -700,8 +700,8 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
   - 320 latidos/s en el clúster (CPU en reposo ≈ 10 % por nodo).
 
   No hizo falta agrupar mensajes por par de nodos. Hallazgo para RJ-04: las búsquedas se saturan
-  en ~30–50/s con 100 000 vectores (con 2 clientes, p99 ≈ 100 ms; con 16 sin pausa, parciales al
-  plazo). El límite es el índice exacto en Python (~1 núcleo efectivo por nodo por el GIL), no el
+  en ~30–35/s sin parciales con 100 000 vectores (30/s con 2 clientes, p99 ≈ 100 ms; 35/s con 4;
+  con 16 sin pausa, 52 respuestas/s pero casi todas parciales al plazo). El límite es el índice exacto en Python (~1 núcleo efectivo por nodo por el GIL), no el
   consenso. R-16 destapó y corrigió además que la réplica calculaba búsquedas ya abandonadas.
 
 ### 3.4 Informe (secciones de Ronald)
