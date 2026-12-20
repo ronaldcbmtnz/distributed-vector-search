@@ -12,24 +12,24 @@
     ],
     "leaderless_shards": [],
     "failover_s_leaderless": null,
-    "failover_s_others": 0.102,
+    "failover_s_others": 0.091,
     "searches_during": {
-      "searches": 850,
-      "answered": 850,
-      "complete": 850,
+      "searches": 849,
+      "answered": 849,
+      "complete": 849,
       "partial": 0,
       "min_coverage": 1.0,
       "mean_coverage": 1.0,
       "errors": {}
     },
     "writes_during": {
-      "writes": 1976,
-      "confirmed": 1976,
+      "writes": 1991,
+      "confirmed": 1991,
       "not_confirmed": {}
     },
     "checker_ok": true,
     "violations": 0,
-    "confirmed_writes": 7847,
+    "confirmed_writes": 7790,
     "lost": 0,
     "final_reads": {
       "ids": 7008,
@@ -38,89 +38,90 @@
       "failed": 0
     },
     "ready_s_after_recovery": null,
-    "elections": 8,
+    "elections": 9,
     "status": "completed"
   },
   {
     "run": "f2-rj05-b-gateway-storage",
     "faults": [
-      "proc-kill:n3/storage",
-      "proc-kill:n1/gateway"
+      "proc-kill:n1/storage",
+      "proc-kill:n2/gateway"
     ],
     "storage_hit": [
-      "n3"
-    ],
-    "gateways_hit": [
       "n1"
     ],
-    "leaderless_shards": [
-      1,
-      6
+    "gateways_hit": [
+      "n2"
     ],
-    "failover_s_leaderless": 1.268,
-    "failover_s_others": 0.215,
+    "leaderless_shards": [
+      0,
+      1,
+      2,
+      7
+    ],
+    "failover_s_leaderless": 1.512,
+    "failover_s_others": 0.228,
     "searches_during": {
-      "searches": 641,
-      "answered": 641,
-      "complete": 618,
-      "partial": 23,
-      "min_coverage": 0.0,
-      "mean_coverage": 0.9674,
+      "searches": 933,
+      "answered": 933,
+      "complete": 933,
+      "partial": 0,
+      "min_coverage": 1.0,
+      "mean_coverage": 1.0,
       "errors": {}
     },
     "writes_during": {
-      "writes": 1214,
-      "confirmed": 1197,
+      "writes": 1787,
+      "confirmed": 1750,
       "not_confirmed": {
-        "timeout/503": 16,
-        "timeout/None": 1
+        "timeout/503": 37
       }
     },
     "checker_ok": true,
     "violations": 0,
-    "confirmed_writes": 7814,
+    "confirmed_writes": 7687,
     "lost": 0,
     "final_reads": {
       "ids": 7008,
-      "found": 6995,
-      "not_found": 13,
+      "found": 6982,
+      "not_found": 26,
       "failed": 0
     },
-    "ready_s_after_recovery": 1.043,
-    "elections": 10,
+    "ready_s_after_recovery": 0.158,
+    "elections": 12,
     "status": "completed"
   },
   {
     "run": "f2-rj05-c-two-follower-storages",
     "faults": [
-      "proc-kill:n2/storage",
-      "proc-kill:n3/storage"
+      "proc-kill:n3/storage",
+      "proc-kill:n4/storage"
     ],
     "storage_hit": [
-      "n2",
-      "n3"
+      "n3",
+      "n4"
     ],
     "gateways_hit": [],
     "leaderless_shards": [],
     "failover_s_leaderless": null,
-    "failover_s_others": 0.235,
+    "failover_s_others": 0.112,
     "searches_during": {
-      "searches": 692,
-      "answered": 692,
-      "complete": 684,
-      "partial": 8,
-      "min_coverage": 0.0,
-      "mean_coverage": 0.9892,
+      "searches": 886,
+      "answered": 886,
+      "complete": 886,
+      "partial": 0,
+      "min_coverage": 1.0,
+      "mean_coverage": 1.0,
       "errors": {}
     },
     "writes_during": {
-      "writes": 1405,
-      "confirmed": 1405,
+      "writes": 1819,
+      "confirmed": 1819,
       "not_confirmed": {}
     },
     "checker_ok": true,
     "violations": 0,
-    "confirmed_writes": 7809,
+    "confirmed_writes": 7733,
     "lost": 0,
     "final_reads": {
       "ids": 7008,
@@ -128,7 +129,7 @@
       "not_found": 0,
       "failed": 0
     },
-    "ready_s_after_recovery": 0.126,
+    "ready_s_after_recovery": 0.131,
     "elections": 8,
     "status": "completed"
   },
@@ -146,41 +147,38 @@
     "leaderless_shards": [
       0,
       1,
-      3,
-      4,
-      5,
       7
     ],
-    "failover_s_leaderless": 1.561,
-    "failover_s_others": 0.199,
+    "failover_s_leaderless": 1.78,
+    "failover_s_others": 0.145,
     "searches_during": {
-      "searches": 890,
-      "answered": 890,
-      "complete": 890,
+      "searches": 911,
+      "answered": 911,
+      "complete": 911,
       "partial": 0,
       "min_coverage": 1.0,
       "mean_coverage": 1.0,
       "errors": {}
     },
     "writes_during": {
-      "writes": 1649,
-      "confirmed": 1612,
+      "writes": 1680,
+      "confirmed": 1656,
       "not_confirmed": {
-        "timeout/503": 37
+        "timeout/503": 24
       }
     },
     "checker_ok": true,
     "violations": 0,
-    "confirmed_writes": 7759,
+    "confirmed_writes": 7695,
     "lost": 0,
     "final_reads": {
       "ids": 7008,
-      "found": 6987,
-      "not_found": 21,
+      "found": 6993,
+      "not_found": 15,
       "failed": 0
     },
-    "ready_s_after_recovery": 0.137,
-    "elections": 17,
+    "ready_s_after_recovery": 0.122,
+    "elections": 11,
     "status": "completed"
   },
   {
@@ -254,42 +252,42 @@
     ],
     "leaderless_shards": [
       0,
+      2,
       3,
-      4,
       5,
       6
     ],
-    "failover_s_leaderless": 4.103,
-    "failover_s_others": 0.396,
+    "failover_s_leaderless": 1.92,
+    "failover_s_others": 0.229,
     "searches_during": {
-      "searches": 482,
-      "answered": 482,
-      "complete": 458,
-      "partial": 24,
-      "min_coverage": 0.0,
-      "mean_coverage": 0.9577,
+      "searches": 646,
+      "answered": 646,
+      "complete": 646,
+      "partial": 0,
+      "min_coverage": 1.0,
+      "mean_coverage": 1.0,
       "errors": {}
     },
     "writes_during": {
-      "writes": 825,
-      "confirmed": 781,
+      "writes": 1178,
+      "confirmed": 1138,
       "not_confirmed": {
-        "timeout/503": 42,
-        "timeout/None": 2
+        "timeout/503": 35,
+        "timeout/None": 5
       }
     },
     "checker_ok": true,
     "violations": 0,
-    "confirmed_writes": 7929,
+    "confirmed_writes": 7806,
     "lost": 0,
     "final_reads": {
       "ids": 7008,
-      "found": 6978,
-      "not_found": 30,
+      "found": 6981,
+      "not_found": 27,
       "failed": 0
     },
-    "ready_s_after_recovery": 3.997,
-    "elections": 21,
+    "ready_s_after_recovery": 1.791,
+    "elections": 13,
     "status": "completed"
   },
   {
