@@ -5,7 +5,7 @@
 # Claves de API: se guarda sha256(clave). Solo claves de DESARROLLO/TEST (docs/interfaces_internas.md §1).
 
 cluster:
-  num_shards: 8            # S (se calibra en RJ-04)
+  num_shards: 8            # S (RJ-04 midió 4 y 16: se queda en 8)
   replication_factor: 5    # RF = número de nodos: cada nodo aloja una réplica de cada shard (A1)
   write_quorum: null       # Raft confirma siempre con mayoría (3 de 5); otro valor se rechaza
 
@@ -19,7 +19,7 @@ nodes:                     # bootstrap estático (D11): sin gossip ni registro
 raft:                      # en ms; el núcleo Raft cuenta ticks (raft_ticks() redondea hacia arriba)
   tick_ms: 50
   heartbeat_ms: 100        # = 2 ticks
-  election_timeout_ms: [1000, 2000]   # = [20, 40) ticks, aleatorio; se calibra en RJ-04
+  election_timeout_ms: [1000, 2000]   # = [20, 40) ticks, aleatorio; RJ-04: 0 elecciones espurias
   rpc_timeout_ms: 500
   max_entries_per_append: 256
   max_uncommitted: 1000    # propuestas sin comprometer por grupo; más → overloaded
