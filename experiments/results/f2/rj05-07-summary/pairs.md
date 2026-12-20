@@ -7,4 +7,4 @@
 | E | `f2-rj05-e-leader-follower-nodes` | node-kill:n5, node-kill:n1 | 6 | 2.032 / 0.221 | 708 / 0 (1.0) | 962 / 42 | 0 violaciones | 0 | 2.233 |
 | E | `f2-rj05-e-two-nodes` | node-kill:n1, node-kill:n2 | 5 | 1.92 / 0.229 | 646 / 0 (1.0) | 1138 / 40 | 0 violaciones | 0 | 1.791 |
 | F | `f2-rj05-f-gateway-node` | proc-kill:n1/gateway, node-kill:n3 | 1 | 0.873 / 0.272 | 794 / 0 (1.0) | 1985 / 10 | 0 violaciones | 0 | 1.876 |
-| F | `f2-rj05-f-storage-node` | proc-kill:n3/storage, node-kill:n1 | 4 | 1.745 / 0.246 | 768 / 0 (1.0) | 1671 / 27 | 0 violaciones | 0 | 0.265 |
+| F | `f2-rj05-f-storage-node` | proc-kill:n1/storage, node-kill:n2 | 7 | 1.277 / 0.192 | 814 / 0 (1.0) | 1684 / 35 | 0 violaciones | 0 | 0.237 |

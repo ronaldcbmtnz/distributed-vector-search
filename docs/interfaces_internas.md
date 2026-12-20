@@ -186,6 +186,7 @@ runs/<run_id>/                  # no se versiona; la evidencia citada se archiva
 | Identificadores | `replica_id = "s{shard}/{node_id}"` (p. ej. `s3/n2`). `node_id` es estable; `incarnation` es un UUID nuevo en cada arranque del proceso storage |
 | Posiciones | `seq` (el token del contrato) = índice del log de Raft; `commit_seq` = índice confirmado; `applied_seq` = último aplicado |
 | Descubrimiento | Estático: la sección `nodes` del YAML lista los 5 nodos con sus direcciones; no hay gossip ni registro |
+| Direcciones | Red `dvs` del Compose con subred `172.30.207.0/24` (cambiable con `DVS_NET`), IP fija por nodo (`.11`..`.15`) y los 5 nombres en `/etc/hosts` de cada contenedor (`extra_hosts`): un nombre se resuelve sin el DNS de Docker, también con el nodo parado, y un nodo reiniciado conserva su IP |
 | Puertos dentro del contenedor | storage gRPC `7000`, gateway HTTP `8080` |
 | Puertos publicados | gateways en `127.0.0.1:8081`..`8085` (`n1`..`n5`); el storage no se publica |
 | Datos | Volumen por nodo en `/data`: `/data/s{shard}/raft.log` y `hardstate.json` (sin snapshots: el log no se compacta) |
@@ -196,8 +197,9 @@ storage: `Write`, `Search`, `Get`, `Status`), `Raft` (storage ↔ storage: `Requ
 `AppendEntries`) y `Admin` (ganchos de fallos, §12). Todos los mensajes llevan `version = 1`; los
 vectores viajan como bytes float32 little-endian. Cada llamada a `Raft` y `ShardNode` lleva en sus
 metadatos gRPC `dvs-to: <node_id>` (el nodo al que va dirigida): el nodo que no es ese destino
-responde `FAILED_PRECONDITION` sin hacer nada y quien llama rehace su canal (Docker puede dar a un
-contenedor reiniciado la IP vieja de otro nodo). En `Raft` es obligatoria. Los canales llevan
+responde `FAILED_PRECONDITION` sin hacer nada y quien llama rehace su canal (antes de las IP fijas,
+Docker podía dar a un contenedor reiniciado la IP vieja de otro nodo; hoy es una segunda defensa).
+En `Raft` es obligatoria. Los canales llevan
 keepalive HTTP/2 (ping cada 1 s, `CHANNEL_OPTIONS`) y los servidores lo admiten (`SERVER_OPTIONS`):
 una conexión que una partición dejó muerta se cierra y se rehace en ~2 s.
 

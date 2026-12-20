@@ -1261,26 +1261,33 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
   0,94 s, pero los gateways lo aprenden con el sondeo (1 s) y el coordinador sigue usando su copia
   del mapa hasta que caduca (`map_cache_ttl`, 2 s). **Repetidas tras RJ-04** (las 12 de RJ-05…RJ-07,
   con los tiempos calibrados, en lugar de las anteriores): E en 1,6–1,9 s; ver la nota de RJ-04.
+  **Repetidas con el código final** (evidencia de la revisión de la fase: IP fijas y ReadIndex en
+  los latidos), las 12: 0 violaciones, 0 perdidas y cobertura completa; los shards sin líder
+  vuelven a escribir a 0,9–2,0 s (E: 1,9 y 2,0 s), el resto < 0,3 s, ninguna elección de más
+  (`experiments/results/f2/rj05-07-summary/`). Ocho se repitieron una segunda vez porque el
+  firmware del portátil congeló la máquina durante la primera pasada (detalle en ese README).
 - [x] **RJ-06** ★ — **Recuperación:** el nodo caído vuelve, se pone al día solo y queda listo; se
   mide el tiempo hasta `replica.ready` con el dataset grande · cubre: REQ-7.4 (dep: RJ-05).
 
-  Con 100 000 vectores (unas 100 300 entradas por nodo): `docker kill` del nodo que lideraba s0
-  durante 30 s de escrituras → al volver lee el log en 0,31 s y sus 8 réplicas quedan listas y al
-  día en 2,3 s (3,3 s desde `docker start`); `kill -9` de su storage → el supervisor lo relanza a
-  los 1,1 s y está listo en 2,5 s. 0 violaciones y 0 perdidas en las dos (`f2-rj06-*`).
+  Con 100 000 vectores (unas 100 300 entradas por nodo), con el código final: `docker kill` del
+  nodo que lideraba s0 durante 30 s de escrituras → al volver lee el log en 0,31 s y sus 8
+  réplicas quedan listas y al día en 2,5 s (3,8 s desde `docker start`); `kill -9` de su storage →
+  el supervisor lo relanza a los 1,1 s, lee el log en 0,30 s y sus réplicas están listas en 2,2 s.
+  0 violaciones y 0 perdidas en las dos (`f2-rj06-*`).
 - [x] **RJ-07** ★ — **Partición 2|3 + heal y líder zombi:** la minoría no confirma y sigue
   sirviendo `eventual`; el líder aislado renuncia solo (`raft.stepped_down` con
   `check_quorum`); tras el heal, sus entradas no confirmadas se truncan (`raft.truncated`) y
   ninguna réplica aislada provoca una elección al volver (pre-voto: 0 `raft.election_started`
   en el lado sano tras el heal) · cubre: REQ-7.5, REQ-7.6 (dep: RJ-05).
 
-  Dos particiones de 15 s (`n1,n2|n3,n4,n5` con 6 líderes aislados y `n4,n5|n1,n2,n3` con 1), con
-  una sonda que lee por un gateway de la minoría (`experiments/partition_probe.py`): los líderes
-  aislados renuncian por `check_quorum` a 1,4–1,6 s y la mayoría elige otros a 0,9–1,4 s; la
-  minoría no confirma nada y hace 0 elecciones (solo pre-votos); por la minoría, `strong` da 503
-  las 304 veces (el líder zombi nunca sirve datos atrasados), `eventual` responde siempre y las
-  845 búsquedas tienen cobertura completa; tras el heal, 8 truncados en 0,25–0,6 s y 0
-  elecciones; checker 0 violaciones, 0 perdidas (`f2-rj07-*`).
+  Dos particiones de 15 s (`n1,n2|n3,n4,n5` y `n4,n5|n1,n2,n3`, cada una con 3 líderes aislados),
+  con el código final y una sonda que lee por un gateway de la minoría
+  (`experiments/partition_probe.py`): los líderes aislados renuncian por `check_quorum` a
+  1,0–1,4 s y la mayoría elige otros a 0,8–1,4 s; la minoría no confirma nada y hace 0 elecciones
+  (solo pre-votos); por la minoría, `strong` da 503 las 312 veces (el líder zombi nunca sirve
+  datos atrasados), `eventual` responde siempre y las 825 búsquedas tienen cobertura completa;
+  tras el heal, 8 truncados en 0,13–0,64 s y 0 elecciones; failover visto por el cliente 1,8 y
+  1,9 s; checker 0 violaciones, 0 perdidas (`f2-rj07-*`).
 
   **Corregido de paso:** en la primera tanda algunos enlaces tardaban 11 s en volver tras el heal
   (la conexión TCP sobrevivía al `DROP` y TCP retransmitía tarde), y con ellos los truncados y la
@@ -1390,8 +1397,11 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
       saturado retrasó el 504 más allá del plazo de 2,5 s de la sonda, que dio por caído un gateway
       vivo (el plazo del cliente tiene que superar el de escritura más la cola);
     - no evaluable en Docker Desktop: las búsquedas (parciales ya antes del fallo); hubo elecciones
-      durante la carga por la concentración de líderes en `n1`. Se repite en Linux: la pausa de dos
-      nodos en la evidencia final de la revisión de la fase, y con carga de búsquedas en la Fase 3
+      durante la carga por la concentración de líderes en `n1`. Repetido en Linux con dos nodos
+      congelados en la evidencia final de la revisión (`f2-pause-pair`,
+      `experiments/results/f2/review-final/`): líderes nuevos a 1,0–1,3 s, escrituras de nuevo a
+      2,6–5,2 s, líderes viejos bajados a los 20–30 ms de despertar, 0 violaciones y búsquedas
+      completas fuera de la pausa; y con carga de búsquedas en la Fase 3
       (R3-08).
   - Hecha la parte de Ronald (2026-12-19): parámetro `scope` de `netem` en el inyector de Josué
     (`scope=cluster`: retrasa todo lo que sale del nodo salvo las respuestas de su gateway a los

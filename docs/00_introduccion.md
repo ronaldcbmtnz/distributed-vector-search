@@ -278,8 +278,8 @@ lo comprobamos**.
     truncado y ninguna elección al reparar.
   - En Docker con el nodo real (RJ-05 a RJ-07): un par de fallos por clase, recuperación con
     100 000 vectores y dos particiones 2|3: 0 violaciones del checker y 0 escrituras confirmadas
-    perdidas en las 12 ejecuciones; failover visto por el cliente de 1,1–1,9 s con los plazos
-    calibrados en RJ-04 (antes de calibrar, hasta 3,7 s con dos nodos caídos).
+    perdidas en las 12 ejecuciones; failover visto por el cliente de 0,9–2,0 s con los plazos
+    calibrados en RJ-04 y el código final (antes de calibrar, hasta 3,7 s con dos nodos caídos).
 
 ### D06 — Orden, versiones e identidad sin relojes físicos ✅
 
@@ -306,6 +306,9 @@ lo comprobamos**.
   reiniciado la IP libre, quizá la vieja de otro nodo. Por eso cada llamada interna lleva el
   `node_id` de destino y el receptor rechaza la que no es para él. Sin esto, el líder llegó a
   contar la respuesta de n1 como de n2 (encontrado en la campaña de Docker; test `test_a_reply_from_the_wrong_node_is_never_counted`).
+  Desde la revisión de la fase, el Compose da a cada nodo una IP fija y pone los 5 nombres en
+  `/etc/hosts` de todos los contenedores (D19): la dirección ya no cambia al reiniciar y el nombre
+  se resuelve sin el DNS de Docker. La comprobación del destino se queda como segunda defensa.
 - **Comprobación:** tests de que un líder con término viejo no logra confirmar nada, y de que una
   llamada dirigida a otro nodo se rechaza y no se cuenta.
 
@@ -576,6 +579,9 @@ lo comprobamos**.
     contenedor y "caída de un proceso" = matar un proceso dentro de él, que es justo como la
     metodología define los fallos.
   - Los datos van en volúmenes persistentes.
+  - Red con IP fija por nodo y los 5 nombres en `/etc/hosts` de cada contenedor (revisión de la
+    fase): el DNS de Docker no resuelve un contenedor parado, y con él un nodo reiniciado tardaba
+    hasta 6 s en volver a verse.
 - **Inyección de fallos:**
 
 | Fallo | Cómo se provoca |
