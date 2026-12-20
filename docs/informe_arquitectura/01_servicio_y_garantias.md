@@ -115,7 +115,8 @@ aplica entera, en un único hilo, antes de atender la siguiente lectura (§3.5).
   (`experiments/results/f1/f1-e3/report.md`, comprobado con `experiments/e3_checker.py`).
 - `tests/unit/native/node/test_replica_runtime.py::test_concurrent_reads_never_see_vector_and_metadata_of_different_versions`:
   lecturas concurrentes con escrituras sobre la réplica de la Fase 2, nunca una mezcla.
-- E3 contra la Fase 2 en el Compose, con el mismo checker (`experiments/results/f2/f2-e3/`).
+- E3 contra la Fase 2 en el Compose, con el mismo checker: 2000 lecturas, **0 mezclas**
+  (`experiments/results/f2/f2-e3/`).
 
 ### G4. Cada shard tiene una sola historia, y para un id gana la última escritura
 
@@ -187,12 +188,16 @@ este vence (§3.2).
   cambios desde la Fase 1.
 - `deadline_check` del harness: 0 búsquedas por encima de 300 + 100 ms en la campaña de la Fase 1
   (`experiments/results/f1/`) y, en la Fase 2, en todas las ejecuciones de pares, recuperación y
-  partición (RJ-05…RJ-07) y con un nodo lento para el resto del clúster (`netem` con
-  `scope=cluster`, `rj12-netem-cluster/`).
+  partición (RJ-05…RJ-07), con un nodo lento para el resto del clúster (`netem` con
+  `scope=cluster`, `rj12-netem-cluster/`) y con un 5 % de pérdida en lo que sale de un nodo
+  (`f2-f4-loss5/`).
 - **Condición** (§1.6): el tramo cliente → gateway sano y el anfitrión sin saturar. Fuera de ella
   hay búsquedas que llegan tarde, y se declaran: con `netem` sobre todo el tráfico de un nodo,
   23 por su propio gateway, cuya respuesta sale con +200 ms (`f2-rj12-netem-all`); con un
-  proceso congelado y el anfitrión saturado (Docker Desktop), hasta 906 (`f2-rj12-proc-pause`).
+  proceso congelado y el anfitrión saturado (Docker Desktop), hasta 906 (`f2-rj12-proc-pause`);
+  con dos nodos congelados, 4, de clientes que esperaban a un gateway congelado
+  (`f2-pause-pair`); y cuando el firmware de la máquina la congeló unos segundos, búsquedas con
+  cobertura 0 por todos los gateways a la vez (ejecuciones repetidas, §5.2).
 
 ### G9. Con cobertura completa, el top-k es exacto y determinista
 
@@ -261,7 +266,10 @@ failover entre gateways de `tests/unit/native/test_gateway_failover.py`.
   lo que se guardó con `fsync` sigue ahí al volver. Un nodo que cae pierde sus dos procesos.
 - **Red no fiable:** mensajes perdidos, retrasados o reordenados, y particiones. Los canales son
   TCP (HTTP y gRPC) con plazos en cada llamada; un componente que no responde solo se puede
-  **sospechar** por timeout, nunca distinguir con certeza de uno lento.
+  **sospechar** por timeout, nunca distinguir con certeza de uno lento. Medido con un 5 % de
+  pérdida en todo lo que sale de un nodo hacia el resto del clúster: ninguna elección, ningún
+  parcial, 0 violaciones, y el p99 de las operaciones pasa de 72 a 97 ms mientras dura
+  (`experiments/results/f2/f2-f4-loss5/`, registro en `experiments/results/f2/review-final/`).
 - **Tiempos asíncronos.** La corrección no depende de ningún plazo: los timeouts solo deciden
   cuándo reintentar, sospechar o convocar una elección. El sistema avanza cuando la red y los
   procesos se comportan "a tiempo" el tiempo suficiente.
@@ -275,7 +283,9 @@ otro nodo). Con 5 réplicas por shard, la mayoría es 3 y quedan como mínimo 3 
 **Supuestos declarados:**
 - Los 5 nodos son contenedores en **una misma máquina**: simulan dominios de fallo, pero
   comparten núcleo, CPU y disco físico. La caída de la máquina entera queda fuera del modelo, y
-  la CPU compartida afecta a los tiempos medidos.
+  la CPU compartida afecta a los tiempos medidos. La máquina de las medidas (un portátil) llegó
+  a congelarse unos segundos por su firmware: esas ejecuciones se reconocen (parciales con
+  cobertura 0 por todos los gateways a la vez) y se repiten (§5.2).
 - Los componentes no son bizantinos: pueden parar o callar, no mentir.
 
 **Modelo de confianza:**
@@ -308,12 +318,12 @@ conectados**. El **rendimiento** son objetivos medidos.
 | Una escritura confirmada no se pierde (G1) | Safety | Discos intactos de al menos una réplica de cada mayoría (siempre con ≤ 2 fallos) | `make test-native` (`kill -9` del líder); `test_file_store.py`; `history_checker` (`lost_write`) |
 | Un solo líder por término; la minoría de una partición no confirma nada | Safety | Siempre | `test_fuzz.py` con `invariants.py`; `test_five_processes.py::test_partition_2_3_minority_commits_nothing_and_the_heal_converges` |
 | Reintentar con el mismo `request_id` no aplica dos veces (G2) | Safety | Siempre | `test_gateway_failover.py`; `test_shard_core.py`; `history_checker` (`duplicate_applied`) |
-| Vector y metadatos de la misma escritura (G3) | Safety | Siempre | E3 de la Fase 1 (0 mezclas); `e3_checker.py` |
+| Vector y metadatos de la misma escritura (G3) | Safety | Siempre | E3 de la Fase 1 y contra la Fase 2 (0 mezclas en las dos; `f2-e3`); `e3_checker.py`; `test_replica_runtime.py` |
 | Una sola historia por shard (G4) | Safety | Siempre | `invariants.py`; `history_checker` (`token_collision`) |
 | Cada lectura ve tanto como pidió, o lo declara (G5–G7) | Safety | Siempre | `test_replica_reads.py`; `test_read_index.py`; `history_checker` |
 | Un resultado incompleto siempre va marcado (G8) | Safety | Siempre | Suite de contrato, `-m faults` |
 | Top-k exacto y determinista (G9) | Safety | Con `coverage = 1` | `test_vector_store.py`; `test_merge.py` |
-| La búsqueda responde dentro de `deadline_ms` + 100 ms (G8) | Liveness acotada | Cliente en la misma máquina; tramo cliente → gateway sano; anfitrión sin saturar | `deadline_check`: 0 violaciones en la Fase 1 y en las ejecuciones de RJ-05…RJ-07 y `rj12-netem-cluster`; las excepciones fuera de la condición, en G8 |
+| La búsqueda responde dentro de `deadline_ms` + 100 ms (G8) | Liveness acotada | Cliente en la misma máquina; tramo cliente → gateway sano; anfitrión sin saturar | `deadline_check`: 0 violaciones en la Fase 1 y en las ejecuciones de RJ-05…RJ-07, `rj12-netem-cluster` y `f2-f4-loss5`; las excepciones fuera de la condición, en G8 |
 | Las búsquedas tienen cobertura completa | Liveness | ≤ 2 fallos | §5.1; `make test-native` |
 | Las escrituras se aceptan tras una ventana acotada | Liveness | ≤ 2 fallos; ventana `T_FAILOVER` ≤ 10 s solo en los shards cuyo líder cayó | §3.4; `make test-native` (`test_kill_9_of_a_leader_elects_another_and_loses_no_confirmed_write` mide el failover) |
 | Un cliente sigue teniendo punto de entrada | Liveness | ≤ 2 gateways caídos | `test_gateway_failover.py`; `test_client_failover.py` |
@@ -321,6 +331,7 @@ conectados**. El **rendimiento** son objetivos medidos.
 | El lado de 3 de una partición sigue escribiendo; el de 2 solo sirve `eventual` | Liveness | Partición 3 \| 2 | `test_five_processes.py::test_partition_2_3_minority_commits_nothing_and_the_heal_converges`; campaña (§5) |
 | Escritura: p99 49 ms con 8 clientes (984 escrituras/s) en local; en el Compose, p99 93 ms con 178 escrituras/s y 121 búsquedas/s a la vez durante 10 min | Rendimiento | 100 000 vectores de dimensión 128 (local) o 5 000 (Compose), `fsync` | `make perf-native` (R-16); `experiments/rj04_calibration.sh` (RJ-04, `experiments/results/f2/rj04-calibration/`) |
 | Búsqueda: **hasta 25 búsquedas/s con p99 ≤ 200 ms y sin parciales** (medido: 27,4/s con p99 167 ms y 0 % parciales; 22/s con 99 escrituras/s a la vez durante 10 min, p99 182 ms y 3 parciales de 13 261). Por encima, parciales marcados dentro del plazo, sin elecciones ni escrituras perdidas (8 clientes: 27,5 respuestas/s, 74 % parciales, 0 fuera de plazo) | Rendimiento | Compose de 5 nodos, 100 000 vectores, k = 10; el límite es el índice exacto en Python (D12) | `experiments/rj04_calibration.sh` (RJ-04); R-16 en local |
-| `T_FAILOVER` de un shard cuyo líder cae, visto por el cliente: 1,1–1,6 s si cae el proceso del líder; 1,1–1,9 s con dos fallos a la vez, también con dos nodos enteros; 1,8–2,0 s en una partición 2\|3 (techo declarado: 10 s) | Rendimiento | Tiempos de §2.1 (RJ-04) | R-15 (local), RJ-01 (`experiments/results/f2/f2-rj01-kill9/`) y RJ-05/RJ-07 (`experiments/results/f2/rj05-07-summary/`) |
-| Un nodo reiniciado con 132 000 entradas está listo en 2,5 s | Rendimiento | Ídem que la escritura | `make perf-native` (R-16) |
+| `T_FAILOVER` de un shard cuyo líder cae, visto por el cliente: 1,1–1,6 s si cae el proceso del líder; 0,9–2,0 s con dos fallos a la vez, también con dos nodos enteros; 1,8–1,9 s en una partición 2\|3; 2,6–5,2 s con dos nodos congelados (`docker pause`), por los plazos con que el cliente descarta lo congelado (techo declarado: 10 s) | Rendimiento | Tiempos de §2.1 (RJ-04) | R-15 (local), RJ-01 (`experiments/results/f2/f2-rj01-kill9/`), RJ-05/RJ-07 (`experiments/results/f2/rj05-07-summary/`) y la pausa (`experiments/results/f2/review-final/`) |
+| Un nodo reiniciado con 132 000 entradas está listo en 2,5 s; en el Compose, con 100 000 vectores, en 2,2–2,5 s, y tras 10 s caído con 5 000, en 1,8–2,2 s | Rendimiento | Ídem que la escritura | `make perf-native` (R-16); RJ-06 (`rj05-07-summary/`); clase E (`review-final/`) |
+| Con un 5 % de pérdida en lo que sale de un nodo: 0 elecciones, 0 parciales, p99 de 72 a 97 ms | Rendimiento | `netem` con `scope=cluster`, 10 s | `experiments/results/f2/f2-f4-loss5/` |
 | 0 elecciones con carga sostenida sin fallos (la campaña: 121 búsquedas/s y 178 escrituras/s; o la capacidad de búsqueda con 100 000 vectores), 10 min cada una | Rendimiento | Compose, tiempos de §2.1 | `experiments/rj04_calibration.sh` (RJ-04) |

@@ -5,3 +5,7 @@
 {"run": "f2-rj05-d-leader-follower-storages", "start": 1797775786, "end": 1797775826, "seconds": 40, "sci": 2583, "sci_per_s": 64, "kernel_acpi_warnings": 0}
 {"run": "f2-rj05-e-two-nodes", "start": 1797775826, "end": 1797775870, "seconds": 44, "sci": 2864, "sci_per_s": 65, "kernel_acpi_warnings": 0}
 {"run": "f2-rj05-c-two-follower-storages", "try": 1, "start": 1797775885, "end": 1797775926, "seconds": 41, "sci": 2642, "sci_per_s": 64, "kernel_acpi_warnings": 0}
+{"run": "host-warmup", "start": 1797776518, "end": 1797776579, "seconds": 61, "sci": 3984, "sci_per_s": 65, "kernel_acpi_warnings": 0}
+{"run": "f2-rj05-f-storage-node", "start": 1797776579, "end": 1797776621, "seconds": 42, "sci": 2651, "sci_per_s": 63, "kernel_acpi_warnings": 0}
+{"run": "f2-rj06-node-kill", "start": 1797776621, "end": 1797777242, "seconds": 621, "sci": 39588, "sci_per_s": 63, "kernel_acpi_warnings": 0}
+{"run": "f2-rj06-proc-kill", "start": 1797777242, "end": 1797777852, "seconds": 610, "sci": 38894, "sci_per_s": 63, "kernel_acpi_warnings": 0}

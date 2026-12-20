@@ -142,8 +142,12 @@ que se levanta con `make up-native` y se para con `make down-native`.
   para probar el gateway por separado.
 - **Un volumen por nodo** montado en `/data`: el log y el estado duro de cada shard. Sobrevive a
   que el contenedor muera y vuelva.
-- **Red:** una red interna de Compose, donde cada nodo se llama por su nombre (`n1:7000`). Solo
-  los gateways se publican, y solo en `127.0.0.1`.
+- **Red:** una red interna de Compose, donde cada nodo se llama por su nombre (`n1:7000`). Cada
+  nodo tiene una **IP fija** en esa red (`172.30.207.11`…`.15`; la subred se cambia con `DVS_NET`
+  si choca con otra) y todos los contenedores llevan los 5 nombres en `/etc/hosts`: un nombre se
+  resuelve sin preguntar al DNS de Docker, también con el nodo parado, y un nodo reiniciado vuelve
+  con la misma dirección. Con el DNS de Docker, un nodo reiniciado tardaba hasta 6 s en verse
+  (§5.4). Solo los gateways se publican, y solo en `127.0.0.1`.
 - **Salud:** el healthcheck de cada contenedor comprueba **solo su nodo**
   (`python -m dvs.native.probe`: su storage responde a `Status` y su gateway responde HTTP), para
   que la caída de un nodo no marque a los demás. `make up-native` espera además a que los 5

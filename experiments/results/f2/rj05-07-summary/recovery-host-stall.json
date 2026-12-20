@@ -1,0 +1,66 @@
+[
+  {
+    "run": "host-stall-f2-rj06-node-kill",
+    "storage_hit": [
+      "n3"
+    ],
+    "nodes": {
+      "n3": {
+        "restarted_at_s": 30.957,
+        "recovered_entries": 100432,
+        "log_read_ms": 365.4,
+        "torn_tail_bytes": 0,
+        "replicas_ready": 8,
+        "ready_ms_max": 2644.6,
+        "ready_ms_per_shard": {
+          "3": 580.7,
+          "1": 861.4,
+          "7": 948.8,
+          "6": 1581.6,
+          "5": 1748.4,
+          "4": 1919.0,
+          "0": 2345.3,
+          "2": 2644.6
+        }
+      }
+    },
+    "caught_up_at_end": true,
+    "behind_at_end": [],
+    "runner_ready_s": 3.474,
+    "checker_ok": true,
+    "lost": 0,
+    "vectors": 100000
+  },
+  {
+    "run": "host-stall-f2-rj06-proc-kill",
+    "storage_hit": [
+      "n1"
+    ],
+    "nodes": {
+      "n1": {
+        "restarted_at_s": 1.141,
+        "recovered_entries": 100423,
+        "log_read_ms": 317.6,
+        "torn_tail_bytes": 0,
+        "replicas_ready": 8,
+        "ready_ms_max": 2728.2,
+        "ready_ms_per_shard": {
+          "7": 840.7,
+          "5": 1237.7,
+          "0": 1441.8,
+          "2": 2416.9,
+          "3": 2388.9,
+          "4": 2555.0,
+          "6": 2495.5,
+          "1": 2728.2
+        }
+      }
+    },
+    "caught_up_at_end": true,
+    "behind_at_end": [],
+    "runner_ready_s": 0.182,
+    "checker_ok": true,
+    "lost": 0,
+    "vectors": 100000
+  }
+]

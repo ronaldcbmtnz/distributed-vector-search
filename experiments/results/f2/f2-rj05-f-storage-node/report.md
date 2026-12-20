@@ -6,7 +6,7 @@
 - Fault: `proc-kill:leader:s1/storage, node-kill:follower:s1`; status: `recovered`.
 - Target kind: `native` (declared by the operator).
 - Target URL: `http://127.0.0.1:8081`.
-- Commit: `577212c82a492449e2d731627d30077d0d954256`; seed: `20261125`.
+- Commit: `f70c4f41b7359e58aa5278ea1f91b53558dcd7f9`; seed: `20261125`.
 - Workload: 2000 searches + 2000 upserts; clients=8, top-k=10; dataset=5000 vectors × 128 dimensions.
 
 The target kind is an operator declaration. The contract stub is a single in-memory process and cannot demonstrate shard failures or partial-result resilience.
@@ -16,28 +16,28 @@ The target kind is an operator declaration. The contract stub is a single in-mem
 | Metric | Result |
 |---|---:|
 | Requests | 4000 |
-| Successful operations | 3977 |
-| Errors | 23 (0.57%) |
+| Successful operations | 3978 |
+| Errors | 22 (0.55%) |
 | Partial search responses | 0 (0.00%) |
-| search latency p50 (ms) | 41.418 |
-| search latency p95 (ms) | 81.406 |
-| search latency p99 (ms) | 98.021 |
-| upsert latency p50 (ms) | 24.096 |
-| upsert latency p95 (ms) | 60.331 |
-| upsert latency p99 (ms) | 140.202 |
+| search latency p50 (ms) | 34.854 |
+| search latency p95 (ms) | 82.794 |
+| search latency p99 (ms) | 94.823 |
+| upsert latency p50 (ms) | 19.225 |
+| upsert latency p95 (ms) | 88.008 |
+| upsert latency p99 (ms) | 162.968 |
 | Recall@10 vs exact ground truth | 1.000 |
-| Searches over deadline + margin (G8: 300 + 100 ms) | 0 (slowest search 159.017 ms) |
-| Confirmed writes lost (vs surviving replicas) | 0 of 7798 (unverifiable, shard without survivor: 0) |
+| Searches over deadline + margin (G8: 300 + 100 ms) | 0 (slowest search 162.833 ms) |
+| Confirmed writes lost (vs surviving replicas) | 0 of 7709 (unverifiable, shard without survivor: 0) |
 
 ## Before / during / after the fault
 
-Fault applied at t=2.264 s and recovered at t=12.469 s (from the first operation; by invocation time). An operation invoked just before `fault_applied` may already be affected: the event is written when the injection command returns.
+Fault applied at t=2.227 s and recovered at t=12.396 s (from the first operation; by invocation time). An operation invoked just before `fault_applied` may already be affected: the event is written when the injection command returns.
 
 | Window | Ops | Searches | Writes | Errors | Partial | p50 (ms) | p99 (ms) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| before | 533 | 199 | 334 | 3 | 0 | 37.534 | 87.504 |
-| during | 2132 | 772 | 1360 | 20 | 0 | 35.875 | 134.466 |
-| after | 1335 | 1029 | 306 | 0 | 0 | 36.523 | 87.252 |
+| before | 549 | 229 | 320 | 4 | 0 | 33.809 | 88.092 |
+| during | 2197 | 817 | 1380 | 18 | 0 | 30.176 | 153.914 |
+| after | 1254 | 954 | 300 | 0 | 0 | 33.010 | 98.803 |
 
 Per-second series: `client/timeline.csv`.
 
@@ -58,7 +58,7 @@ Latency percentiles use every recorded operation latency, including errors. Erro
 
 - Gateways: http://127.0.0.1:8081, http://127.0.0.1:8082, http://127.0.0.1:8083, http://127.0.0.1:8084, http://127.0.0.1:8085 (SDK failover, 3 retries).
 - Faults: proc-kill:leader:s1/storage, node-kill:follower:s1; status `recovered`.
-- Applied as: proc-kill:n3/storage, node-kill:n1.
+- Applied as: proc-kill:n1/storage, node-kill:n2.
 
 ### Failover per shard
 
@@ -66,36 +66,36 @@ From the moment every fault was in place to the first write that started after i
 
 | Shard | Leader at the fault | Failover (s) | Writes after the fault |
 |---|---|---:|---:|
-| s0 | n4 | 0.117 | 286 |
-| s1 | n3 | 0.991 | 268 |
-| s2 | n1 | 1.745 | 301 |
-| s3 | n3 | 1.319 | 296 |
-| s4 | n5 | 0.242 | 286 |
-| s5 | n5 | 0.246 | 314 |
-| s6 | n1 | 1.048 | 325 |
-| s7 | n4 | 0.178 | 307 |
+| s0 | n3 | 0.192 | 274 |
+| s1 | n1 | 1.008 | 265 |
+| s2 | n1 | 1.22 | 299 |
+| s3 | n2 | 1.277 | 289 |
+| s4 | n1 | 0.999 | 273 |
+| s5 | n1 | 1.267 | 300 |
+| s6 | n2 | 1.235 | 316 |
+| s7 | n2 | 1.173 | 296 |
 
-Maximum: 1.745 s.
+Maximum: 1.277 s.
 
 ### Recovery
 
-- Nodes hit: n1, n3; every replica ready 0.265 s after the recovery started (polled every 0.2 s).
+- Nodes hit: n1, n2; every replica ready 0.237 s after the recovery started (polled every 0.2 s).
 
 ### Raft and replica events
 
 | Event | Count |
 |---|---:|
-| `raft.election_started` | 4 |
-| `raft.leader_elected` | 4 |
+| `raft.election_started` | 7 |
+| `raft.leader_elected` | 7 |
 | `raft.stepped_down` | 0 |
 | `raft.truncated` | 0 |
 | `replica.ready` | 16 |
 | `replica.not_ready` | 16 |
 
-Step-downs by reason: none. Elections counted by Status: 4.
+Step-downs by reason: none. Elections counted by Status: 7.
 
 ### History check (G1-G7)
 
 - ok: **True**, violations: 0, invalid: 0.
-- Writes: {'ok': 7798, 'timeout': 35}; reads: {'eventual': 0, 'read_your_writes': 0, 'strong': 7008, 'final': 7008, 'failed': 0, 'unchecked': 0}.
-- Final strong reads: {'ids': 7008, 'found': 6988, 'not_found': 20, 'failed': 0}.
+- Writes: {'ok': 7709, 'timeout': 40}; reads: {'eventual': 0, 'read_your_writes': 0, 'strong': 7008, 'final': 7008, 'failed': 0, 'unchecked': 0}.
+- Final strong reads: {'ids': 7008, 'found': 6989, 'not_found': 19, 'failed': 0}.
