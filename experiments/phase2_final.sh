@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Final evidence of phase 2, after the review (H2, H6, H10, H13, H14): every run on a fresh
 # cluster, from a CLEAN tree (each run.json records the commit, with -dirty if a tracked file
-# changed: so nothing is archived until every run is done, and rj09, which archives itself, goes
-# last). Results to experiments/results/f2/. About 75 minutes. Needs the docker group.
+# changed: archiving rewrites tracked files, so nothing is archived until every run, rj09
+# included with RJ09_ARCHIVE=0, is done). Results to experiments/results/f2/. About 75 minutes.
+# Needs the docker group.
 #
 #   experiments/phase2_final.sh [STEP ...]   # all, or some of: pairs rj09 review e3 loss pause
 #
@@ -66,9 +67,19 @@ summaries() {  # the RJ-05..RJ-07 summaries, once everything is archived
   "$PY" -m experiments.rj_analysis partition --json "$SUMMARY/partition.json" runs/f2-rj07-* >/dev/null
 }
 
-step_rj09() {
-  experiments/rj09_pair_trace.sh pair f2-rj09-pair-linux
-  experiments/rj09_pair_trace.sh three f2-rj09-three-linux
+RJ09_RUNS=(f2-rj09-pair-linux f2-rj09-three-linux)
+
+step_rj09() {  # left in runs/: archived with the rest at the end (archive_rj09)
+  RJ09_ARCHIVE=0 experiments/rj09_pair_trace.sh pair "${RJ09_RUNS[0]}"
+  RJ09_ARCHIVE=0 experiments/rj09_pair_trace.sh three "${RJ09_RUNS[1]}"
+}
+
+archive_rj09() {
+  local id
+  for id in "${RJ09_RUNS[@]}"; do
+    [ -f "runs/$id/run.json" ] || { echo "archive failed: $id (no run)" >&2; continue; }
+    experiments/rj09_pair_trace.sh archive "$id" >/dev/null || echo "archive failed: $id" >&2
+  done
 }
 
 step_review() {
@@ -89,11 +100,11 @@ step_pause() {
 STEPS=("$@")
 [ ${#STEPS[@]} -eq 0 ] && STEPS=(pairs review e3 loss pause rj09)
 for step in "${STEPS[@]}"; do
-  [ "$step" = rj09 ] && continue  # archives itself: after the others, below
   "step_$step" || echo "step $step failed" >&2
 done
+make down-native DOWN_ARGS=-v >/dev/null 2>&1
+# every run is done: only now are tracked files rewritten
 for id in "${DONE[@]}"; do archive "$id"; done
 summaries
-case " ${STEPS[*]} " in *" rj09 "*) step_rj09 || echo "step rj09 failed" >&2 ;; esac
-make down-native DOWN_ARGS=-v >/dev/null 2>&1
+case " ${STEPS[*]} " in *" rj09 "*) archive_rj09 ;; esac
 echo "== done $(date +%T)"
