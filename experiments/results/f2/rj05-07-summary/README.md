@@ -108,6 +108,7 @@ parciales es ~27 búsquedas/s), no efecto del fallo. Ninguna búsqueda superó e
 | `strong` por la minoría | 160 de 160 → 503 | 152 de 152 → 503 |
 | `eventual` por la minoría | 160 de 160 respondidas | 152 de 152 respondidas |
 | Búsquedas por gateways de la minoría | 415 de 415 completas | 410 de 410 completas |
+| Búsquedas de la carga (8 clientes) con parcial marcado | 7 de 2 000, en el primer medio segundo del corte | 7 de 2 000, ídem |
 | Truncados tras el heal | 2, en < 0,6 s | 6, en < 0,7 s |
 | Elecciones tras el heal | 0 | 0 |
 | Checker / perdidas | 0 violaciones / 0 | 0 violaciones / 0 |
@@ -115,6 +116,14 @@ parciales es ~27 búsquedas/s), no efecto del fallo. Ninguna búsqueda superó e
 
 En las dos, `confirmed_by_minority_before_heal` = 0: ningún nodo de la minoría registró
 `write.committed` mientras duró la partición.
+
+Los 7 parciales de cada partición (también 7 y 7 en la tanda anterior) llegan entre −0,2 s y
++0,5 s del corte, por los 5 gateways, con cobertura 0 y los 8 shards `unreachable` al vencer el
+plazo de 300 ms. Causa: el turno de réplicas de una búsqueda avanza a la vez en todos los shards
+(`read_order` en `src/dvs/coordinator/routing.py`), así que todos empiezan por el mismo nodo y el
+*hedge* va al siguiente; si son justo los dos de la minoría (n1 y n2, o n4 y n5) y el gateway aún
+no sospecha de ellos, ningún shard responde a tiempo. Después, la sospecha local los aparta.
+Repartir el turno entre shards es la mejora J3-08 de la Fase 3.
 
 ## Antes y después
 

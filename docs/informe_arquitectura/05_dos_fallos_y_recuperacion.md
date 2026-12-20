@@ -93,8 +93,14 @@ escritura por shard y el checker de historias al final (RJ-05 a RJ-07, con los t
 calibrados en RJ-04 y el código final de la fase; detalle y registro experimental en
 `experiments/results/f2/rj05-07-summary/`, y la pausa en `experiments/results/f2/review-final/`).
 En todas: **0 violaciones del checker, 0 escrituras confirmadas perdidas y todas las búsquedas de
-la ventana del fallo con cobertura completa**; y ninguna elección más que una por shard que perdió
-su líder. Ocho de estas ejecuciones se repitieron porque, en la primera pasada, el firmware de la
+la ventana del fallo con cobertura completa**, salvo 7 parciales marcados (0,35 % de las búsquedas)
+en el primer medio segundo de cada partición; y ninguna elección más que una por shard que perdió
+su líder. Esos 7 tienen cobertura 0 y llegan por cualquiera de los 5 gateways: el turno de réplicas
+avanza a la vez en todos los shards (`src/dvs/coordinator/routing.py`, `read_order`), así que en
+una búsqueda todos empiezan por el mismo nodo y el *hedge* va al siguiente; si esos dos son
+justo los de la minoría y el gateway aún no sabe que no responden, los 8 shards agotan el plazo.
+En cuanto el gateway sospecha de esas réplicas, deja de pasar (pasó igual, 7 y 7, en la tanda
+anterior). Repartir el turno entre shards es una mejora prevista para la Fase 3. Ocho de estas ejecuciones se repitieron porque, en la primera pasada, el firmware de la
 máquina anfitriona la congeló durante segundos (se ve en el README del resumen); las
 repetidas, con la máquina en calma, son las que se citan.
 
@@ -214,7 +220,7 @@ La propiedad prometida tiene tres partes, y cada una se mide:
 |---|---|---|
 | **Seguridad:** nada confirmado se pierde, nada se aplica dos veces, cada lectura ve tanto como pidió o lo declara | Checker de historias (J-15) sobre todas las historias del SDK, con una lectura `strong` final de cada id escrito. Comprueba escrituras perdidas, lecturas `strong` atrasadas, RYW, resurrecciones, versiones fantasma, reaplicaciones y dos escrituras en la misma posición | 0 violaciones en el par representativo, en las 12 ejecuciones de RJ-05 a RJ-07 (todas las clases de §5.2) y en la pausa de dos nodos |
 | **Escrituras disponibles tras una ventana acotada** (`T_FAILOVER` ≤ 10 s) | Sonda de escritura por un gateway vivo, sin reintentos; y el primer `write.committed` del shard en los logs | 1,79 s en el par representativo (Docker Desktop) y 1,71 s al repetirlo en Linux; 0,9–2,0 s en las clases de §5.2 (Linux); 2,6–5,2 s con dos nodos congelados (`docker pause`) |
-| **Búsquedas con cobertura completa** durante el fallo | `coverage` y `missing_shards` de cada búsqueda de la ventana | 8/8 en el par representativo y en todas las clases de §5.2 |
+| **Búsquedas con cobertura completa** durante el fallo | `coverage` y `missing_shards` de cada búsqueda de la ventana | 8/8 en el par representativo y en las clases A–F de §5.2; en las dos particiones, todas salvo 7 parciales marcados en el primer medio segundo del corte (§5.2) |
 | **Recuperación automática** | Eventos `storage.started` (entradas leídas del disco), `raft.peer_recovered` y `replica.ready` de los nodos que vuelven | Clase E (cinco ejecuciones): cada líder vuelve a hablar al nodo 0,9–1,1 s después de que arranque su storage y sus réplicas están listas 1,8–2,2 s después de recuperarlo. Par representativo: 0,65 s (`n1`) y 1,38 s (`n5`) tras arrancar su storage en Docker Desktop; 1,4–1,6 s tras el `docker start` en Linux. Con 100 000 vectores, 2,2–2,5 s (RJ-06) |
 
 Además, `make test-native` repite en local, sin Docker, el `kill -9` de un líder con el checker

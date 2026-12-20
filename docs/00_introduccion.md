@@ -562,13 +562,15 @@ lo comprobamos**.
 
 | Opción | A favor | En contra |
 |---|---|---|
-| **Python** (elegido) | Dominio numérico (NumPy/Faiss). Reutiliza el núcleo de shard, el SDK y los tests de F1. La comparación Ray/nativo mantiene el lenguaje constante, así que las diferencias se deben al middleware. Velocidad de desarrollo. | Rendimiento y GIL: hay que cuidar no bloquear el event loop. La metodología marca Go como opción "normal" y hay que justificar no usarlo. |
+| **Python** (elegido) | Cálculo numérico local con NumPy. Reutiliza el núcleo de shard, el SDK y los tests de F1. La comparación Ray/nativo mantiene el lenguaje constante, así que las diferencias se deben al middleware. Velocidad de desarrollo. | Rendimiento y GIL: hay que cuidar no bloquear el event loop. La metodología marca Go como opción "normal" y hay que justificar no usarlo. |
 | Go | Opción normal del curso. Concurrencia real y binarios simples. Buen soporte de gRPC. | Reescribir núcleo, filtros y tests. Matemática vectorial a mano o con gonum. La comparación con Ray mezcla el efecto del lenguaje y el del middleware. |
 
 - **Elección:** Python 3.12, asyncio, grpcio y NumPy (Faiss se consideró y no se usa: el índice exacto en NumPy da distancias idénticas bit a bit en todas las réplicas, G9).
-- **Justificación para el informe:** el dominio es numérico y el núcleo se comparte entre
-  fases. Ningún framework distribuido esconde mecanismos: Raft, replicación, detección de
-  fallos y enrutamiento son código nuestro.
+- **Justificación para el informe:** el núcleo, el SDK y los tests se comparten entre fases, y
+  la comparación con Ray mantiene el lenguaje fijo. Ningún framework distribuido esconde
+  mecanismos: Raft, replicación, detección de fallos y enrutamiento son código nuestro; las
+  bibliotecas solo dan transporte y cálculo (§6 del informe). Coste medido: el GIL limita las
+  búsquedas de un nodo.
 
 ### D19 — Despliegue y modelo de nodo ✅
 

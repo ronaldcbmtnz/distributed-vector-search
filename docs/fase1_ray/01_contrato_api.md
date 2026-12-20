@@ -1,6 +1,6 @@
 # Contrato de comportamiento y API
 
-> ✅ **Congelado: versión 1.1, 2026-11-29** (v1 el 2026-11-28; cambios justificados en §6). Es el contrato observable que debe
+> ✅ **Congelado: versión 1.2 (aclaración), 2026-12-19** (v1 el 2026-11-28, v1.1 el 2026-11-29; cambios justificados en §6). Es el contrato observable que debe
 > sobrevivir al rediseño: la Fase 2 lo implementa **sin cambios** y los tests de contrato
 > (`tests/contract/`) se ejecutan igual contra las dos versiones. Un cambio posterior solo entra
 > con justificación escrita en este historial y en el registro de decisiones. Es **idéntico**

@@ -30,7 +30,9 @@ SECTIONS = (  # the order of the architecture report model, then the annex and t
 TITLE = """# Informe de arquitectura: motor distribuido de búsqueda vectorial sin Ray
 
 - **Tema:** P19, motor distribuido de búsqueda vectorial.
-- **Equipo (grupo C411):** Ronald Cabrera Martínez y Josué Javier Senarega.
+- **Equipo:**
+  - Ronald Cabrera Martínez, grupo C411.
+  - Josué Javier Senarega, grupo C411.
 - **Repositorio:** https://github.com/ronaldcbmtnz/distributed-vector-search
 - **Entrega:** 2, informe de arquitectura de la Fase 2 (sistema nativo, sin Ray).
 
