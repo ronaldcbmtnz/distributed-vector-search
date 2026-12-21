@@ -12,8 +12,8 @@
 
 ## 0. Reglas de la fase
 
-- **Lo entregado no cambia.** El tag `v2-native` marca la versión de la Entrega 2. Cualquier cambio
-  de código de esta fase entra en `main` **después** de ese tag, con su PR.
+- **Lo entregado no cambia.** El tag `v2-native` (`dfe4b49`) marca la versión de la Entrega 2.
+  Cualquier cambio de código de esta fase entra en `main` **después** de ese tag, con su PR.
 - **El contrato sigue congelado** ([`fase1_ray/01_contrato_api.md`](fase1_ray/01_contrato_api.md))
   y los tests de contrato pasan sin cambios contra F1 y F2.
 - **Solo se cambia código si la campaña lo justifica**: hipótesis, medida antes y después con el
@@ -24,31 +24,42 @@
 - **Todo se reproduce con una orden** desde un clúster nuevo, y la evidencia legible por máquina
   queda en `experiments/results/f3/`.
 - **Cuando un resultado no cuadra, se investiga hasta la causa** antes de darlo por bueno.
+- **Anfitrión en calma.** La máquina de las medidas (un portátil) se congela segundos por su
+  firmware en los primeros minutos de carga (evidencia final de la Fase 2:
+  `experiments/results/f2/rj05-07-summary/README.md`). Cada tanda empieza con una ejecución de
+  calentamiento; cada ejecución registra el ritmo de interrupciones ACPI y los avisos del kernel;
+  una ejecución con parciales de cobertura 0 por todos los gateways a la vez, o con elecciones
+  antes del fallo, se investiga y, si es el anfitrión, se repite y se declara.
 - No romper nada: `make check`, `make test-native` y `make test-integration` en verde.
 - `★` = imprescindible para la defensa; lo que no lo lleva es lo primero que se recorta.
 
 ## 1. Punto de partida
 
-La Fase 2 ya dejó evidencia de muchos escenarios del vocabulario del curso, pero repartida entre
-guiones distintos, con versiones distintas del código (por ejemplo, RJ-05…RJ-07 son anteriores al
-arreglo de DNS de RJ-09) y sin la predicción escrita antes. La campaña de la Fase 3 los **vuelve a
-ejecutar sobre el código final con un solo catálogo**, y cita la evidencia anterior como historia.
+La Fase 2 cerró con evidencia de muchos escenarios del vocabulario del curso, ya sobre el código
+entregado (`v2-native`): la evidencia final de la revisión repitió RJ-05…RJ-07 y RJ-09 en Linux y
+añadió la pausa de dos nodos, la pérdida del 5 % y E3 contra la Fase 2
+(`experiments/results/f2/rj05-07-summary/`, `experiments/results/f2/review-final/`). Lo que le
+falta es, sobre todo, **la predicción escrita antes**, una orden por escenario y el registro
+completo. La campaña de la Fase 3 los **vuelve a ejecutar con un solo catálogo sobre el código
+final de esta fase** (que cambia si entra J3-08, §5) y cita la evidencia de la Fase 2 como el
+"antes".
 
 | Escenario | Evidencia de la Fase 2 | Qué falta |
 |---|---|---|
 | F0 baseline, capacidad | RJ-04 (capacidad 1–8 clientes, 10 min de carga sostenida) | Mismo workload en F1 para comparar |
-| F1/F15 caída de un nodo / del líder | RJ-01 (`kill -9`), RJ-05 clases C y D, RJ-09 | Catálogo; F1 con un solo nodo |
-| F2 crash + restart | RJ-06 (100 000 vectores) | Catálogo, código final |
-| F3 nodo lento | J-16, RJ-04 (`write`), RJ-12 (`scope=cluster`), `proc-pause` | Con `scope=cluster`; detector bajo retraso (P8) |
-| F4 pérdida de paquetes | — | **Todo** |
-| F5/F7 partición y heal, P4 líder zombi | RJ-07 (dos particiones 2\|3) | Particiones en varias piezas (F6) |
+| F1/F15 caída de un nodo / del líder | RJ-01 (`kill -9`), RJ-05 clases C y D, RJ-09 | Catálogo con predicción; F1 con un solo nodo |
+| F2 crash + restart | RJ-06 (100 000 vectores: listo en 2,2–2,5 s); clase E (1,8–2,2 s tras 10 s caído) | Catálogo con predicción |
+| F3 nodo lento | J-16, RJ-04 (`write`), RJ-12 (`netem` con `scope=all` y `scope=cluster`) | Detector bajo retraso creciente (P8); `netem` en el nodo que más lidera |
+| F3 variante: fallo gris (nodo congelado) | RJ-12 (`proc-pause`, Docker Desktop); pausa de dos nodos en Linux (`f2-pause-pair`: escrituras de nuevo a 2,6–5,2 s) | El lado de las búsquedas, con clientes de plazo menor que la pausa (R3-08) |
+| F4 pérdida de paquetes | 5 % en un nodo con `scope=cluster` (`f2-f4-loss5`: 0 elecciones, 0 parciales, p99 de 72 a 97 ms), sin predicción escrita antes | 20 %, y en el nodo que más lidera; con predicción |
+| F5/F7 partición y heal, P4 líder zombi | RJ-07 (dos particiones 2\|3); 7 parciales con cobertura 0 por partición al cortar (informe §5.2) | Particiones en varias piezas (F6); repetir tras J3-08 |
 | F8/F9 respuesta perdida, duplicado | Tests de J-12 (`test_gateway_failover.py`), checker (`duplicate_applied`) | **Experimento** en el Compose |
-| F10 descubrimiento obsoleto | RJ-08 (pista `not_leader`), RJ-09 (sondeo) | Escenario propio |
+| F10 descubrimiento obsoleto | RJ-08 (pista `not_leader`), RJ-09 (sondeo); en la pausa, 3 escrituras esperaron 2,5 s al líder congelado en caché y dieron 504 | Escenario propio |
 | F11 lectura de réplica atrasada, P5 | RJ-08 (traza `stale` → líder) | Ventana medida con `eventual` frente a RYW y `strong` |
-| F12 escrituras concurrentes conflictivas | E3 de la Fase 1 | E3 contra F2 |
+| F12 escrituras concurrentes conflictivas | E3 de la Fase 1 y contra la Fase 2 (`f2-e3`: 0 mezclas en 2000 lecturas) | W3 (*hot shard*); E3 con la caída del líder en medio |
 | F16/F17 sobrecarga y amplificación | RJ-04 (8 clientes: 74 % parciales, 0 fuera de plazo; 7,2 *hedges* por búsqueda) | Trabajo útil (`full_per_second`) con y sin *hedge* |
 | F20/F21 operación no autorizada, replay | Tests de contrato y de la API | Escenario contra F2 |
-| P1 dos fallos por clase | RJ-05 (8 ejecuciones), RJ-09 | Repetir con el código final |
+| P1 dos fallos por clase | RJ-05 (8 ejecuciones, código entregado), RJ-09, escenario de la revisión ×3 | Catálogo con predicción, sobre el código final de la Fase 3 |
 | P2 shard no disponible | RJ-03 (`native-delay`), RJ-09 (3 nodos) | Catálogo |
 | P3 recall frente a cobertura | — | **Todo** |
 | P6 `kill -9` durante una carga masiva | — | **Todo** |
@@ -100,12 +111,18 @@ campaña se genera a partir de los `record.md` hacia
 ## 3. Infraestructura (va primero)
 
 - [ ] **J3-01** ★ — Catálogo (B1), `make exp-native` y `campaign_f3.sh` (B2), `record.md` (B3) con
-  su test. Hecho cuando: un escenario de prueba (F0 corto) se ejecuta desde cero con una orden y
-  deja su registro con los campos automáticos rellenos.
-- [ ] **J3-02** — Workloads que faltan en el runner nativo:
+  su test. Además, por la regla del anfitrión (§0): `campaign_f3.sh` empieza con una ejecución de
+  calentamiento, y cada `run.json` guarda el ritmo de interrupciones ACPI
+  (`/sys/firmware/acpi/interrupts/sci` antes y después) y los avisos del kernel de la ventana
+  (`journalctl -k`). Hecho cuando: un escenario de prueba (F0 corto) se ejecuta desde cero con una
+  orden y deja su registro con los campos automáticos rellenos.
+- [ ] **J3-02** — Workloads y opciones que faltan en el runner nativo:
   - **W3**, *hot shard*: ids que caen todos en un shard;
   - **W4**, mezclas 95/5 y 30/70 de búsquedas y escrituras;
-  - **W5**, *fan-out*: k alto y filtros poco selectivos.
+  - **W5**, *fan-out*: k alto y filtros poco selectivos;
+  - **plazo del cliente configurable** (`--client-timeout`): hoy los clientes de la carga esperan
+    10 s por intento, tanto como una pausa de 10 s, y en `f2-pause-pair` se quedaron colgados toda
+    la pausa, así que no se vio el lado de las búsquedas.
 
   Hecho cuando: cada uno tiene un test contra el stub (dep: J3-01).
 - [ ] **R3-01** ★ — Escribir en el catálogo la afirmación y la predicción de los escenarios de la
@@ -116,7 +133,8 @@ campaña se genera a partir de los `record.md` hacia
 
 Cada fila es un escenario del catálogo con su registro. **R** = consenso, réplica y recuperación;
 **J** = red, cliente, gateway y seguridad. Lo que ya está en la Fase 2 se repite sobre el código
-final con el catálogo.
+final con el catálogo: cuesta poco (unos minutos por escenario, salvo los de 100 000 vectores) y
+así cada resultado lleva su predicción escrita antes.
 
 ### 4.1 Campaña mínima común (metodología)
 
@@ -125,10 +143,10 @@ final con el catálogo.
 | 1 | **F0** baseline | J | E1 y E2 con 5 000 y 100 000 vectores | Latencias, QPS y recall de referencia (recall = 1) |
 | 2 | **F1** caída de un nodo seguidor; **F15** caída del nodo líder de shards | R | E1 | Búsquedas con cobertura completa; escrituras tras `T_FAILOVER` |
 | 3 | **F2** crash + restart con 100 000 vectores | R | E1 grande | Vuelve solo, se pone al día y queda listo; se mide el tiempo |
-| 4 | **F3** nodo lento (`netem` 200 ms, `scope=cluster`); **F4** pérdida del 5 % y del 20 % | J | E2 y E1 | El *hedge* contiene el p99; G8; 0 elecciones espurias |
+| 4 | **F3** nodo lento (`netem` 200 ms, `scope=cluster`); **F4** pérdida del 5 % y del 20 %, en un seguidor y en el nodo que más lidera (el 5 % en un nodo ya está: `f2-f4-loss5`) | J | E2 y E1 | El *hedge* contiene el p99; G8; 0 elecciones espurias |
 | 5 | **F5** partición 2\|3, **F7** heal, **P4** líder zombi | R | E1 + sonda por la minoría | La minoría no confirma; truncado tras el heal; 0 elecciones al volver |
 | 6 | **F8** respuesta perdida (`proc-kill` de un gateway con escrituras en vuelo); **F9** entrega duplicada (mismo `request_id` repetido por dos gateways a la vez) | J | SDK escritores | Mismo token, ninguna aplicación doble (checker) |
-| 7 | Carga concurrente: W2 + **W3** (*hot shard*) + **F12** (E3 contra F2) | J | E3, W3 | Sin mezclas vector/metadatos; última escritura del líder |
+| 7 | Carga concurrente: W2 + **W3** (*hot shard*) + **F12** (E3 contra F2, ya hecho sin fallos en `f2-e3`; aquí, además, con la caída del líder del shard en medio) | J | E3, W3 | Sin mezclas vector/metadatos; última escritura del líder |
 | 8 | **F16** sobrecarga sostenida + **F17** amplificación | R + J | E2 por encima de la capacidad | Respuestas dentro del plazo y marcadas; 429 de la admisión; trabajo útil con y sin *hedge* (`full_per_second`) |
 
 ### 4.2 Resto del vocabulario del curso
@@ -138,7 +156,8 @@ final con el catálogo.
 - [ ] **J3-04** — **F10**: un gateway con el líder viejo en caché. Por ejemplo, justo después de
   que el líder renuncie (`proc-pause` del líder, o el heal de una partición), antes del siguiente
   sondeo: la réplica responde `not_leader` con la pista y el gateway reintenta allí.
-  Hay que medir cuántas escrituras pagan ese salto.
+  Hay que medir cuántas escrituras pagan ese salto. Con un líder congelado no hay pista: en
+  `f2-pause-pair`, 3 escrituras esperaron los 2,5 s del gateway y dieron 504.
 - [ ] **R3-03** — **F11/P5**: ventana de lectura obsoleta medida: un upsert seguido de una
   búsqueda inmediata con `eventual`, con token (RYW) y con `strong`, y cuántas veces no se ve.
 - [ ] **J3-05** — **F20/F21** contra F2: clave inválida, colección sin permiso y replay de una
@@ -148,7 +167,8 @@ final con el catálogo.
 ### 4.3 Campaña específica de P19
 
 - [ ] **R3-04** ★ — **P1**: los pares por clase de §5.2 del informe (`rj05_07.sh` pasado al
-  catálogo), sobre el código final.
+  catálogo), sobre el código final de la Fase 3, con la predicción escrita antes. El "antes" es la
+  evidencia final de la Fase 2 (`rj05-07-summary/`, código `v2-native`).
 - [ ] **J3-06** ★ — **P2**: shard no disponible: 3 nodos caídos (RJ-09) y `native-delay` sobre las
   5 réplicas de un shard, con `allow_partial` a `true` y a `false`.
 - [ ] **J3-07** ★ — **P3**: recall@k frente a cobertura. Con un shard fuera, recall ≈ la fracción
@@ -161,17 +181,26 @@ final con el catálogo.
 - [ ] **R3-07** — **P8**: detector bajo retraso: `netem` creciente (100, 300, 600 ms con
   `scope=cluster`) sobre el nodo líder, hasta ver la primera elección espuria. Da el margen real
   del plazo de elección de RJ-04.
-- [ ] **R3-08** — `proc-pause` del storage del líder en Linux con carga (pendiente de RJ-12): el
-  lado de las búsquedas que no se pudo medir en Docker Desktop.
+- [ ] **R3-08** — **Fallo gris con carga de búsquedas:** `proc-pause` del storage del líder y
+  `node-pause` de dos nodos, con clientes de plazo menor que la pausa (J3-02). Las escrituras ya se
+  midieron en Linux (`f2-pause-pair`: líderes nuevos a 1,0–1,3 s, escrituras de nuevo a 2,6–5,2 s);
+  falta el lado de las búsquedas (en Docker Desktop no se pudo, y en `f2-pause-pair` los clientes
+  de 10 s se quedaron colgados) y cuánto paga el cliente por cada gateway congelado (dep: J3-02).
 
 ## 5. Mejoras condicionadas a la evidencia
 
 Se hacen solo si la medida las justifica, con antes y después del mismo escenario.
 
-- [ ] **J3-08** — **Reparto de réplicas en las búsquedas.** Hoy todos los shards de una búsqueda
-  empiezan su turno en el mismo nodo (visto por Josué en RJ-09; PR aparte). Medir la capacidad de
-  RJ-04 antes y después (`rj04_calibration.sh capacity`). Si mejora, se adopta y RNF-2 se
-  recalibra en la spec y en `02_analisis_garantias.md`; el informe entregado no se toca.
+- [ ] **J3-08** ★ — **Reparto de réplicas en las búsquedas** (va **antes** de la campaña, §9).
+  Hoy todos los shards de una búsqueda empiezan su turno en el mismo nodo
+  (`src/dvs/coordinator/routing.py`, `read_order`; visto por Josué en RJ-09, PR aparte). Ya tiene la
+  evidencia que pide la regla de §0: en cada partición 2|3 hubo 7 búsquedas con cobertura 0 por los
+  5 gateways, porque el intento y su *hedge* cayeron en los dos nodos de la minoría a la vez
+  (informe §5.2; `experiments/results/f2/rj05-07-summary/README.md`). Antes y después con el mismo
+  escenario: (a) las dos particiones de RJ-07, con la predicción de 0 parciales con cobertura 0; (b)
+  la capacidad de RJ-04 (`rj04_calibration.sh capacity`). Si se adopta, RNF-2 se recalibra en la
+  spec y en `02_analisis_garantias.md`; el informe entregado no se toca. Como cambia el camino de
+  las búsquedas, la campaña (§4) se ejecuta después, sobre el código con el cambio.
 - [ ] **R3-09** — **Presupuesto de *hedges*** (F17): solo si el escenario 8 muestra que el *hedge*
   reduce el trabajo útil por encima de la capacidad.
 - [ ] **R3-10** — Control de flujo de `AppendEntries` por seguidor tras un rechazo (P6). Es lo
@@ -186,8 +215,8 @@ Se hacen solo si la medida las justifica, con antes y después del mismo escenar
   - las historias permitidas y prohibidas de cada nivel de consistencia y cómo las detecta el
     checker;
   - los invariantes y su test;
-  - los puntos únicos de fallo y los supuestos residuales (una máquina, disco compartido,
-    configuración estática).
+  - los puntos únicos de fallo y los supuestos residuales (una máquina, y su firmware; disco
+    compartido; configuración estática).
 - [ ] **J3-09** ★ — La parte de liveness y rendimiento de `02` (A8–A10) con los números de la
   campaña, y RNF-2 tal como quede tras J3-08.
 - [ ] **J3-10** ★ — [`03_comparacion_ray_nativo.md`](fase3_verificacion/03_comparacion_ray_nativo.md):
@@ -235,10 +264,13 @@ Se hacen solo si la medida las justifica, con antes y después del mismo escenar
 
 ## 9. Orden sugerido
 
-1. **Ya**, en paralelo con la entrega: J3-01 → J3-02. R3-01 y J3-03 en cuanto exista el catálogo.
-2. La campaña (§4), cada línea en lo suyo. Las ejecuciones son sobre clústeres nuevos y no deben
-   solaparse en la misma máquina: una persona ejecuta y la otra escribe.
-3. Las mejoras (§5) solo con la evidencia de §4.
+1. **Ya**: J3-01 → J3-02, y en paralelo J3-08 con su antes y después (el PR de Josué). R3-01 y
+   J3-03 en cuanto exista el catálogo, y antes de cualquier ejecución.
+2. La campaña (§4), sobre el código con J3-08 si se adopta, cada línea en lo suyo. Las ejecuciones
+   son sobre clústeres nuevos y no deben solaparse en la misma máquina: una persona ejecuta y la
+   otra escribe.
+3. El resto de mejoras (§5: R3-09, R3-10) solo con la evidencia de §4; si alguna entra, se repiten
+   los escenarios que toca.
 4. El análisis y la comparación (§6) con los números finales.
 5. La defensa (§7), con al menos una semana de margen antes del examen.
 6. El cierre (§8).
