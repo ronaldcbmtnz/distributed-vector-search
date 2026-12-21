@@ -1,0 +1,15 @@
+.venv/bin/python -m pytest tests/integration -m integration
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.2.0, pluggy-1.7.0
+rootdir: /home/ronald/Proyecto SD/distributed-vector-search
+configfile: pyproject.toml
+plugins: asyncio-1.5.0, platformdirs-4.14.8, hypothesis-6.170.17, anyio-4.16.0
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collected 26 items / 7 deselected / 19 selected
+
+tests/integration/test_faults_cli.py ...                                 [ 15%]
+tests/integration/test_ray_backend.py .........                          [ 63%]
+tests/integration/test_ray_placement.py .                                [ 68%]
+tests/integration/test_ray_semantics.py ......                           [100%]
+
+====================== 19 passed, 7 deselected in 38.61s =======================
