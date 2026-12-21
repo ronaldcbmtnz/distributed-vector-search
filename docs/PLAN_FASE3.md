@@ -9,6 +9,9 @@
 > cargas relevantes, y qué evidencia lo respalda?* Esta fase **no** es para añadir features.
 > Mismo reparto que en la Fase 2: **R** (Ronald), **J** (Josué) y **RJ** (conjuntas). Casillas
 > `[x]` al cerrar cada tarea, con una nota breve de lo decidido y lo medido.
+>
+> **Estado:** aprobado por Ronald; Josué lo revisa al empezar su línea (un cambio de acuerdo, como
+> en la Fase 2, va en un PR que solo toque ese acuerdo).
 
 ## 0. Reglas de la fase
 
