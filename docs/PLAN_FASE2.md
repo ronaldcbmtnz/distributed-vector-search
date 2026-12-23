@@ -79,7 +79,7 @@ escritos aquí, en el plan, así que ninguno espera a que el otro los defina:
 | HR — Raft probado | R-03 a R-09 verdes; checker de invariantes sin violaciones con ≥ 500 semillas | R |
 | HJ — Plataforma lista | J-11 (contrato verde contra el clúster falso) y J-14 (fallos dobles en el Compose) | J |
 | H4 — Sistema nativo funcional | Contrato **sin cambios** verde contra F2 real en 5 nodos (RJ-03) | R + J |
-| H5 — **Entrega 2** | Informe completo + issue en GitHub (RJ-11), **1 ene 2027** · ✅ tag `v2-native` e issue publicados | R + J |
+| H5 — **Entrega 2** | Informe completo + issue en GitHub (RJ-11), **1 ene 2027** | R + J |
 | H6 — Dos fallos verificados | Clases de pares con evidencia y 0 escrituras confirmadas perdidas (RJ-05 a RJ-07) | R + J |
 
 ---
@@ -1295,6 +1295,17 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
   el servidor lo admite con `SERVER_OPTIONS`; test que falla sin ello) y se repitieron las 12
   ejecuciones: truncados en < 1 s y failover de la partición de 7 s a 3 s.
 
+- [ ] **RJ-14** ★ — **Lecturas en los tres niveles durante los fallos** (G5–G7). Hasta ahora, en los
+  experimentos del Compose el checker no recibió ninguna lectura `read_your_writes`, y las `strong`
+  que respondieron son todas finales, sin fallo activo: bajo fallos, G6 y G7 se apoyan en tests, en
+  los 503 de RJ-07 y en las búsquedas de RJ-09. Una sonda de lecturas en el runner, sobre los mismos
+  ids que la sonda de escritura, con tres ejecuciones (caída del líder, dos nodos, partición 2|3) ·
+  hecho cuando: el checker recibe lecturas de los tres niveles **iniciadas durante el fallo**, con 0
+  violaciones, y §1.3 y §5.4 del informe citan esa evidencia · cubre: REQ-7.3, REQ-7.6 (dep: RJ-07).
+  - Predicción, escrita antes de medir:
+    [`fase3_verificacion/05_predicciones_linea_r.md`](fase3_verificacion/05_predicciones_linea_r.md)
+    (F11/P5, "también con fallos").
+
 ### 7.3 Informe y Entrega 2
 
 - [x] **RJ-08** ★ — **Informe §4 de extremo a extremo** (un upsert y una búsqueda RYW con filtro)
@@ -1367,14 +1378,12 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
       mezclaba el primer arranque con la última réplica lista);
     - §5.5: la negativa a escribir sin mayoría es D05; los parciales marcados, D09.
 
-- [x] **RJ-11** ★ — **ENTREGA 2:** issue en GitHub con tema, nombre completo y grupo de cada uno y
-  enlace (dep: RJ-10).
-  - Preparado (2026-12-18): el texto del issue (tema P19, los dos integrantes con su grupo C411,
-    enlace al repositorio y al informe único `docs/informe_arquitectura/informe_completo.md`).
-  - Publicado después del tag `v2-native`, en un issue propio (el de la Entrega 1 sigue aparte):
-    tema, nombre completo y grupo de cada uno, y enlaces **al tag** (el árbol del repositorio y
-    `docs/informe_arquitectura/informe_completo.md` en `v2-native`), así que apuntan siempre a lo
-    entregado aunque `main` avance. **Hito H5 cumplido.**
+- [ ] **RJ-11** ★ — **ENTREGA 2:** issue en GitHub con tema, nombre completo y grupo de cada uno y
+  enlace (dep: RJ-10, RJ-13).
+  - Preparado: el texto del issue (tema P19, los dos integrantes con su grupo C411, enlaces **al
+    tag** `v2-native`: el árbol del repositorio y `docs/informe_arquitectura/informe_completo.md`).
+    Va en un issue propio; el de la Entrega 1 sigue aparte.
+  - Falta: publicarlo cuando el tag esté en su commit definitivo (RJ-13), antes del 1 ene 2027.
 
 ### 7.4 Cierre de la fase
 
@@ -1415,7 +1424,7 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
     hacia otra réplica remota no puede volver antes de 320 ms). Resuelve la entrada (3) de RJ-04
     (`experiments/results/f2/rj12-netem-cluster/`; §Ensayos de `04_preparacion_defensa.md`).
 
-- [x] **RJ-13** — **Cierre de la Fase 2:** `make check`, `make test-native`, contrato contra F1 y
+- [ ] **RJ-13** — **Cierre de la Fase 2:** `make check`, `make test-native`, contrato contra F1 y
   F2, tag `v2-native`, `.sdd/README.md` al día. La Fase 3 (campaña completa, análisis de
   garantías, comparación Ray/nativo y defensa) se planifica aparte a partir de aquí: en
   [`PLAN_FASE3.md`](PLAN_FASE3.md).
@@ -1431,13 +1440,14 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
     `experiments/results/f2/f2-rj13-closure/linux-host/`): `make check` (793), `make test-native`
     (7/7), `make test-integration` de F1 (19), `make test-raft-long` (500 semillas) y el contrato
     sin cambios contra los 5 gateways nativos (8 pasan y 2 se saltan en cada uno).
-  - Tag `v2-native` (anotado) sobre el commit de `main` que se entrega, `dfe4b49`, con la evidencia
-    final y las correcciones de la revisión de la fase. Sobre ese mismo commit, con el árbol
-    limpio: `make check` (799), `make test-native` (7/7), `make test-raft-long` (500 semillas),
+  - Primer tag `v2-native` (anotado), sobre `dfe4b49`, con la evidencia final y las correcciones de
+    la revisión de la fase. Sobre ese mismo commit, con el árbol limpio: `make check` (799), `make test-native` (7/7), `make test-raft-long` (500 semillas),
     `make test-integration` de F1 (19) y el contrato sin cambios contra los 5 gateways nativos (8
     pasan y 2 se saltan en cada uno); `experiments/results/f2/f2-rj13-closure/v2-native/`. El
     contrato contra F1 sigue valiendo: desde su última ejecución no cambió nada de lo que usa la
-    Fase 1. Los cambios de código de la Fase 3 entran en `main` después de este tag.
+    Fase 1. Los cambios de código de la Fase 3 entran en `main` después del tag definitivo.
+  - Falta: tras RJ-14, repetir esas comprobaciones y **mover el tag** al commit de `main` que se
+    entrega (el issue aún no está publicado, así que nadie enlaza al anterior).
 
 ---
 
