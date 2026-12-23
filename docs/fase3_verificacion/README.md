@@ -16,9 +16,10 @@
 | Documento | Contenido | Estado |
 |---|---|---|
 | [`01_campana_fallos_carga.md`](01_campana_fallos_carga.md) | Campaña mínima común + específica, con registro experimental | ⬜ |
-| [`02_analisis_garantias.md`](02_analisis_garantias.md) | Qué se garantiza, bajo qué condiciones y con qué evidencia | ⬜ |
+| [`02_analisis_garantias.md`](02_analisis_garantias.md) | Qué se garantiza, bajo qué condiciones y con qué evidencia | Safety ✅; liveness y rendimiento ⬜ |
 | [`03_comparacion_ray_nativo.md`](03_comparacion_ray_nativo.md) | Comparación en las dimensiones de la metodología | ⬜ |
 | [`04_preparacion_defensa.md`](04_preparacion_defensa.md) | Guía de estudio y ensayo para la defensa individual | ⬜ |
+| [`05_predicciones_linea_r.md`](05_predicciones_linea_r.md) | Predicciones de la línea R, escritas antes de la campaña | ✅ |
 
 ## Checklist
 

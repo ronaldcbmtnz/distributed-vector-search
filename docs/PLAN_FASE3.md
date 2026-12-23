@@ -130,6 +130,9 @@ campaña se genera a partir de los `record.md` hacia
   Hecho cuando: cada uno tiene un test contra el stub (dep: J3-01).
 - [ ] **R3-01** ★ — Escribir en el catálogo la afirmación y la predicción de los escenarios de la
   línea R (§4), **antes** de ejecutarlos (dep: J3-01).
+  - Hecho: las predicciones, con su criterio de refutación, versionadas en
+    [`fase3_verificacion/05_predicciones_linea_r.md`](fase3_verificacion/05_predicciones_linea_r.md).
+    Falta: pasarlas al catálogo cuando exista.
 - [ ] **J3-03** ★ — Lo mismo para los de la línea J (dep: J3-01).
 
 ## 4. Campaña
@@ -163,6 +166,9 @@ así cada resultado lleva su predicción escrita antes.
   `f2-pause-pair`, 3 escrituras esperaron los 2,5 s del gateway y dieron 504.
 - [ ] **R3-03** — **F11/P5**: ventana de lectura obsoleta medida: un upsert seguido de una
   búsqueda inmediata con `eventual`, con token (RYW) y con `strong`, y cuántas veces no se ve.
+  **También con fallos** (caída del líder y partición), con `get` en los tres niveles durante el
+  fallo: en la Fase 2 el checker no recibió ninguna lectura RYW, y las `strong` que respondieron son
+  todas finales (`02_analisis_garantias.md`, A5). Falta el workload.
 - [ ] **J3-05** — **F20/F21** contra F2: clave inválida, colección sin permiso y replay de una
   mutación autenticada (dedup).
 - [ ] **RJ3-01** — F13/F14, F18 y F19: la justificación de por qué no aplican, en `01`.
@@ -178,9 +184,11 @@ así cada resultado lleva su predicción escrita antes.
   del top-k verdadero que vive en los shards presentes. Es la métrica que distingue este dominio.
 - [ ] **R3-05** — **P6**: `kill -9` del storage del líder en mitad de la carga de 100 000 vectores
   por lotes. Qué queda confirmado, quién lo recupera, nada perdido, y cuántos `AppendEntries`
-  rechazados (hallazgo de RJ-04).
-- [ ] **R3-06** — **P7**: reinicio en mitad de una votación. Se declara cubierto por los tests
+  rechazados (hallazgo de RJ-04). Necesita un cargador que siga tras un fallo: el actual aborta.
+- [x] **R3-06** — **P7**: reinicio en mitad de una votación. Se declara cubierto por los tests
   deterministas (voto persistido antes de responder; fuzz con 500 semillas) y se cita.
+  - Hecho en [`01`](fase3_verificacion/01_campana_fallos_carga.md): por qué un `kill -9` externo no
+    acierta en la ventana, qué test cubre cada paso y qué queda fuera.
 - [ ] **R3-07** — **P8**: detector bajo retraso: `netem` creciente (100, 300, 600 ms con
   `scope=cluster`) sobre el nodo líder, hasta ver la primera elección espuria. Da el margen real
   del plazo de elección de RJ-04.
@@ -194,16 +202,21 @@ así cada resultado lleva su predicción escrita antes.
 
 Se hacen solo si la medida las justifica, con antes y después del mismo escenario.
 
-- [ ] **J3-08** ★ — **Reparto de réplicas en las búsquedas** (va **antes** de la campaña, §9).
-  Hoy todos los shards de una búsqueda empiezan su turno en el mismo nodo
-  (`src/dvs/coordinator/routing.py`, `read_order`; visto por Josué en RJ-09, PR aparte). Ya tiene la
-  evidencia que pide la regla de §0: en cada partición 2|3 hubo 7 búsquedas con cobertura 0 por los
-  5 gateways, porque el intento y su *hedge* cayeron en los dos nodos de la minoría a la vez
-  (informe §5.2; `experiments/results/f2/rj05-07-summary/README.md`). Antes y después con el mismo
-  escenario: (a) las dos particiones de RJ-07, con la predicción de 0 parciales con cobertura 0; (b)
-  la capacidad de RJ-04 (`rj04_calibration.sh capacity`). Si se adopta, RNF-2 se recalibra en la
-  spec y en `02_analisis_garantias.md`; el informe entregado no se toca. Como cambia el camino de
-  las búsquedas, la campaña (§4) se ejecuta después, sobre el código con el cambio.
+- [ ] **J3-08** ★ — **Reparto de réplicas en las búsquedas** (va **antes** de la campaña, §9,
+  porque cambia el camino de las búsquedas). Hoy todos los shards de una búsqueda empiezan su turno
+  en el mismo nodo (`src/dvs/coordinator/routing.py`, `read_order`; visto por Josué en RJ-09, PR
+  aparte), que calcula los 8 a la vez con un solo núcleo efectivo. Lo que puede mejorar es la
+  **capacidad y la latencia**: antes y después con `rj04_calibration.sh capacity`. Si mejora, se
+  adopta y RNF-2 se recalibra en la spec y en `02_analisis_garantias.md`; el informe entregado no se
+  toca.
+  - **No arregla los parciales de la partición** (corrige lo que decía este plan). Simulado con el
+    coordinador real y dos nodos seguidos recién cortados, 20 búsquedas: hoy, 4 parciales con
+    cobertura 0; repartiendo el turno, **20 parciales** con cobertura 0,75–0,875. Se pierden las
+    mismas 32 lecturas de shard, solo que repartidas. En la partición hay que esperar **más**
+    búsquedas parciales, cada una con más cobertura.
+  - Lo que sí los elimina en esa simulación es un **segundo *hedge*** (0 parciales con y sin reparto):
+    con dos nodos caídos, la tercera réplica siempre está viva. Coste: más carga por encima de la
+    capacidad (F17). Queda **por decidir**, junto con R3-09.
 - [ ] **R3-09** — **Presupuesto de *hedges*** (F17): solo si el escenario 8 muestra que el *hedge*
   reduce el trabajo útil por encima de la capacidad.
 - [ ] **R3-10** — Control de flujo de `AppendEntries` por seguidor tras un rechazo (P6). Es lo
@@ -211,7 +224,7 @@ Se hacen solo si la medida las justifica, con antes y después del mismo escenar
 
 ## 6. Análisis y comparación
 
-- [ ] **R3-11** ★ — [`02_analisis_garantias.md`](fase3_verificacion/02_analisis_garantias.md),
+- [x] **R3-11** ★ — [`02_analisis_garantias.md`](fase3_verificacion/02_analisis_garantias.md),
   parte de safety:
   - las afirmaciones A1–A7 con su mecanismo (`archivo:línea`), su evidencia (test o experimento)
     y sus límites observados;
@@ -220,6 +233,9 @@ Se hacen solo si la medida las justifica, con antes y después del mismo escenar
   - los invariantes y su test;
   - los puntos únicos de fallo y los supuestos residuales (una máquina, y su firmware; disco
     compartido; configuración estática).
+
+  Hecho con el código y la evidencia de `v2-native`; se actualiza con la campaña. Dejó un hueco a la
+  vista (A5: RYW y `strong` sin comprobar bajo fallos en el Compose), que pasa a R3-03.
 - [ ] **J3-09** ★ — La parte de liveness y rendimiento de `02` (A8–A10) con los números de la
   campaña, y RNF-2 tal como quede tras J3-08.
 - [ ] **J3-10** ★ — [`03_comparacion_ray_nativo.md`](fase3_verificacion/03_comparacion_ray_nativo.md):

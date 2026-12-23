@@ -123,7 +123,8 @@ plazo de 300 ms. Causa: el turno de réplicas de una búsqueda avanza a la vez e
 (`read_order` en `src/dvs/coordinator/routing.py`), así que todos empiezan por el mismo nodo y el
 *hedge* va al siguiente; si son justo los dos de la minoría (n1 y n2, o n4 y n5) y el gateway aún
 no sospecha de ellos, ningún shard responde a tiempo. Después, la sospecha local los aparta.
-Repartir el turno entre shards es la mejora J3-08 de la Fase 3.
+Repartir el turno entre shards (J3-08) no los quitaría: cambiaría pocas búsquedas con cobertura 0 por
+más búsquedas a las que les falta un shard o dos. Los quita un segundo *hedge* (`docs/PLAN_FASE3.md`, J3-08).
 
 ## Antes y después
 
