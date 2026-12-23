@@ -1,0 +1,57 @@
+{
+  "run_id": "f2-restart-all",
+  "command": "python -m experiments.cluster_restart",
+  "git_commit": "5ee61151f6cb37ccb02511c2e0f4683cf508002d",
+  "started_at": "2026-12-23T18:14:08.293Z",
+  "vectors": 20000,
+  "nodes_restarted": [
+    "n1",
+    "n2",
+    "n3",
+    "n4",
+    "n5"
+  ],
+  "status": "completed",
+  "rounds": [
+    {
+      "round": 1,
+      "answers": 1441,
+      "complete_and_right": 1143,
+      "marked_partial": 120,
+      "errors": 178,
+      "unmarked_incomplete": 0,
+      "unmarked_from_s": null,
+      "unmarked_to_s": null,
+      "examples": []
+    },
+    {
+      "round": 2,
+      "answers": 1420,
+      "complete_and_right": 1122,
+      "marked_partial": 126,
+      "errors": 172,
+      "unmarked_incomplete": 0,
+      "unmarked_from_s": null,
+      "unmarked_to_s": null,
+      "examples": []
+    },
+    {
+      "round": 3,
+      "answers": 1421,
+      "complete_and_right": 1105,
+      "marked_partial": 149,
+      "errors": 167,
+      "unmarked_incomplete": 0,
+      "unmarked_from_s": null,
+      "unmarked_to_s": null,
+      "examples": []
+    }
+  ],
+  "replicas": {
+    "replicas_restarted": 120,
+    "ready_too_early": 0,
+    "examples": []
+  },
+  "unmarked_incomplete": 0,
+  "finished_at": "2026-12-23T18:15:07.095Z"
+}

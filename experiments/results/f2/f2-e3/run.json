@@ -20,12 +20,13 @@
   "k": 10,
   "clients": 8,
   "batch_size": 500,
-  "git_commit": "577212c82a492449e2d731627d30077d0d954256",
-  "started_at": "2026-12-20T13:39:13.868Z",
-  "started_mono": 3376.885517279,
+  "git_commit": "5ee61151f6cb37ccb02511c2e0f4683cf508002d",
+  "started_at": "2026-12-23T18:10:00.044Z",
+  "started_mono": 16136.862849609,
   "status": "completed",
   "faults": [],
   "fault_status": "not requested",
+  "probe_reads": false,
   "server_run_id": "f2-e3",
   "load": {
     "loaded": 5000,
@@ -50,8 +51,8 @@
       "partial": 0,
       "searches": 0,
       "writes": 2000,
-      "p50_ms": 5.746508,
-      "p99_ms": 12.99756798999998
+      "p50_ms": 5.998925,
+      "p99_ms": 12.877323909999985
     },
     "during": {
       "ops": 0,
@@ -198,8 +199,8 @@
   "completed_searches": 0,
   "completed_writes": 2000,
   "recall_at_k": null,
-  "finished_at": "2026-12-20T13:39:28.044Z",
-  "duration_seconds": 14.18154185100002,
+  "finished_at": "2026-12-23T18:10:14.043Z",
+  "duration_seconds": 14.004493512000408,
   "server_logs": {
     "source": "/home/ronald/Proyecto SD/distributed-vector-search/runs/f2-e3/logs",
     "copied": 0

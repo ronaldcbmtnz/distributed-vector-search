@@ -1,67 +1,67 @@
 {
   "shard": 3,
-  "leader_before": "n3",
+  "leader_before": "n5",
   "victims": [
-    "n3",
-    "n5"
+    "n5",
+    "n4"
   ],
   "beyond_tolerance": false,
-  "clock_offset_s": 0.0176,
-  "clock_offset_uncertainty_s": 0.0199,
-  "pairs": 143,
+  "clock_offset_s": 0.019,
+  "clock_offset_uncertainty_s": 0.0215,
+  "pairs": 144,
   "probe_gateway": "http://127.0.0.1:8081",
   "probe_period_s": 0.1,
   "period_s": 0.25,
   "down_s": 15.0,
   "injector_exit": 0,
   "timeline": {
-    "t1_utc": "2026-12-20T13:41:15.057+00:00",
+    "t1_utc": "2026-12-23T18:15:24.169+00:00",
     "kill_source": "docker kill events (SIGKILL)",
     "kills_s": [
       0.0,
       0.0
     ],
     "torn_down_s": [
-      0.159,
-      0.223
+      0.15,
+      0.226
     ],
     "restarts_s": [
-      15.333,
-      15.505
+      15.357,
+      15.517
     ],
-    "last_write_ok_before_kill_s": -0.116,
-    "pre_vote_s": 1.102,
-    "election_s": 1.106,
+    "last_write_ok_before_kill_s": -0.12,
+    "pre_vote_s": 1.012,
+    "election_s": 1.016,
     "leader_elected": {
-      "s": 1.111,
-      "node": "n4",
+      "s": 1.02,
+      "node": "n3",
       "term": 2
     },
     "gateways_learned_s": [
       [
         "n1",
-        1.564
+        1.054
       ],
       [
         "n2",
-        1.371
+        1.365
       ],
       [
         "n3",
-        16.179
+        1.296
       ],
       [
         "n4",
-        1.396
+        16.08
       ],
       [
         "n5",
-        16.037
+        16.242
       ]
     ],
     "first_write_failed": {
-      "started_s": 0.127,
-      "status": "transport_error",
+      "started_s": 0.123,
+      "status": "unavailable",
       "attempts": [
         [
           "http://127.0.0.1:8085",
@@ -74,87 +74,87 @@
         [
           "http://127.0.0.1:8082",
           "unavailable"
-        ],
-        [
-          "http://127.0.0.1:8083",
-          "connect_error"
         ]
       ]
     },
     "first_write_ok_again": {
-      "started_s": 1.419,
-      "answered_s": 1.429,
-      "ms": 10.2,
-      "attempts": []
+      "started_s": 1.29,
+      "answered_s": 1.34,
+      "ms": 50.1,
+      "attempts": [
+        [
+          "http://127.0.0.1:8082",
+          "unavailable"
+        ]
+      ]
     },
-    "client_write_gap_s": 1.545,
+    "client_write_gap_s": 1.46,
     "first_commit_in_shard": {
-      "s": 1.409,
-      "node": "n4",
+      "s": 1.119,
+      "node": "n3",
       "term": 2,
       "seq": 127
     },
     "probe": {
-      "writes": 358,
-      "last_ok_before_kill_s": -0.067,
-      "first_failed_s": 0.027,
-      "first_ok_again_s": 1.638,
-      "gap_s": 1.705,
+      "writes": 363,
+      "last_ok_before_kill_s": -0.061,
+      "first_failed_s": 0.031,
+      "first_ok_again_s": 1.14,
+      "gap_s": 1.201,
       "failed_by_status": {
-        "unavailable": 16
+        "unavailable": 11
       }
     },
     "writes_in_window": {
-      "total": 111,
-      "ok": 106,
+      "total": 112,
+      "ok": 108,
       "failed_by_status": {
-        "transport_error": 1,
         "unavailable": 4
       },
       "unknown_outcome": 0
     },
     "reads_while_writes_fail": {
-      "tried": 5,
-      "answered": 5,
+      "tried": 4,
+      "answered": 4,
       "partial": 0,
       "min_coverage": 1.0,
       "missing_reasons": {},
       "shard_s_status": {
-        "ok": 5
+        "ok": 4
       },
       "errors": {}
     },
     "searches_in_window": {
-      "answered": 111,
+      "answered": 112,
       "partial": 0,
-      "found_own_write": 106,
-      "own_token": 106
+      "found_own_write": 108,
+      "own_token": 108
     },
     "storage_restarted": {
-      "n3": {
-        "s": 15.965,
-        "recovered_entries": 161,
-        "recovery_ms": 6.7
-      },
       "n5": {
-        "s": 15.796,
+        "s": 16.011,
         "recovered_entries": 161,
-        "recovery_ms": 12.6
+        "recovery_ms": 7.3
+      },
+      "n4": {
+        "s": 15.774,
+        "recovered_entries": 161,
+        "recovery_ms": 6.0
       }
     },
     "replicas_ready_again": 16,
-    "all_ready_s": 16.923
+    "all_ready_s": 16.885
   },
   "checker": {
     "writes": {
-      "ok": 520,
-      "timeout": 21
+      "ok": 532,
+      "timeout": 15
     },
     "reads": {
       "eventual": 0,
       "read_your_writes": 0,
-      "strong": 501,
-      "final": 501,
+      "strong": 507,
+      "final": 507,
       "failed": 0,
       "unchecked": 0
     },

@@ -79,10 +79,10 @@ alguno.
   ventana es el máximo de las de sus componentes.
 - **El peor caso de reparto no cambia la clase.** Raft no reparte los liderazgos: un nodo puede
   liderar casi todos los shards (se ha visto liderar 5–7 de los 8). Si cae, todos esos shards
-  pierden el líder a la vez y eligen otro en paralelo, cada uno en su grupo: la ventana es la de
-  un solo shard, aunque afecte a casi todas las escrituras durante ese tiempo (con 7 shards sin
-  líder a la vez, en `f2-review-e-1` y `f2-rj05-f-storage-node`, todos volvieron a aceptar
-  escrituras en 1,5 s y 1,3 s).
+  pierden el líder a la vez y eligen otro en paralelo, cada uno en su grupo: la ventana es la del
+  más lento, aunque afecte a casi todas las escrituras durante ese tiempo (con 6 shards sin líder
+  a la vez, en `f2-rj14-two-nodes` y `f2-rj07-partition-a`, todos volvieron a aceptar escrituras
+  en 1,3 s y 1,9 s).
 - **Lo que distingue a D de C es solo el tiempo**: la ventana de elección. La seguridad (ninguna
   escritura confirmada perdida, sin dos líderes por término) es la misma en todas las clases
   porque no depende de cuál caiga, sino de que siempre quedan 3 de 5.
@@ -94,28 +94,28 @@ calibrados en RJ-04 y el código final de la fase; detalle y registro experiment
 `experiments/results/f2/rj05-07-summary/`, y la pausa en `experiments/results/f2/review-final/`).
 En todas: **0 violaciones del checker, 0 escrituras confirmadas perdidas y todas las búsquedas de
 la ventana del fallo con cobertura completa**, salvo 7 parciales marcados (0,35 % de las búsquedas)
-en el primer medio segundo de cada partición; y ninguna elección más que una por shard que perdió
-su líder. Esos 7 tienen cobertura 0 y llegan por cualquiera de los 5 gateways: el turno de réplicas
+en el primer medio segundo de cada partición; y una elección por cada shard que perdió su líder, con
+una sola excepción (el voto dividido, más abajo). Esos 7 tienen cobertura 0 y llegan por cualquiera de los 5 gateways: el turno de réplicas
 avanza a la vez en todos los shards (`src/dvs/coordinator/routing.py`, `read_order`), así que en
 una búsqueda todos empiezan por el mismo nodo y el *hedge* va al siguiente; si esos dos son
 justo los de la minoría y el gateway aún no sabe que no responden, los 8 shards agotan el plazo.
-En cuanto el gateway sospecha de esas réplicas, deja de pasar (pasó igual, 7 y 7, en la tanda
-anterior). Repartir el turno entre shards no los quitaría: perdería las mismas lecturas, repartidas en
+En cuanto el gateway sospecha de esas réplicas, deja de pasar (salieron 7 y 7 también en las tandas
+anteriores). Repartir el turno entre shards no los quitaría: perdería las mismas lecturas, repartidas en
 más búsquedas a las que les falta un shard o dos. Los quitaría un segundo *hedge*, que se valora en la
-Fase 3 ([`../PLAN_FASE3.md`](../PLAN_FASE3.md), J3-08). Ocho de estas ejecuciones se repitieron
-porque, en la primera pasada, el firmware de la máquina anfitriona la congeló durante segundos (se ve en el README del resumen); las
-repetidas, con la máquina en calma, son las que se citan.
+Fase 3 ([`../PLAN_FASE3.md`](../PLAN_FASE3.md), J3-08). La tanda que se cita se hizo con la
+máquina anfitriona en calma; en una anterior, su firmware la congeló durante segundos y hubo que
+repetir ocho ejecuciones (README del resumen).
 
 | Clase | Par ejecutado | Shards que perdieron su líder | Escrituras de esos shards de nuevo aceptadas tras | Resto de shards |
 |---|---|---|---|---|
-| A | gateways de n2 y n4 | 0 | — | 0,09 s |
-| B | storage del líder de s1 + gateway de otro nodo | 4 | 1,5 s | 0,23 s |
-| C | storage de dos nodos que no lideraban nada | 0 | — | 0,11 s |
-| D | storage del líder y de un seguidor de s0 | 3 | 1,8 s | 0,15 s |
-| E | nodos n1 y n2; nodos del líder y de un seguidor de s0 | 5 y 6 | 1,9 y 2,0 s | ≤ 0,23 s |
-| F | gateway de n1 + nodo n3; storage del líder de s1 + otro nodo | 1 y 7 | 0,9 y 1,3 s | ≤ 0,27 s |
-| P | particiones 2\|3 de 15 s (dos) | 3 y 3 (aislados) | 1,8 y 1,9 s | — |
-| Pausa | `docker pause` de los nodos del líder y de un seguidor de s0, 10 s | 4 | 5,2 s (líder nuevo a 1,0–1,3 s) | 2,6 s |
+| A | gateways de n2 y n4 | 0 | — | 0,16 s |
+| B | storage del líder de s1 + gateway de otro nodo | 2 | 1,1 s | 0,14 s |
+| C | storage de dos nodos que no lideraban nada | 0 | — | 0,14 s |
+| D | storage del líder y de un seguidor de s0 | 4 | 1,4 s | 0,23 s |
+| E | nodos n1 y n2; nodos del líder y de un seguidor de s0 | 5 y 5 | 2,7 s (voto dividido) y 1,4 s | ≤ 0,33 s |
+| F | gateway de n1 + nodo n3; storage del líder de s1 + otro nodo | 2 y 3 | 1,7 y 1,5 s | ≤ 0,24 s |
+| P | particiones 2\|3 de 15 s (dos) | 6 y 4 (aislados) | 1,9 y 1,9 s | — |
+| Pausa | `docker pause` de los nodos del líder y de un seguidor de s0, 10 s | 6 | 7,8 s (líder nuevo a 0,9–1,2 s) | 2,6 s |
 
 Los tiempos son los que ve un cliente: incluyen la elección (≈ 1 s) y lo que tarda el gateway en
 aprender el líder nuevo (por la pista `not_leader` si el líder viejo sigue vivo; si no, por el
@@ -127,18 +127,27 @@ lectura `strong` por un gateway de la minoría da 503 (nunca datos atrasados), l
 las búsquedas se siguen sirviendo, y al reparar las entradas sin confirmar se truncan en menos de
 1 s sin ninguna elección.
 
+**El voto dividido.** Los 2,7 s de la clase E son de un solo shard, s2. Con dos nodos caídos quedan 3 de 5,
+así que ganar exige los tres votos. Dos de los supervivientes se presentaron en el mismo término con
+milisegundos de diferencia, cada uno se votó a sí mismo y ninguno llegó a tres; ganó uno en la ronda
+siguiente, un plazo de elección después. Es el caso que los plazos aleatorios hacen raro, no imposible:
+pasó en 1 de los 66 shards que perdieron su líder en esta tanda. La seguridad no cambia, y los otros 4
+shards sin líder de esa ejecución volvieron a escribir en 1,5 s o menos.
+
 **La pausa** es la única fila donde la ventana crece, y no por Raft: las elecciones van igual de
 rápido que con un `docker kill`. Lo que tarda es el cliente en descartar lo congelado: la sonda
 espera 2,5 s cada vez que le toca un gateway congelado (por eso también el resto de shards ve 2,6
-s), y el gateway espera hasta 2,5 s al líder congelado antes de responder 504 (hubo 3). Al
-despertar, los cuatro líderes viejos se bajan por término mayor a los 20–30 ms, sin ninguna
-elección después; checker limpio.
+s), y el gateway espera hasta 2,5 s al líder congelado antes de responder 504 (hubo 4). Según cuántas
+de esas esperas toquen seguidas, la primera escritura confirmada por el líder nuevo llega a 2,6 o a 5,1 s;
+los 7,8 s de la tabla son de la primera que **empezó** después del fallo. Al despertar, los seis
+líderes viejos se bajan por término mayor en ~0,1 s como mucho, sin ninguna elección después; checker
+limpio.
 
-**Recuperación.** Un nodo que vuelve tras 10 s caído tiene sus 8 réplicas listas 1,8–2,2 s después
+**Recuperación.** Un nodo que vuelve tras 10 s caído tiene sus 8 réplicas listas 1,6–2,1 s después
 de recuperarlo, en las cinco ejecuciones de la clase E (las dos de la tabla y tres más de la
-revisión, `experiments/results/f2/review-final/`): cada líder vuelve a hablarle 0,9–1,1 s después
+revisión, `experiments/results/f2/review-final/`): cada líder vuelve a hablarle 0,7–1,1 s después
 de que arranque su storage. Con 100 000 vectores (RJ-06), un nodo que estuvo caído 30 s lee su log
-en 0,3 s y tiene sus 8 réplicas listas y al día en 2,5 s.
+en 0,35 s y tiene sus 8 réplicas listas y al día en 2,4 s.
 
 ## 5.3 Par representativo: caen a la vez el nodo con el líder del shard s y otro nodo
 
@@ -203,16 +212,17 @@ un resultado incompleto sin marcarlo.
 - el reintento idempotente del SDK (D07, D15).
 
 En Linux, la clase E con 8 clientes (RJ-05, §5.2) dio un failover visto por el cliente de
-1,5–2,0 s en cinco ejecuciones. Es coherente con los 1,79 s de la sonda.
+1,1–1,8 s en cuatro ejecuciones y de 2,7 s en la quinta, la del voto dividido. Es coherente con los
+1,79 s de la sonda.
 
 **Repetido en Linux** (el mismo guion, con el código final; evidencia en
-`experiments/results/f2/f2-rj09-pair-linux/`): `docker kill` de `n3` (líder de `s3`) y de `n5`;
-pre-voto a 1,10 s, líder nuevo (`n4`, término 2) a 1,11 s, hueco de escrituras de la sonda de
-1,71 s, y el cliente con los 5 gateways vuelve a escribir a 1,42 s (un hueco de 1,55 s desde su
+`experiments/results/f2/f2-rj09-pair-linux/`): `docker kill` de `n5` (líder de `s3`) y de `n4`;
+pre-voto a 1,01 s, líder nuevo (`n3`, término 2) a 1,02 s, hueco de escrituras de la sonda de
+1,20 s, y el cliente con los 5 gateways vuelve a escribir a 1,34 s (un hueco de 1,46 s desde su
 última escritura antes del fallo): los 5,46 s de la ejecución en Windows eran el rechazo lento de
 las conexiones a los gateways muertos, no el sistema. Las réplicas de los nodos reiniciados están
-todas listas 1,4–1,6 s después de su `docker start`. Checker: 0 violaciones (520 escrituras
-confirmadas, 501 lecturas finales).
+todas listas 1,4–1,5 s después de su `docker start`. Checker: 0 violaciones (532 escrituras
+confirmadas, 507 lecturas finales).
 
 ## 5.4 Cómo se comprueba
 
@@ -221,28 +231,28 @@ La propiedad prometida tiene tres partes, y cada una se mide:
 | Qué se promete | Cómo se mide | Resultado |
 |---|---|---|
 | **Seguridad:** nada confirmado se pierde, nada se aplica dos veces, cada lectura ve tanto como pidió o lo declara | Checker de historias (J-15) sobre todas las historias del SDK, con una lectura `strong` final de cada id escrito. Comprueba escrituras perdidas, lecturas `strong` atrasadas, RYW, resurrecciones, versiones fantasma, reaplicaciones y dos escrituras en la misma posición | 0 violaciones en el par representativo, en las 12 ejecuciones de RJ-05 a RJ-07 (todas las clases de §5.2), en la pausa de dos nodos y en las tres de RJ-14, con lecturas de los tres niveles durante el fallo |
-| **Escrituras disponibles tras una ventana acotada** (`T_FAILOVER` ≤ 10 s) | Sonda de escritura por un gateway vivo, sin reintentos; y el primer `write.committed` del shard en los logs | 1,79 s en el par representativo (Docker Desktop) y 1,71 s al repetirlo en Linux; 0,9–2,0 s en las clases de §5.2 (Linux); 2,6–5,2 s con dos nodos congelados (`docker pause`) |
+| **Escrituras disponibles tras una ventana acotada** (`T_FAILOVER` ≤ 10 s) | Sonda de escritura por un gateway vivo, sin reintentos; y el primer `write.committed` del shard en los logs | 1,79 s en el par representativo (Docker Desktop) y 1,20 s al repetirlo en Linux; 1,1–1,8 s en las clases de §5.2 (Linux), 2,7 s con un voto dividido; 2,6–7,8 s con dos nodos congelados (`docker pause`) |
 | **Búsquedas con cobertura completa** durante el fallo | `coverage` y `missing_shards` de cada búsqueda de la ventana | 8/8 en el par representativo y en las clases A–F de §5.2; en las dos particiones, todas salvo 7 parciales marcados en el primer medio segundo del corte (§5.2) |
-| **Recuperación automática** | Eventos `storage.started` (entradas leídas del disco), `raft.peer_recovered` y `replica.ready` de los nodos que vuelven | Clase E (cinco ejecuciones): cada líder vuelve a hablar al nodo 0,9–1,1 s después de que arranque su storage y sus réplicas están listas 1,8–2,2 s después de recuperarlo. Par representativo: 0,65 s (`n1`) y 1,38 s (`n5`) tras arrancar su storage en Docker Desktop; 1,4–1,6 s tras el `docker start` en Linux. Con 100 000 vectores, 2,2–2,5 s (RJ-06) |
+| **Recuperación automática** | Eventos `storage.started` (entradas leídas del disco), `raft.peer_recovered` y `replica.ready` de los nodos que vuelven | Clase E (cinco ejecuciones): cada líder vuelve a hablar al nodo 0,7–1,1 s después de que arranque su storage y sus réplicas están listas 1,6–2,1 s después de recuperarlo. Par representativo: 0,65 s (`n1`) y 1,38 s (`n5`) tras arrancar su storage en Docker Desktop; 1,4–1,5 s tras el `docker start` en Linux. Con 100 000 vectores, 2,4 s (RJ-06) |
 
 **Qué lecturas juzgó el checker.** «0 violaciones» vale lo que valgan las lecturas que recibió. En RJ-05 a
 RJ-07 son casi todas `strong` finales, con el clúster ya recuperado: prueban que nada confirmado se
 perdió, no que las lecturas cumplan su nivel **durante** el fallo. Para eso está RJ-14
 (`experiments/results/f2/rj14-reads/`): por cada shard, un lector pide el id que otro cliente está
 escribiendo, en los tres niveles y sin reintentos, mientras cae el nodo líder, caen dos nodos o la red se
-parte 2|3. Con el fallo activo se respondieron 1 053 lecturas `eventual`, 879 `read_your_writes` y 831
-`strong`; de ellas, 685, 507 y 459 en shards que habían perdido su líder. **0 violaciones**, y toda versión
+parte 2|3. Con el fallo activo se respondieron 1 024 lecturas `eventual`, 841 `read_your_writes` y 788
+`strong`; de ellas, 663, 523 y 472 en shards que habían perdido su líder. **0 violaciones**, y toda versión
 leída es la de una escritura confirmada.
 
 La partición enseña la diferencia entre los niveles. Por los gateways de la minoría, pasado el primer
-segundo, `eventual` respondió 187 veces, 186 con una versión atrasada (hasta 55 escrituras confirmadas por
-detrás). Por los mismos gateways y sobre los mismos ids, `strong` dio 503 las 202 veces, 15 de ellas ante
+segundo, `eventual` respondió 179 veces, 175 con una versión atrasada (hasta 55 escrituras confirmadas por
+detrás). Por los mismos gateways y sobre los mismos ids, `strong` dio 503 las 190 veces, 8 de ellas ante
 un líder aislado que aún se creía líder, y `read_your_writes`, en cuanto hubo un token posterior al corte.
 
-Un límite que sale del diseño y no se vio en estas ejecuciones: una escritura confirmada está en el log de 3
-réplicas, pero los seguidores no la aplican hasta el siguiente mensaje del líder. Si el líder muere en ese
-hueco (decenas de ms), un `read_your_writes` con ese token da 503 (`stale`) hasta que hay líder nuevo, igual
-que una lectura `strong`: tarda, pero no miente.
+Un límite del diseño, visto en un shard de cada una de las tres ejecuciones: una escritura confirmada está en
+el log de 3 réplicas, pero los seguidores no la aplican hasta el siguiente mensaje del líder. Si el líder
+muere en ese hueco (decenas de ms), un `read_your_writes` con ese token da 503 (`stale`) hasta que hay líder
+nuevo, igual que una lectura `strong`: tarda, pero no miente.
 
 Además, `make test-native` repite en local, sin Docker, el `kill -9` de un líder con el checker
 (`tests/integration/native/test_crash_recovery.py`) y la partición 2|3.
@@ -270,13 +280,25 @@ Además, `make test-native` repite en local, sin Docker, el `kill -9` de un líd
   Arreglo: cada nodo tiene una IP fija y los 5 nombres están en `/etc/hosts` de todos los
   contenedores (§2.4), así que el nombre se resuelve sin el DNS de Docker, también con el nodo
   parado, y un nodo reiniciado conserva su dirección (dos nodos ya no pueden intercambiarlas). En
-  las cinco ejecuciones de la clase E con el código final, el enlace más lento vuelve a 0,9–1,1 s
-  y las réplicas están listas a 1,8–2,2 s, frente a 6,2 s y 7,3 s antes
+  las cinco ejecuciones de la clase E con el código final, el enlace más lento vuelve a 0,7–1,1 s
+  y las réplicas están listas a 1,6–2,1 s, frente a 6,2 s y 7,3 s antes
   (`experiments/results/f2/review-h2-reconnect/`, `experiments/results/f2/review-final/`; test en
   `tests/unit/native/test_native_deploy.py`).
 
 Ninguno de los tres afectaba a la seguridad (el checker dio 0 violaciones también antes); sí a
 cuánto tarda el sistema en volver a la normalidad.
+
+**Lo que destapó la revisión previa a la entrega.** Un seguidor que arranca quedaba «listo» al aplicar el
+índice confirmado del primer líder que oía. Pero un líder que también acaba de arrancar no sabe qué hay
+confirmado hasta que compromete la no-op de su término, y mientras tanto anuncia un 0: el seguidor se daba por
+al día con el estado vacío y servía búsquedas `eventual` incompletas sin marcarlas. Pasaba al reiniciar los
+5 nodos a la vez, y podía pasar con dos fallos si el líder caído volvía a ganar la elección. Ninguna
+medición anterior lo había provocado. Ahora la réplica espera además a haber aplicado una entrada del
+término de ese líder (§3.5). Medido con tres reinicios de los 5 nodos bajo búsquedas: de 17 respuestas
+incompletas sin marcar y 96 de 120 réplicas listas antes de tiempo, a **0 y 0**
+(`experiments/results/f2/restart-all/`). No afectaba a las escrituras confirmadas, a `read_your_writes` ni a
+`strong`, que comprueban su posición. Todo lo medido en Linux que cita esta sección es posterior al arreglo;
+las trazas en Docker Desktop de §5.3 y §5.5 son anteriores, y por eso llevan al lado su repetición en Linux.
 
 ## 5.5 Más allá de lo garantizado: tres nodos a la vez
 
@@ -298,10 +320,10 @@ disponibilidad marcada para las lecturas (D05 para las escrituras, D09 para las 
 | 20,71 s | Todas las réplicas, listas |
 
 Checker: **0 violaciones**, con 633 lecturas finales. Repetido en Linux
-(`experiments/results/f2/f2-rj09-three-linux/`, caen `n3`, `n5` y `n4`): ninguna escritura
-confirmada en 17,2 s (171 respuestas 503 de la sonda), 65 de 65 búsquedas completas mientras las
-escrituras fallaban, líder nuevo de `s3` en el término 2 a 16,89 s (1,5 s después del primer
-`docker start`) y 0 violaciones (503 lecturas finales).
+(`experiments/results/f2/f2-rj09-three-linux/`, caen `n5`, `n4` y `n3`): ninguna escritura
+confirmada en 17,4 s (173 respuestas 503 de la sonda), 66 de 66 búsquedas completas mientras las
+escrituras fallaban, líder nuevo de `s3` en el término 2 a 17,34 s (1,9 s después del primer
+`docker start`) y 0 violaciones (507 lecturas finales).
 Más allá de la garantía, el sistema deja de
 aceptar escrituras, pero no corrompe nada ni pierde nada que hubiera confirmado. Las búsquedas
 siguen sirviéndose y declaran lo que no pueden garantizar. En cuanto vuelve una mayoría, se

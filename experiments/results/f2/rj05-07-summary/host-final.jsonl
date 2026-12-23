@@ -1,0 +1,2 @@
+{"run": "host-warmup", "exit": 0, "start": 1798047490, "end": 1798047552, "sci_per_s": 2, "kernel_acpi_warnings": 0}
+{"run": "phase2-final", "exit": 0, "start": 1798047552, "end": 1798049820, "sci_per_s": 1, "kernel_acpi_warnings": 0}

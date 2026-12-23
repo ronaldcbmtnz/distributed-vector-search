@@ -6,7 +6,7 @@
 - Fault: `proc-kill:leader:s1/storage, node-kill:follower:s1`; status: `recovered`.
 - Target kind: `native` (declared by the operator).
 - Target URL: `http://127.0.0.1:8081`.
-- Commit: `f70c4f41b7359e58aa5278ea1f91b53558dcd7f9`; seed: `20261125`.
+- Commit: `5ee61151f6cb37ccb02511c2e0f4683cf508002d`; seed: `20261125`.
 - Workload: 2000 searches + 2000 upserts; clients=8, top-k=10; dataset=5000 vectors × 128 dimensions.
 
 The target kind is an operator declaration. The contract stub is a single in-memory process and cannot demonstrate shard failures or partial-result resilience.
@@ -16,28 +16,28 @@ The target kind is an operator declaration. The contract stub is a single in-mem
 | Metric | Result |
 |---|---:|
 | Requests | 4000 |
-| Successful operations | 3978 |
-| Errors | 22 (0.55%) |
+| Successful operations | 3979 |
+| Errors | 21 (0.53%) |
 | Partial search responses | 0 (0.00%) |
-| search latency p50 (ms) | 34.854 |
-| search latency p95 (ms) | 82.794 |
-| search latency p99 (ms) | 94.823 |
-| upsert latency p50 (ms) | 19.225 |
-| upsert latency p95 (ms) | 88.008 |
-| upsert latency p99 (ms) | 162.968 |
+| search latency p50 (ms) | 38.348 |
+| search latency p95 (ms) | 88.391 |
+| search latency p99 (ms) | 106.458 |
+| upsert latency p50 (ms) | 22.624 |
+| upsert latency p95 (ms) | 110.088 |
+| upsert latency p99 (ms) | 170.749 |
 | Recall@10 vs exact ground truth | 1.000 |
-| Searches over deadline + margin (G8: 300 + 100 ms) | 0 (slowest search 162.833 ms) |
-| Confirmed writes lost (vs surviving replicas) | 0 of 7709 (unverifiable, shard without survivor: 0) |
+| Searches over deadline + margin (G8: 300 + 100 ms) | 0 (slowest search 155.050 ms) |
+| Confirmed writes lost (vs surviving replicas) | 0 of 7785 (unverifiable, shard without survivor: 0) |
 
 ## Before / during / after the fault
 
-Fault applied at t=2.227 s and recovered at t=12.396 s (from the first operation; by invocation time). An operation invoked just before `fault_applied` may already be affected: the event is written when the injection command returns.
+Fault applied at t=2.237 s and recovered at t=12.408 s (from the first operation; by invocation time). An operation invoked just before `fault_applied` may already be affected: the event is written when the injection command returns.
 
 | Window | Ops | Searches | Writes | Errors | Partial | p50 (ms) | p99 (ms) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| before | 549 | 229 | 320 | 4 | 0 | 33.809 | 88.092 |
-| during | 2197 | 817 | 1380 | 18 | 0 | 30.176 | 153.914 |
-| after | 1254 | 954 | 300 | 0 | 0 | 33.010 | 98.803 |
+| before | 577 | 218 | 359 | 2 | 0 | 34.321 | 82.149 |
+| during | 1818 | 769 | 1049 | 19 | 0 | 33.221 | 170.711 |
+| after | 1605 | 1013 | 592 | 0 | 0 | 35.818 | 104.293 |
 
 Per-second series: `client/timeline.csv`.
 
@@ -66,36 +66,36 @@ From the moment every fault was in place to the first write that started after i
 
 | Shard | Leader at the fault | Failover (s) | Writes after the fault |
 |---|---|---:|---:|
-| s0 | n3 | 0.192 | 274 |
-| s1 | n1 | 1.008 | 265 |
-| s2 | n1 | 1.22 | 299 |
-| s3 | n2 | 1.277 | 289 |
-| s4 | n1 | 0.999 | 273 |
-| s5 | n1 | 1.267 | 300 |
-| s6 | n2 | 1.235 | 316 |
-| s7 | n2 | 1.173 | 296 |
+| s0 | n1 | 1.454 | 270 |
+| s1 | n1 | 1.354 | 262 |
+| s2 | n3 | 0.017 | 300 |
+| s3 | n5 | 0.231 | 300 |
+| s4 | n3 | 0.031 | 272 |
+| s5 | n4 | 0.07 | 312 |
+| s6 | n1 | 1.071 | 319 |
+| s7 | n4 | 0.042 | 307 |
 
-Maximum: 1.277 s.
+Maximum: 1.454 s.
 
 ### Recovery
 
-- Nodes hit: n1, n2; every replica ready 0.237 s after the recovery started (polled every 0.2 s).
+- Nodes hit: n1, n2; every replica ready 0.236 s after the recovery started (polled every 0.2 s).
 
 ### Raft and replica events
 
 | Event | Count |
 |---|---:|
-| `raft.election_started` | 7 |
-| `raft.leader_elected` | 7 |
+| `raft.election_started` | 3 |
+| `raft.leader_elected` | 3 |
 | `raft.stepped_down` | 0 |
 | `raft.truncated` | 0 |
 | `replica.ready` | 16 |
 | `replica.not_ready` | 16 |
 
-Step-downs by reason: none. Elections counted by Status: 7.
+Step-downs by reason: none. Elections counted by Status: 3.
 
 ### History check (G1-G7)
 
 - ok: **True**, violations: 0, invalid: 0.
-- Writes: {'ok': 7709, 'timeout': 40}; reads: {'eventual': 0, 'read_your_writes': 0, 'strong': 7008, 'final': 7008, 'failed': 0, 'unchecked': 0}.
+- Writes: {'ok': 7785, 'timeout': 31}; reads: {'eventual': 0, 'read_your_writes': 0, 'strong': 7008, 'final': 7008, 'failed': 0, 'unchecked': 0}.
 - Final strong reads: {'ids': 7008, 'found': 6989, 'not_found': 19, 'failed': 0}.

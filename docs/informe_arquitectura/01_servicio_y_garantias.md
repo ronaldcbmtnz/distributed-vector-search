@@ -168,7 +168,7 @@ leer confirma con una mayoría que sigue siéndolo (*read index*, §3.4).
 - `experiments/history_checker.py` (`stale_strong_read`, `read_your_writes`, `resurrection`,
   `phantom`): cada lectura por id de un experimento se empareja con la escritura que vio.
 - **Con el fallo activo**, en el Compose (RJ-14, `experiments/results/f2/rj14-reads/`): lecturas en los
-  tres niveles mientras faltan el nodo líder, dos nodos o la conexión 2|3; 2 763 respondidas, 0
+  tres niveles mientras faltan el nodo líder, dos nodos o la conexión 2|3; 2 653 respondidas, 0
   violaciones. Por la minoría de la partición, `eventual` sigue respondiendo con una versión atrasada, y
   `strong` y `read_your_writes` dan 503 en vez de esa versión (detalle en §5.4).
 
@@ -273,7 +273,7 @@ failover entre gateways de `tests/unit/native/test_gateway_failover.py`.
   TCP (HTTP y gRPC) con plazos en cada llamada; un componente que no responde solo se puede
   **sospechar** por timeout, nunca distinguir con certeza de uno lento. Medido con un 5 % de
   pérdida en todo lo que sale de un nodo hacia el resto del clúster: ninguna elección, ningún
-  parcial, 0 violaciones, y el p99 de las operaciones pasa de 72 a 97 ms mientras dura
+  parcial, 0 violaciones, y el p99 de las operaciones pasa de 72 a 102 ms mientras dura
   (`experiments/results/f2/f2-f4-loss5/`, registro en `experiments/results/f2/review-final/`).
 - **Tiempos asíncronos.** La corrección no depende de ningún plazo: los timeouts solo deciden
   cuándo reintentar, sospechar o convocar una elección. El sistema avanza cuando la red y los
@@ -336,9 +336,9 @@ conectados**. El **rendimiento** son objetivos medidos.
 | El lado de 3 de una partición sigue escribiendo; el de 2 solo sirve `eventual` | Liveness | Partición 3 \| 2 | `test_five_processes.py::test_partition_2_3_minority_commits_nothing_and_the_heal_converges`; campaña (§5) |
 | Escritura: p99 49 ms con 8 clientes (984 escrituras/s) en local; en el Compose, p99 93 ms con 178 escrituras/s y 121 búsquedas/s a la vez durante 10 min | Rendimiento | 100 000 vectores de dimensión 128 (local) o 5 000 (Compose), `fsync` | `make perf-native` (R-16, `experiments/results/f2/r16-perf/`); `experiments/rj04_calibration.sh` (RJ-04, `experiments/results/f2/rj04-calibration/`) |
 | Búsqueda: **hasta 25 búsquedas/s con p99 ≤ 200 ms y sin parciales** (medido: 27,4/s con p99 167 ms y 0 % parciales; 22/s con 99 escrituras/s a la vez durante 10 min, p99 182 ms y 3 parciales de 13 261). Por encima, parciales marcados dentro del plazo, sin elecciones ni escrituras perdidas (8 clientes: 27,5 respuestas/s, 74 % parciales, 0 fuera de plazo) | Rendimiento | Compose de 5 nodos, 100 000 vectores, k = 10; el límite es el índice exacto en Python (D12) | `experiments/rj04_calibration.sh` (RJ-04); R-16 en local |
-| `T_FAILOVER` de un shard cuyo líder cae, visto por el cliente: 1,1–1,6 s si cae el proceso del líder; 0,9–2,0 s con dos fallos a la vez, también con dos nodos enteros; 1,8–1,9 s en una partición 2\|3; 2,6–5,2 s con dos nodos congelados (`docker pause`), por los plazos con que el cliente descarta lo congelado (techo declarado: 10 s) | Rendimiento | Tiempos de §2.1 (RJ-04) | R-15 (local), RJ-01 (`experiments/results/f2/f2-rj01-kill9/`), RJ-05/RJ-07 (`experiments/results/f2/rj05-07-summary/`) y la pausa (`experiments/results/f2/review-final/`) |
-| Un nodo reiniciado con 132 000 entradas está listo en 2,5 s; en el Compose, con 100 000 vectores, en 2,2–2,5 s, y tras 10 s caído con 5 000, en 1,8–2,2 s | Rendimiento | Ídem que la escritura | `make perf-native` (R-16); RJ-06 (`rj05-07-summary/`); clase E (`review-final/`) |
-| Con un 5 % de pérdida en lo que sale de un nodo: 0 elecciones, 0 parciales, p99 de 72 a 97 ms | Rendimiento | `netem` con `scope=cluster`, 10 s | `experiments/results/f2/f2-f4-loss5/` |
+| `T_FAILOVER` de un shard cuyo líder cae, visto por el cliente: 1,1–1,6 s si cae el proceso del líder; 1,1–1,8 s con dos fallos a la vez, también con dos nodos enteros, y 2,7 s en un shard con voto dividido; 1,9–2,1 s en una partición 2\|3; 2,6–7,8 s con dos nodos congelados (`docker pause`), por los plazos con que el cliente descarta lo congelado (techo declarado: 10 s) | Rendimiento | Tiempos de §2.1 (RJ-04) | R-15 (local), RJ-01 (`experiments/results/f2/f2-rj01-kill9/`), RJ-05/RJ-07 (`experiments/results/f2/rj05-07-summary/`) y la pausa (`experiments/results/f2/review-final/`) |
+| Un nodo reiniciado con 132 000 entradas está listo en 2,5 s; en el Compose, con 100 000 vectores, en 2,4 s, y tras 10 s caído con 5 000, en 1,6–2,1 s | Rendimiento | Ídem que la escritura | `make perf-native` (R-16); RJ-06 (`rj05-07-summary/`); clase E (`review-final/`) |
+| Con un 5 % de pérdida en lo que sale de un nodo: 0 elecciones, 0 parciales, p99 de 72 a 102 ms | Rendimiento | `netem` con `scope=cluster`, 10 s | `experiments/results/f2/f2-f4-loss5/` |
 | 0 elecciones con carga sostenida sin fallos (la campaña: 121 búsquedas/s y 178 escrituras/s; o la capacidad de búsqueda con 100 000 vectores), 10 min cada una | Rendimiento | Compose, tiempos de §2.1 | `experiments/rj04_calibration.sh` (RJ-04) |
 
 ## 1.7 Las preguntas del enunciado, y dónde se responden

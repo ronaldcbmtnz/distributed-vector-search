@@ -278,8 +278,8 @@ lo comprobamos**.
     truncado y ninguna elección al reparar.
   - En Docker con el nodo real (RJ-05 a RJ-07): un par de fallos por clase, recuperación con
     100 000 vectores y dos particiones 2|3: 0 violaciones del checker y 0 escrituras confirmadas
-    perdidas en las 12 ejecuciones; failover visto por el cliente de 0,9–2,0 s con los plazos
-    calibrados en RJ-04 y el código final (antes de calibrar, hasta 3,7 s con dos nodos caídos).
+    perdidas en las 12 ejecuciones; failover visto por el cliente de 1,1–1,9 s con los plazos
+    calibrados en RJ-04 y el código final, y 2,7 s en un shard con un voto dividido (antes de calibrar, hasta 3,7 s con dos nodos caídos).
 
 ### D06 — Orden, versiones e identidad sin relojes físicos ✅
 
