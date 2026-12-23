@@ -1268,13 +1268,16 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
   vuelven a escribir a 0,9–2,0 s (E: 1,9 y 2,0 s), el resto < 0,3 s, ninguna elección de más
   (`experiments/results/f2/rj05-07-summary/`). Ocho se repitieron una segunda vez porque el
   firmware del portátil congeló la máquina durante la primera pasada (detalle en ese README).
+  **Repetidas una última vez**, las 12, tras el arreglo de la réplica «lista» antes de tiempo (R-10): 0
+  violaciones, 0 perdidas y cobertura completa; 1,1–1,7 s, y 2,7 s en un shard de la clase E con un voto
+  dividido (es la tanda que cita el informe).
 - [x] **RJ-06** ★ — **Recuperación:** el nodo caído vuelve, se pone al día solo y queda listo; se
   mide el tiempo hasta `replica.ready` con el dataset grande · cubre: REQ-7.4 (dep: RJ-05).
 
   Con 100 000 vectores (unas 100 300 entradas por nodo), con el código final: `docker kill` del
-  nodo que lideraba s0 durante 30 s de escrituras → al volver lee el log en 0,31 s y sus 8
-  réplicas quedan listas y al día en 2,5 s (3,8 s desde `docker start`); `kill -9` de su storage →
-  el supervisor lo relanza a los 1,1 s, lee el log en 0,30 s y sus réplicas están listas en 2,2 s.
+  nodo que lideraba s0 durante 30 s de escrituras → al volver lee el log en 0,35 s y sus 8
+  réplicas quedan listas y al día en 2,4 s (3,4 s desde `docker start`); `kill -9` de su storage →
+  el supervisor lo relanza a los 1,1 s, lee el log en 0,32 s y sus réplicas están listas en 2,4 s.
   0 violaciones y 0 perdidas en las dos (`f2-rj06-*`).
 - [x] **RJ-07** ★ — **Partición 2|3 + heal y líder zombi:** la minoría no confirma y sigue
   sirviendo `eventual`; el líder aislado renuncia solo (`raft.stepped_down` con
@@ -1282,14 +1285,14 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
   ninguna réplica aislada provoca una elección al volver (pre-voto: 0 `raft.election_started`
   en el lado sano tras el heal) · cubre: REQ-7.5, REQ-7.6 (dep: RJ-05).
 
-  Dos particiones de 15 s (`n1,n2|n3,n4,n5` y `n4,n5|n1,n2,n3`, cada una con 3 líderes aislados),
+  Dos particiones de 15 s (`n1,n2|n3,n4,n5` y `n4,n5|n1,n2,n3`, con 6 y 4 líderes aislados),
   con el código final y una sonda que lee por un gateway de la minoría
   (`experiments/partition_probe.py`): los líderes aislados renuncian por `check_quorum` a
-  1,0–1,4 s y la mayoría elige otros a 0,8–1,4 s; la minoría no confirma nada y hace 0 elecciones
-  (solo pre-votos); por la minoría, `strong` da 503 las 312 veces (el líder zombi nunca sirve
-  datos atrasados), `eventual` responde siempre y las 825 búsquedas tienen cobertura completa;
-  tras el heal, 8 truncados en 0,13–0,64 s y 0 elecciones; failover visto por el cliente 1,8 y
-  1,9 s; checker 0 violaciones, 0 perdidas (`f2-rj07-*`).
+  0,8–1,3 s y la mayoría elige otros a 0,8–1,3 s; la minoría no confirma nada y hace 0 elecciones
+  (solo pre-votos); por la minoría, `strong` da 503 las 304 veces (el líder zombi nunca sirve
+  datos atrasados), `eventual` responde siempre y las 801 búsquedas tienen cobertura completa;
+  tras el heal, 5 truncados en 0,10–0,84 s y 0 elecciones; failover visto por el cliente 1,9 s en las
+  dos; checker 0 violaciones, 0 perdidas (`f2-rj07-*`).
 
   **Corregido de paso:** en la primera tanda algunos enlaces tardaban 11 s en volver tras el heal
   (la conexión TCP sobrevivía al `DROP` y TCP retransmitía tarde), y con ellos los truncados y la
@@ -1309,16 +1312,17 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
     (F11/P5, "también con fallos", y la sección RJ-14, más fina).
   - Hecho: `--probe-reads` en `experiments/runner_native.py`, `experiments/rj14_reads_under_faults.sh` y
     `rj_analysis reads`; registro en `experiments/results/f2/rj14-reads/`. 0 violaciones y 0 perdidas en
-    las tres. Con el fallo activo, el checker recibió 1 053 lecturas `eventual`, 879
-    `read_your_writes` y 831 `strong` respondidas (685, 507 y 459 en shards sin líder). Por la minoría,
-    `strong` dio 503 las 202 veces, 15 de ellas ante un líder que aún se creía líder.
+    las tres. Con el fallo activo, el checker recibió 1 024 lecturas `eventual`, 841
+    `read_your_writes` y 788 `strong` respondidas (663, 523 y 472 en shards sin líder). Por la minoría,
+    `strong` dio 503 las 190 veces, 8 de ellas ante un líder que aún se creía líder. (Cifras de la
+    segunda tanda, con el código final; la primera dio 2 763 lecturas y también 0 violaciones.)
   - Decidido: cuentan las lecturas **respondidas** entre que el fallo está puesto y que empieza la
     recuperación; la sonda no reintenta y usa un cliente por nivel; y se cuentan las versiones que ninguna
     escritura confirmada explica (0), porque `phantom` no puede saltar en un id tras una escritura suya de
     resultado desconocido.
-  - Una predicción falló por 0,2 s: `strong` volvió a 2,5 s en dos shards de la partición (máximo
-    previsto, 2,3 s), porque el turno del lector pasó por los dos gateways de la minoría. Los gateways
-    de la mayoría conocían al líder nuevo a 1,86 s.
+  - Una predicción falló en las dos tandas por 0,1–0,2 s: `strong` volvió a 2,3–2,5 s en dos shards de la
+    partición (máximo previsto, 2,3 s), porque el turno del lector pasó por los dos gateways de la
+    minoría. Los gateways de la mayoría conocían al líder nuevo a 1,9 s.
 
 ### 7.3 Informe y Entrega 2
 
@@ -1424,8 +1428,8 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
     - no evaluable en Docker Desktop: las búsquedas (parciales ya antes del fallo); hubo elecciones
       durante la carga por la concentración de líderes en `n1`. Repetido en Linux con dos nodos
       congelados en la evidencia final de la revisión (`f2-pause-pair`,
-      `experiments/results/f2/review-final/`): líderes nuevos a 1,0–1,3 s, escrituras de nuevo a
-      2,6–5,2 s, líderes viejos bajados a los 20–30 ms de despertar, 0 violaciones y búsquedas
+      `experiments/results/f2/review-final/`): líderes nuevos a 0,9–1,2 s, escrituras de nuevo a
+      2,6–7,8 s, líderes viejos bajados en 0,1 s como mucho al despertar, 0 violaciones y búsquedas
       completas fuera de la pausa; y con carga de búsquedas en la Fase 3
       (R3-08).
   - Hecha la parte de Ronald (2026-12-19): parámetro `scope` de `netem` en el inyector de Josué
@@ -1438,7 +1442,7 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
     hacia otra réplica remota no puede volver antes de 320 ms). Resuelve la entrada (3) de RJ-04
     (`experiments/results/f2/rj12-netem-cluster/`; §Ensayos de `04_preparacion_defensa.md`).
 
-- [x] **RJ-13** — **Cierre de la Fase 2:** `make check`, `make test-native`, contrato contra F1 y
+- [ ] **RJ-13** — **Cierre de la Fase 2:** `make check`, `make test-native`, contrato contra F1 y
   F2, tag `v2-native`, `.sdd/README.md` al día. La Fase 3 (campaña completa, análisis de
   garantías, comparación Ray/nativo y defensa) se planifica aparte a partir de aquí: en
   [`PLAN_FASE3.md`](PLAN_FASE3.md).
@@ -1454,15 +1458,13 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
     `experiments/results/f2/f2-rj13-closure/linux-host/`): `make check` (793), `make test-native`
     (7/7), `make test-integration` de F1 (19), `make test-raft-long` (500 semillas) y el contrato
     sin cambios contra los 5 gateways nativos (8 pasan y 2 se saltan en cada uno).
-  - **Sobre el código que se entrega** (`f5e569d` de `main`, árbol limpio, después de la revisión de la fase
-    y de RJ-14): `make check` (810), `make test-native` (7/7), `make test-raft-long` (500 semillas),
-    `make test-integration` de F1 (19) y el contrato sin cambios contra los 5 gateways nativos (8 pasan
-    y 2 se saltan en cada uno); `experiments/results/f2/f2-rj13-closure/v2-native/`. El contrato contra
-    F1 sigue valiendo: desde su última ejecución no cambió nada de lo que usa la Fase 1.
-  - Tag `v2-native` (anotado): en el commit de `main` que añade a `f5e569d` esta evidencia, solo ficheros
-    de documentación y resultados. Un primer tag, en `dfe4b49`, se movió antes de publicar la entrega: el
-    código de `src/`, `deploy/` y `proto/` es el mismo, y se añadió la evidencia de RJ-14. Los cambios de
-    código de la Fase 3 entran en `main` después de este tag.
+  - Repetido después de la revisión de la fase y de RJ-14 sobre `f5e569d` (810 tests, 7/7, 500 semillas, 19 de F1
+    y el contrato en los 5 gateways). La revisión previa a mover el tag encontró entonces la réplica «lista»
+    antes de tiempo (nota en R-10; `experiments/results/f2/restart-all/`): se arregló en
+    `src/dvs/native/replica.py` y se repitió toda la evidencia final.
+  - Falta: repetir estas comprobaciones sobre el commit de `main` con el arreglo y su evidencia, y mover
+    allí el tag `v2-native` (el primero, en `dfe4b49`, es anterior al arreglo). Los cambios de código de la
+    Fase 3 entran en `main` después de ese tag.
 
 ---
 

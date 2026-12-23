@@ -6,7 +6,7 @@
 - Fault: `partition:n1,n2|n3,n4,n5`; status: `recovered`.
 - Target kind: `native` (declared by the operator).
 - Target URL: `http://127.0.0.1:8081`.
-- Commit: `6949041228b4eaa96707970ee5d55c4b5eea8d77`; seed: `20261125`.
+- Commit: `5ee61151f6cb37ccb02511c2e0f4683cf508002d`; seed: `20261125`.
 - Workload: 2000 searches + 2000 upserts; clients=8, top-k=10; dataset=5000 vectors × 128 dimensions.
 
 The target kind is an operator declaration. The contract stub is a single in-memory process and cannot demonstrate shard failures or partial-result resilience.
@@ -16,28 +16,28 @@ The target kind is an operator declaration. The contract stub is a single in-mem
 | Metric | Result |
 |---|---:|
 | Requests | 4000 |
-| Successful operations | 3997 |
-| Errors | 3 (0.07%) |
-| Partial search responses | 7 (0.35%) |
-| search latency p50 (ms) | 40.488 |
-| search latency p95 (ms) | 85.197 |
-| search latency p99 (ms) | 98.649 |
-| upsert latency p50 (ms) | 21.936 |
-| upsert latency p95 (ms) | 134.219 |
-| upsert latency p99 (ms) | 177.013 |
-| Recall@10 vs exact ground truth | 0.997 |
-| Searches over deadline + margin (G8: 300 + 100 ms) | 0 (slowest search 304.343 ms) |
-| Confirmed writes lost (vs surviving replicas) | 0 of 7755 (unverifiable, shard without survivor: 0) |
+| Successful operations | 3991 |
+| Errors | 9 (0.23%) |
+| Partial search responses | 5 (0.25%) |
+| search latency p50 (ms) | 42.512 |
+| search latency p95 (ms) | 89.885 |
+| search latency p99 (ms) | 128.362 |
+| upsert latency p50 (ms) | 21.383 |
+| upsert latency p95 (ms) | 135.830 |
+| upsert latency p99 (ms) | 180.000 |
+| Recall@10 vs exact ground truth | 0.998 |
+| Searches over deadline + margin (G8: 300 + 100 ms) | 0 (slowest search 304.359 ms) |
+| Confirmed writes lost (vs surviving replicas) | 0 of 7770 (unverifiable, shard without survivor: 0) |
 
 ## Before / during / after the fault
 
-Fault applied at t=2.765 s and recovered at t=18.168 s (from the first operation; by invocation time). An operation invoked just before `fault_applied` may already be affected: the event is written when the injection command returns.
+Fault applied at t=2.774 s and recovered at t=18.195 s (from the first operation; by invocation time). An operation invoked just before `fault_applied` may already be affected: the event is written when the injection command returns.
 
 | Window | Ops | Searches | Writes | Errors | Partial | p50 (ms) | p99 (ms) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| before | 655 | 239 | 416 | 3 | 4 | 32.328 | 302.241 |
-| during | 2293 | 1203 | 1090 | 0 | 3 | 40.697 | 170.801 |
-| after | 1052 | 558 | 494 | 0 | 0 | 30.564 | 97.324 |
+| before | 644 | 228 | 416 | 3 | 3 | 33.536 | 235.970 |
+| during | 2226 | 1174 | 1052 | 6 | 2 | 42.597 | 177.998 |
+| after | 1130 | 598 | 532 | 0 | 0 | 31.106 | 96.972 |
 
 Per-second series: `client/timeline.csv`.
 
@@ -66,55 +66,55 @@ From the moment every fault was in place to the first write that started after i
 
 | Shard | Leader at the fault | Failover (s) | Writes after the fault |
 |---|---|---:|---:|
-| s0 | n2 | 1.842 | 278 |
-| s1 | n2 | 1.772 | 293 |
-| s2 | n2 | 1.495 | 249 |
-| s3 | n1 | 1.705 | 278 |
-| s4 | n2 | 1.527 | 304 |
-| s5 | n2 | 1.418 | 281 |
-| s6 | n1 | 1.501 | 280 |
-| s7 | n1 | 1.882 | 281 |
+| s0 | n1 | 1.525 | 277 |
+| s1 | n4 | 0.113 | 299 |
+| s2 | n1 | 2.136 | 242 |
+| s3 | n2 | 1.744 | 285 |
+| s4 | n2 | 1.857 | 305 |
+| s5 | n1 | 1.712 | 281 |
+| s6 | n2 | 1.516 | 281 |
+| s7 | n5 | 0.129 | 289 |
 
-Maximum: 1.882 s.
+Maximum: 2.136 s.
 
 ### Recovery
 
-- Nodes hit: n1, n2, n3, n4, n5; every replica ready 0.424 s after the recovery started (polled every 0.2 s).
+- Nodes hit: n1, n2, n3, n4, n5; every replica ready 0.442 s after the recovery started (polled every 0.2 s).
 
 ### Raft and replica events
 
 | Event | Count |
 |---|---:|
-| `raft.election_started` | 8 |
-| `raft.leader_elected` | 8 |
-| `raft.stepped_down` | 8 |
-| `raft.truncated` | 6 |
+| `raft.election_started` | 6 |
+| `raft.leader_elected` | 6 |
+| `raft.stepped_down` | 6 |
+| `raft.truncated` | 8 |
 | `replica.ready` | 0 |
 | `replica.not_ready` | 0 |
 
-Step-downs by reason: {'check_quorum': 8}. Elections counted by Status: 8.
+Step-downs by reason: {'check_quorum': 6}. Elections counted by Status: 6.
 
 ### History check (G1-G7)
 
 - ok: **True**, violations: 0, invalid: 0.
-- Writes: {'ok': 7755, 'timeout': 6}; reads: {'eventual': 786, 'read_your_writes': 602, 'strong': 7584, 'final': 7009, 'failed': 412, 'unchecked': 0}.
-- Final strong reads: {'ids': 7008, 'found': 7006, 'not_found': 2, 'failed': 0}.
+- Writes: {'ok': 7770, 'timeout': 14}; reads: {'eventual': 799, 'read_your_writes': 615, 'strong': 7592, 'final': 7009, 'failed': 402, 'unchecked': 0}.
+- Final strong reads: {'ids': 7008, 'found': 7000, 'not_found': 8, 'failed': 0}.
 
 ### Reads during the fault (G5-G7)
 
-Reads by id that started and were answered with the fault active (15.0 s). Only the answered ones can be judged by the checker; every level answered where it matters: **True**. Shards that lost their leader: [0, 1, 2, 3, 4, 5, 6, 7]. Unmatched: answers whose version no confirmed write explains.
+Reads by id that started and were answered with the fault active (15.001 s). Only the answered ones can be judged by the checker; every level answered where it matters: **True**. Shards that lost their leader: [0, 2, 3, 4, 5, 6]. Unmatched: answers whose version no confirmed write explains.
 
 | Reads | Level | Answered | 503 | Other | Unmatched |
 |---|---|---:|---:|---:|---:|
-| all | `eventual` | 482 | 0 | 0 | 0 |
-| all | `read_your_writes` | 303 | 186 | 0 | 0 |
-| all | `strong` | 278 | 211 | 0 | 0 |
-| leaderless | `eventual` | 482 | 0 | 0 | 0 |
-| leaderless | `read_your_writes` | 303 | 186 | 0 | 0 |
-| leaderless | `strong` | 278 | 211 | 0 | 0 |
-| via_cut_off_gateways | `eventual` | 195 | 0 | 0 | 0 |
-| via_cut_off_gateways | `read_your_writes` | 16 | 186 | 0 | 0 |
-| via_cut_off_gateways | `strong` | 0 | 202 | 0 | 0 |
-| via_other_gateways | `eventual` | 287 | 0 | 0 | 0 |
-| via_other_gateways | `read_your_writes` | 287 | 0 | 0 | 0 |
-| via_other_gateways | `strong` | 278 | 9 | 0 | 0 |
+| all | `eventual` | 470 | 1 | 0 | 0 |
+| all | `read_your_writes` | 292 | 179 | 0 | 0 |
+| all | `strong` | 270 | 200 | 0 | 0 |
+| leaderless | `eventual` | 353 | 0 | 0 | 0 |
+| leaderless | `read_your_writes` | 220 | 133 | 0 | 0 |
+| leaderless | `strong` | 198 | 153 | 0 | 0 |
+| via_cut_off_gateways | `eventual` | 186 | 1 | 0 | 0 |
+| via_cut_off_gateways | `read_your_writes` | 11 | 178 | 0 | 0 |
+| via_cut_off_gateways | `strong` | 0 | 190 | 0 | 0 |
+| via_other_gateways | `eventual` | 284 | 0 | 0 | 0 |
+| via_other_gateways | `read_your_writes` | 281 | 1 | 0 | 0 |
+| via_other_gateways | `strong` | 270 | 10 | 0 | 0 |

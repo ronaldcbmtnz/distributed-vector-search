@@ -2,31 +2,31 @@
   {
     "run": "f2-rj06-node-kill",
     "storage_hit": [
-      "n4"
+      "n5"
     ],
     "nodes": {
-      "n4": {
-        "restarted_at_s": 30.951,
-        "recovered_entries": 100311,
-        "log_read_ms": 307.7,
+      "n5": {
+        "restarted_at_s": 30.91,
+        "recovered_entries": 100278,
+        "log_read_ms": 347.5,
         "torn_tail_bytes": 0,
         "replicas_ready": 8,
-        "ready_ms_max": 2500.9,
+        "ready_ms_max": 2444.5,
         "ready_ms_per_shard": {
-          "2": 998.4,
-          "6": 917.9,
-          "0": 1443.6,
-          "1": 2013.5,
-          "3": 2282.8,
-          "4": 2276.4,
-          "5": 2313.6,
-          "7": 2500.9
+          "3": 1122.7,
+          "1": 1264.2,
+          "2": 1224.2,
+          "5": 1823.2,
+          "0": 2390.4,
+          "7": 2214.4,
+          "4": 2444.5,
+          "6": 2375.4
         }
       }
     },
     "caught_up_at_end": true,
     "behind_at_end": [],
-    "runner_ready_s": 3.809,
+    "runner_ready_s": 3.397,
     "checker_ok": true,
     "lost": 0,
     "vectors": 100000
@@ -34,31 +34,31 @@
   {
     "run": "f2-rj06-proc-kill",
     "storage_hit": [
-      "n4"
+      "n2"
     ],
     "nodes": {
-      "n4": {
-        "restarted_at_s": 1.069,
-        "recovered_entries": 100331,
-        "log_read_ms": 296.7,
+      "n2": {
+        "restarted_at_s": 1.105,
+        "recovered_entries": 100305,
+        "log_read_ms": 319.3,
         "torn_tail_bytes": 0,
         "replicas_ready": 8,
-        "ready_ms_max": 2249.5,
+        "ready_ms_max": 2435.3,
         "ready_ms_per_shard": {
-          "1": 533.6,
-          "2": 790.6,
-          "6": 739.9,
-          "0": 1263.3,
-          "3": 1549.6,
-          "4": 1568.0,
-          "5": 2249.5,
-          "7": 2191.8
+          "6": 716.4,
+          "0": 958.4,
+          "7": 1727.8,
+          "5": 2115.8,
+          "1": 2263.9,
+          "4": 2160.2,
+          "2": 2238.5,
+          "3": 2435.3
         }
       }
     },
     "caught_up_at_end": true,
     "behind_at_end": [],
-    "runner_ready_s": 0.191,
+    "runner_ready_s": 0.274,
     "checker_ok": true,
     "lost": 0,
     "vectors": 100000

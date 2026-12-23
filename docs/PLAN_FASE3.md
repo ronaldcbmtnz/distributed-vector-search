@@ -51,10 +51,10 @@ final de esta fase** (que cambia si entra J3-08, §5) y cita la evidencia de la 
 |---|---|---|
 | F0 baseline, capacidad | RJ-04 (capacidad 1–8 clientes, 10 min de carga sostenida) | Mismo workload en F1 para comparar |
 | F1/F15 caída de un nodo / del líder | RJ-01 (`kill -9`), RJ-05 clases C y D, RJ-09 | Catálogo con predicción; F1 con un solo nodo |
-| F2 crash + restart | RJ-06 (100 000 vectores: listo en 2,2–2,5 s); clase E (1,8–2,2 s tras 10 s caído) | Catálogo con predicción |
+| F2 crash + restart | RJ-06 (100 000 vectores: listo en 2,4 s); clase E (1,6–2,1 s tras 10 s caído) | Catálogo con predicción |
 | F3 nodo lento | J-16, RJ-04 (`write`), RJ-12 (`netem` con `scope=all` y `scope=cluster`) | Detector bajo retraso creciente (P8); `netem` en el nodo que más lidera |
-| F3 variante: fallo gris (nodo congelado) | RJ-12 (`proc-pause`, Docker Desktop); pausa de dos nodos en Linux (`f2-pause-pair`: escrituras de nuevo a 2,6–5,2 s) | El lado de las búsquedas, con clientes de plazo menor que la pausa (R3-08) |
-| F4 pérdida de paquetes | 5 % en un nodo con `scope=cluster` (`f2-f4-loss5`: 0 elecciones, 0 parciales, p99 de 72 a 97 ms), sin predicción escrita antes | 20 %, y en el nodo que más lidera; con predicción |
+| F3 variante: fallo gris (nodo congelado) | RJ-12 (`proc-pause`, Docker Desktop); pausa de dos nodos en Linux (`f2-pause-pair`: escrituras de nuevo a 2,6–7,8 s) | El lado de las búsquedas, con clientes de plazo menor que la pausa (R3-08) |
+| F4 pérdida de paquetes | 5 % en un nodo con `scope=cluster` (`f2-f4-loss5`: 0 elecciones, 0 parciales, p99 de 72 a 102 ms), sin predicción escrita antes | 20 %, y en el nodo que más lidera; con predicción |
 | F5/F7 partición y heal, P4 líder zombi | RJ-07 (dos particiones 2\|3); 7 parciales con cobertura 0 por partición al cortar (informe §5.2) | Particiones en varias piezas (F6); repetir tras J3-08 |
 | F8/F9 respuesta perdida, duplicado | Tests de J-12 (`test_gateway_failover.py`), checker (`duplicate_applied`) | **Experimento** en el Compose |
 | F10 descubrimiento obsoleto | RJ-08 (pista `not_leader`), RJ-09 (sondeo); en la pausa, 3 escrituras esperaron 2,5 s al líder congelado en caché y dieron 504 | Escenario propio |
@@ -195,7 +195,7 @@ así cada resultado lleva su predicción escrita antes.
   del plazo de elección de RJ-04.
 - [ ] **R3-08** — **Fallo gris con carga de búsquedas:** `proc-pause` del storage del líder y
   `node-pause` de dos nodos, con clientes de plazo menor que la pausa (J3-02). Las escrituras ya se
-  midieron en Linux (`f2-pause-pair`: líderes nuevos a 1,0–1,3 s, escrituras de nuevo a 2,6–5,2 s);
+  midieron en Linux (`f2-pause-pair`: líderes nuevos a 0,9–1,2 s, escrituras de nuevo a 2,6–7,8 s);
   falta el lado de las búsquedas (en Docker Desktop no se pudo, y en `f2-pause-pair` los clientes
   de 10 s se quedaron colgados) y cuánto paga el cliente por cada gateway congelado (dep: J3-02).
 

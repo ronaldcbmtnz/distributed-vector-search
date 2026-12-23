@@ -418,8 +418,9 @@ TOKENS_MOVED_AFTER_S = 4.0  # by then every shard confirmed a write that the min
 
 def reads(run: Run) -> dict[str, Any]:
     """The reads by id of `--probe-reads` against the predictions of RJ-14: when each leaderless
-    shard serves `strong` again, whether `read_your_writes` was blocked until then, and what the
-    gateways cut off by a partition served. Same window as `reads_in_fault` in run.json.
+    shard serves `strong` again, whether `read_your_writes` was blocked until it had a new leader
+    (no live replica had applied the token), and what the gateways cut off by a partition served.
+    Same window as `reads_in_fault` in run.json.
 
     `last_gateway_knew_s` is when the last live gateway learnt the new leader; `strong_again_s` is
     what the reader saw, asking one gateway every ~0.2 s in turn. It can be earlier (through the
@@ -482,8 +483,9 @@ def reads(run: Run) -> dict[str, Any]:
         ]
         strong = answered(mine, "strong")
         again = strong[0]["t_resp_mono"] if strong else end
+        elected = new_leader_from.get(int(shard), end)
         waiting = [
-            h for h in mine if h["consistency"] == "read_your_writes" and h["t_resp_mono"] < again
+            h for h in mine if h["consistency"] == "read_your_writes" and h["t_resp_mono"] < elected
         ]
         knew = [
             e["mono"]
@@ -494,6 +496,7 @@ def reads(run: Run) -> dict[str, Any]:
         leaderless[f"s{shard}"] = {
             "last_gateway_knew_s": run.rel(max(knew)) if knew else None,
             "strong_again_s": run.rel(again) if strong else None,
+            "leader_elected_s": run.rel(elected) if int(shard) in new_leader_from else None,
             "ryw_asked_before": len(waiting),
             "ryw_answered_before": len(answered(waiting, "read_your_writes")),
             "ryw_blocked": bool(waiting) and not answered(waiting, "read_your_writes"),

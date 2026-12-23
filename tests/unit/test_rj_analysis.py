@@ -303,6 +303,7 @@ def test_reads_during_a_partition_against_the_predictions(tmp_path: Path) -> Non
         "s0": {
             "last_gateway_knew_s": 1.1,
             "strong_again_s": 1.55,
+            "leader_elected_s": 0.9,
             "ryw_asked_before": 1,
             "ryw_answered_before": 0,
             "ryw_blocked": True,

@@ -1,5 +1,5 @@
-{"event": "faults_started", "ts": "2026-12-20T13:39:42.625+00:00", "mono": 3405.647777182, "faults": ["netem:n2;loss_pct=5;scope=cluster"]}
-{"event": "fault_requested", "ts": "2026-12-20T13:39:42.625+00:00", "mono": 3405.648081091, "fault": "netem:n2;loss_pct=5;scope=cluster", "kind": "netem", "target": "n2"}
-{"event": "fault_applied", "ts": "2026-12-20T13:39:42.841+00:00", "mono": 3405.863630052, "fault": "netem:n2;loss_pct=5;scope=cluster", "kind": "netem", "target": "n2", "container_id": "5c89cc5b4426da8d2473edd82db24f233d762218c449080bdb3d0e178e84191a"}
-{"event": "fault_recovered", "ts": "2026-12-20T13:39:52.941+00:00", "mono": 3415.964222404, "fault": "netem:n2;loss_pct=5;scope=cluster", "kind": "netem", "target": "n2", "container_id": "5c89cc5b4426da8d2473edd82db24f233d762218c449080bdb3d0e178e84191a"}
-{"event": "faults_recovered", "ts": "2026-12-20T13:39:53.426+00:00", "mono": 3416.448635518, "faults": ["netem:n2;loss_pct=5;scope=cluster"]}
+{"event": "faults_started", "ts": "2026-12-23T18:10:29.007+00:00", "mono": 16165.831256725, "faults": ["netem:n2;loss_pct=5;scope=cluster"]}
+{"event": "fault_requested", "ts": "2026-12-23T18:10:29.008+00:00", "mono": 16165.83158368, "fault": "netem:n2;loss_pct=5;scope=cluster", "kind": "netem", "target": "n2"}
+{"event": "fault_applied", "ts": "2026-12-23T18:10:29.227+00:00", "mono": 16166.050976434, "fault": "netem:n2;loss_pct=5;scope=cluster", "kind": "netem", "target": "n2", "container_id": "19c4d7c7dec3ac2bf1393d553654a5f6196138c72cb9feb8a27d4ca434cc9c0b"}
+{"event": "fault_recovered", "ts": "2026-12-23T18:10:39.328+00:00", "mono": 16176.152111482, "fault": "netem:n2;loss_pct=5;scope=cluster", "kind": "netem", "target": "n2", "container_id": "19c4d7c7dec3ac2bf1393d553654a5f6196138c72cb9feb8a27d4ca434cc9c0b"}
+{"event": "faults_recovered", "ts": "2026-12-23T18:10:39.821+00:00", "mono": 16176.64476497, "faults": ["netem:n2;loss_pct=5;scope=cluster"]}

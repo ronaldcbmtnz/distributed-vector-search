@@ -2,9 +2,9 @@
   {
     "run": "f2-rj14-leader",
     "faults": [
-      "node-kill:n4"
+      "node-kill:n2"
     ],
-    "commit": "6949041228b4eaa96707970ee5d55c4b5eea8d77",
+    "commit": "5ee61151f6cb37ccb02511c2e0f4683cf508002d",
     "checker_ok": true,
     "violations": {
       "lost_write": 0,
@@ -17,83 +17,102 @@
       "mixed": 0
     },
     "checker_reads": {
-      "eventual": 774,
-      "read_your_writes": 774,
-      "strong": 7776,
-      "final": 7010,
-      "failed": 102,
+      "eventual": 752,
+      "read_your_writes": 748,
+      "strong": 7742,
+      "final": 7008,
+      "failed": 118,
       "unchecked": 0
     },
     "lost": 0,
     "reads_in_fault": {
-      "window_s": 10.0,
+      "window_s": 10.001,
       "num_shards": 8,
       "leaderless_shards": [
-        0
+        0,
+        2,
+        6
       ],
       "cut_off_nodes": [],
       "checked": true,
       "all": {
         "eventual": {
-          "answered": 312,
+          "answered": 306,
           "http_503": 0,
           "other": 32,
           "unmatched": 0
         },
         "read_your_writes": {
-          "answered": 314,
-          "http_503": 0,
+          "answered": 302,
+          "http_503": 4,
           "other": 32,
           "unmatched": 0
         },
         "strong": {
-          "answered": 309,
-          "http_503": 5,
+          "answered": 288,
+          "http_503": 17,
           "other": 32,
           "unmatched": 0
         }
       },
       "leaderless": {
         "eventual": {
-          "answered": 39,
+          "answered": 118,
           "http_503": 0,
-          "other": 4,
+          "other": 12,
           "unmatched": 0
         },
         "read_your_writes": {
-          "answered": 39,
-          "http_503": 0,
-          "other": 4,
+          "answered": 114,
+          "http_503": 4,
+          "other": 12,
           "unmatched": 0
         },
         "strong": {
-          "answered": 34,
-          "http_503": 5,
-          "other": 4,
+          "answered": 101,
+          "http_503": 17,
+          "other": 12,
           "unmatched": 0
         }
       }
     },
     "leaderless": {
       "s0": {
-        "last_gateway_knew_s": 1.6,
-        "strong_again_s": 1.558,
+        "last_gateway_knew_s": 1.888,
+        "strong_again_s": 2.015,
+        "leader_elected_s": 1.554,
         "ryw_asked_before": 6,
         "ryw_answered_before": 6,
         "ryw_blocked": false
+      },
+      "s2": {
+        "last_gateway_knew_s": 1.385,
+        "strong_again_s": 1.413,
+        "leader_elected_s": 1.044,
+        "ryw_asked_before": 4,
+        "ryw_answered_before": 4,
+        "ryw_blocked": false
+      },
+      "s6": {
+        "last_gateway_knew_s": 1.385,
+        "strong_again_s": 1.418,
+        "leader_elected_s": 0.996,
+        "ryw_asked_before": 4,
+        "ryw_answered_before": 0,
+        "ryw_blocked": true
       }
     },
-    "ryw_blocked_shards": 0,
+    "ryw_blocked_shards": 1,
     "could_be_wrong": {
-      "read_your_writes": 33,
-      "strong": 33
+      "read_your_writes": 100,
+      "strong": 100
     },
-    "stale_redirects_of_gets": 71,
+    "stale_redirects_of_gets": 40,
     "minority": null,
     "searches_during": {
-      "searches": 760,
-      "answered": 760,
-      "complete": 760,
+      "searches": 754,
+      "answered": 754,
+      "complete": 754,
       "partial": 0,
       "min_coverage": 1.0,
       "mean_coverage": 1.0,
@@ -101,8 +120,8 @@
     },
     "searches_with_no_shard": 0,
     "searches_partial_whole_run": 0,
-    "elections_after_fault": 1,
-    "failover_s_max": 1.602
+    "elections_after_fault": 3,
+    "failover_s_max": 1.649
   },
   {
     "run": "f2-rj14-two-nodes",
@@ -110,7 +129,7 @@
       "node-kill:n1",
       "node-kill:n2"
     ],
-    "commit": "6949041228b4eaa96707970ee5d55c4b5eea8d77",
+    "commit": "5ee61151f6cb37ccb02511c2e0f4683cf508002d",
     "checker_ok": true,
     "violations": {
       "lost_write": 0,
@@ -123,11 +142,11 @@
       "mixed": 0
     },
     "checker_reads": {
-      "eventual": 754,
-      "read_your_writes": 754,
-      "strong": 7741,
-      "final": 7014,
-      "failed": 213,
+      "eventual": 787,
+      "read_your_writes": 783,
+      "strong": 7770,
+      "final": 7008,
+      "failed": 221,
       "unchecked": 0
     },
     "lost": 0,
@@ -136,102 +155,116 @@
       "num_shards": 8,
       "leaderless_shards": [
         0,
-        2,
+        1,
         3,
         5,
-        6
+        6,
+        7
       ],
       "cut_off_nodes": [],
       "checked": true,
       "all": {
         "eventual": {
-          "answered": 259,
+          "answered": 248,
           "http_503": 0,
           "other": 64,
           "unmatched": 0
         },
         "read_your_writes": {
-          "answered": 262,
-          "http_503": 0,
+          "answered": 247,
+          "http_503": 3,
           "other": 64,
           "unmatched": 0
         },
         "strong": {
-          "answered": 244,
-          "http_503": 17,
+          "answered": 230,
+          "http_503": 19,
           "other": 64,
           "unmatched": 0
         }
       },
       "leaderless": {
         "eventual": {
-          "answered": 164,
+          "answered": 192,
           "http_503": 0,
-          "other": 40,
+          "other": 48,
           "unmatched": 0
         },
         "read_your_writes": {
-          "answered": 165,
-          "http_503": 0,
-          "other": 40,
+          "answered": 189,
+          "http_503": 3,
+          "other": 48,
           "unmatched": 0
         },
         "strong": {
-          "answered": 147,
-          "http_503": 17,
-          "other": 40,
+          "answered": 173,
+          "http_503": 19,
+          "other": 48,
           "unmatched": 0
         }
       }
     },
     "leaderless": {
       "s0": {
-        "last_gateway_knew_s": 1.253,
-        "strong_again_s": 1.864,
-        "ryw_asked_before": 5,
-        "ryw_answered_before": 5,
+        "last_gateway_knew_s": 1.205,
+        "strong_again_s": 1.758,
+        "leader_elected_s": 1.039,
+        "ryw_asked_before": 2,
+        "ryw_answered_before": 2,
         "ryw_blocked": false
       },
-      "s2": {
-        "last_gateway_knew_s": 1.253,
-        "strong_again_s": 1.771,
-        "ryw_asked_before": 4,
-        "ryw_answered_before": 4,
+      "s1": {
+        "last_gateway_knew_s": 1.205,
+        "strong_again_s": 1.247,
+        "leader_elected_s": 1.017,
+        "ryw_asked_before": 3,
+        "ryw_answered_before": 3,
         "ryw_blocked": false
       },
       "s3": {
-        "last_gateway_knew_s": 1.253,
-        "strong_again_s": 1.76,
-        "ryw_asked_before": 5,
-        "ryw_answered_before": 5,
+        "last_gateway_knew_s": 1.206,
+        "strong_again_s": 1.819,
+        "leader_elected_s": 1.106,
+        "ryw_asked_before": 3,
+        "ryw_answered_before": 3,
         "ryw_blocked": false
       },
       "s5": {
-        "last_gateway_knew_s": 1.253,
-        "strong_again_s": 1.775,
-        "ryw_asked_before": 4,
-        "ryw_answered_before": 4,
+        "last_gateway_knew_s": 1.206,
+        "strong_again_s": 1.842,
+        "leader_elected_s": 0.908,
+        "ryw_asked_before": 3,
+        "ryw_answered_before": 3,
         "ryw_blocked": false
       },
       "s6": {
-        "last_gateway_knew_s": 1.253,
-        "strong_again_s": 1.826,
-        "ryw_asked_before": 4,
-        "ryw_answered_before": 4,
+        "last_gateway_knew_s": 1.206,
+        "strong_again_s": 1.702,
+        "leader_elected_s": 1.021,
+        "ryw_asked_before": 3,
+        "ryw_answered_before": 0,
+        "ryw_blocked": true
+      },
+      "s7": {
+        "last_gateway_knew_s": 1.206,
+        "strong_again_s": 1.228,
+        "leader_elected_s": 1.101,
+        "ryw_asked_before": 3,
+        "ryw_answered_before": 3,
         "ryw_blocked": false
       }
     },
-    "ryw_blocked_shards": 0,
+    "ryw_blocked_shards": 1,
     "could_be_wrong": {
-      "read_your_writes": 148,
-      "strong": 147
+      "read_your_writes": 171,
+      "strong": 171
     },
-    "stale_redirects_of_gets": 33,
+    "stale_redirects_of_gets": 18,
     "minority": null,
     "searches_during": {
-      "searches": 601,
-      "answered": 601,
-      "complete": 601,
+      "searches": 577,
+      "answered": 577,
+      "complete": 577,
       "partial": 0,
       "min_coverage": 1.0,
       "mean_coverage": 1.0,
@@ -239,15 +272,15 @@
     },
     "searches_with_no_shard": 0,
     "searches_partial_whole_run": 0,
-    "elections_after_fault": 5,
-    "failover_s_max": 1.381
+    "elections_after_fault": 6,
+    "failover_s_max": 1.317
   },
   {
     "run": "f2-rj14-partition",
     "faults": [
       "partition:n1,n2|n3,n4,n5"
     ],
-    "commit": "6949041228b4eaa96707970ee5d55c4b5eea8d77",
+    "commit": "5ee61151f6cb37ccb02511c2e0f4683cf508002d",
     "checker_ok": true,
     "violations": {
       "lost_write": 0,
@@ -260,26 +293,24 @@
       "mixed": 0
     },
     "checker_reads": {
-      "eventual": 786,
-      "read_your_writes": 602,
-      "strong": 7584,
+      "eventual": 799,
+      "read_your_writes": 615,
+      "strong": 7592,
       "final": 7009,
-      "failed": 412,
+      "failed": 402,
       "unchecked": 0
     },
     "lost": 0,
     "reads_in_fault": {
-      "window_s": 15.0,
+      "window_s": 15.001,
       "num_shards": 8,
       "leaderless_shards": [
         0,
-        1,
         2,
         3,
         4,
         5,
-        6,
-        7
+        6
       ],
       "cut_off_nodes": [
         "n1",
@@ -288,80 +319,80 @@
       "checked": true,
       "all": {
         "eventual": {
-          "answered": 482,
-          "http_503": 0,
+          "answered": 470,
+          "http_503": 1,
           "other": 0,
           "unmatched": 0
         },
         "read_your_writes": {
-          "answered": 303,
-          "http_503": 186,
+          "answered": 292,
+          "http_503": 179,
           "other": 0,
           "unmatched": 0
         },
         "strong": {
-          "answered": 278,
-          "http_503": 211,
+          "answered": 270,
+          "http_503": 200,
           "other": 0,
           "unmatched": 0
         }
       },
       "leaderless": {
         "eventual": {
-          "answered": 482,
+          "answered": 353,
           "http_503": 0,
           "other": 0,
           "unmatched": 0
         },
         "read_your_writes": {
-          "answered": 303,
-          "http_503": 186,
+          "answered": 220,
+          "http_503": 133,
           "other": 0,
           "unmatched": 0
         },
         "strong": {
-          "answered": 278,
-          "http_503": 211,
+          "answered": 198,
+          "http_503": 153,
           "other": 0,
           "unmatched": 0
         }
       },
       "via_cut_off_gateways": {
         "eventual": {
-          "answered": 195,
-          "http_503": 0,
+          "answered": 186,
+          "http_503": 1,
           "other": 0,
           "unmatched": 0
         },
         "read_your_writes": {
-          "answered": 16,
-          "http_503": 186,
+          "answered": 11,
+          "http_503": 178,
           "other": 0,
           "unmatched": 0
         },
         "strong": {
           "answered": 0,
-          "http_503": 202,
+          "http_503": 190,
           "other": 0,
           "unmatched": 0
         }
       },
       "via_other_gateways": {
         "eventual": {
-          "answered": 287,
+          "answered": 284,
           "http_503": 0,
           "other": 0,
           "unmatched": 0
         },
         "read_your_writes": {
-          "answered": 287,
-          "http_503": 0,
+          "answered": 281,
+          "http_503": 1,
           "other": 0,
           "unmatched": 0
         },
         "strong": {
-          "answered": 278,
-          "http_503": 9,
+          "answered": 270,
+          "http_503": 10,
           "other": 0,
           "unmatched": 0
         }
@@ -369,95 +400,87 @@
     },
     "leaderless": {
       "s0": {
-        "last_gateway_knew_s": 1.854,
-        "strong_again_s": 2.509,
-        "ryw_asked_before": 4,
-        "ryw_answered_before": 4,
-        "ryw_blocked": false
-      },
-      "s1": {
-        "last_gateway_knew_s": 1.348,
-        "strong_again_s": 1.198,
-        "ryw_asked_before": 1,
-        "ryw_answered_before": 1,
+        "last_gateway_knew_s": 1.399,
+        "strong_again_s": 1.508,
+        "leader_elected_s": 0.721,
+        "ryw_asked_before": 0,
+        "ryw_answered_before": 0,
         "ryw_blocked": false
       },
       "s2": {
-        "last_gateway_knew_s": 1.348,
-        "strong_again_s": 1.199,
-        "ryw_asked_before": 1,
-        "ryw_answered_before": 1,
+        "last_gateway_knew_s": 1.902,
+        "strong_again_s": 2.418,
+        "leader_elected_s": 1.539,
+        "ryw_asked_before": 2,
+        "ryw_answered_before": 2,
         "ryw_blocked": false
       },
       "s3": {
-        "last_gateway_knew_s": 1.348,
-        "strong_again_s": 1.485,
-        "ryw_asked_before": 2,
-        "ryw_answered_before": 2,
-        "ryw_blocked": false
+        "last_gateway_knew_s": 1.399,
+        "strong_again_s": 1.571,
+        "leader_elected_s": 1.257,
+        "ryw_asked_before": 1,
+        "ryw_answered_before": 0,
+        "ryw_blocked": true
       },
       "s4": {
-        "last_gateway_knew_s": 1.349,
-        "strong_again_s": 1.199,
-        "ryw_asked_before": 1,
-        "ryw_answered_before": 1,
+        "last_gateway_knew_s": 1.902,
+        "strong_again_s": 2.332,
+        "leader_elected_s": 1.401,
+        "ryw_asked_before": 2,
+        "ryw_answered_before": 2,
         "ryw_blocked": false
       },
       "s5": {
-        "last_gateway_knew_s": 1.349,
-        "strong_again_s": 1.419,
-        "ryw_asked_before": 2,
-        "ryw_answered_before": 2,
+        "last_gateway_knew_s": 1.399,
+        "strong_again_s": 1.42,
+        "leader_elected_s": 0.762,
+        "ryw_asked_before": 0,
+        "ryw_answered_before": 0,
         "ryw_blocked": false
       },
       "s6": {
-        "last_gateway_knew_s": 1.349,
-        "strong_again_s": 1.432,
-        "ryw_asked_before": 2,
-        "ryw_answered_before": 2,
-        "ryw_blocked": false
-      },
-      "s7": {
-        "last_gateway_knew_s": 1.855,
-        "strong_again_s": 2.458,
-        "ryw_asked_before": 4,
-        "ryw_answered_before": 4,
+        "last_gateway_knew_s": 1.4,
+        "strong_again_s": 1.395,
+        "leader_elected_s": 0.808,
+        "ryw_asked_before": 0,
+        "ryw_answered_before": 0,
         "ryw_blocked": false
       }
     },
-    "ryw_blocked_shards": 0,
+    "ryw_blocked_shards": 1,
     "could_be_wrong": {
-      "read_your_writes": 266,
-      "strong": 266
+      "read_your_writes": 195,
+      "strong": 192
     },
-    "stale_redirects_of_gets": 138,
+    "stale_redirects_of_gets": 145,
     "minority": {
-      "strong_asked": 202,
+      "strong_asked": 190,
       "strong_answered": 0,
-      "strong_while_the_old_leader_led": 15,
-      "strong_an_answer_would_be_stale": 186,
-      "two_leaders_at_once_s_max": 0.56,
-      "eventual_after_1s": 187,
-      "eventual_after_1s_stale": 186,
+      "strong_while_the_old_leader_led": 8,
+      "strong_an_answer_would_be_stale": 179,
+      "two_leaders_at_once_s_max": 0.89,
+      "eventual_after_1s": 179,
+      "eventual_after_1s_stale": 175,
       "eventual_confirmed_writes_missed_max": 55,
-      "ryw_answered": 16,
-      "ryw_last_answer_s": 2.001,
+      "ryw_answered": 11,
+      "ryw_last_answer_s": 2.204,
       "ryw_answered_after_4s": 0,
       "ids_read_after_1s": 8,
       "ids_whose_version_changed_after_1s": 0
     },
     "searches_during": {
-      "searches": 1203,
-      "answered": 1203,
-      "complete": 1200,
-      "partial": 3,
+      "searches": 1174,
+      "answered": 1174,
+      "complete": 1172,
+      "partial": 2,
       "min_coverage": 0.0,
-      "mean_coverage": 0.9975,
+      "mean_coverage": 0.9984,
       "errors": {}
     },
-    "searches_with_no_shard": 6,
-    "searches_partial_whole_run": 7,
-    "elections_after_fault": 8,
-    "failover_s_max": 1.882
+    "searches_with_no_shard": 1,
+    "searches_partial_whole_run": 5,
+    "elections_after_fault": 6,
+    "failover_s_max": 2.136
   }
 ]

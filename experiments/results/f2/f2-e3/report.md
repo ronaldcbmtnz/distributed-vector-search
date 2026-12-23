@@ -6,7 +6,7 @@
 - Fault: `none (baseline)`; status: `not requested`.
 - Target kind: `native` (declared by the operator).
 - Target URL: `http://127.0.0.1:8081`.
-- Commit: `577212c82a492449e2d731627d30077d0d954256`; seed: `20261125`.
+- Commit: `5ee61151f6cb37ccb02511c2e0f4683cf508002d`; seed: `20261125`.
 - Workload: 4 writers + 4 readers over shared IDs; 2000 operations per role; clients=8, top-k=10; dataset=5000 vectors × 128 dimensions.
 
 The target kind is an operator declaration. The contract stub is a single in-memory process and cannot demonstrate shard failures or partial-result resilience.
@@ -19,12 +19,12 @@ The target kind is an operator declaration. The contract stub is a single in-mem
 | Successful operations | 4000 |
 | Errors | 0 (0.00%) |
 | Partial search responses | n/a (no searches) |
-| get latency p50 (ms) | 4.385 |
-| get latency p95 (ms) | 6.413 |
-| get latency p99 (ms) | 7.305 |
-| upsert latency p50 (ms) | 7.386 |
-| upsert latency p95 (ms) | 11.330 |
-| upsert latency p99 (ms) | 14.132 |
+| get latency p50 (ms) | 4.635 |
+| get latency p95 (ms) | 6.747 |
+| get latency p99 (ms) | 7.996 |
+| upsert latency p50 (ms) | 7.640 |
+| upsert latency p95 (ms) | 11.436 |
+| upsert latency p99 (ms) | 13.504 |
 | Recall@10 vs exact ground truth | n/a |
 | Confirmed writes lost (vs surviving replicas) | 0 of 7016 (unverifiable, shard without survivor: 0) |
 | E3 snapshots checked | 2000 |

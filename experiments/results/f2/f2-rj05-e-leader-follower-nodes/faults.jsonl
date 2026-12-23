@@ -1,8 +1,8 @@
-{"event": "faults_started", "ts": "2026-12-20T13:11:10.661+00:00", "mono": 1693.683927039, "faults": ["node-kill:n5", "node-kill:n1"]}
-{"event": "fault_requested", "ts": "2026-12-20T13:11:10.662+00:00", "mono": 1693.684319895, "fault": "node-kill:n5", "kind": "node-kill", "target": "n5"}
-{"event": "fault_requested", "ts": "2026-12-20T13:11:10.662+00:00", "mono": 1693.684500664, "fault": "node-kill:n1", "kind": "node-kill", "target": "n1"}
-{"event": "fault_applied", "ts": "2026-12-20T13:11:10.918+00:00", "mono": 1693.941007286, "fault": "node-kill:n5", "kind": "node-kill", "target": "n5", "container_id": "60d98008885828f94d90e847e0cca53ff1fb28a262d84699938eaf338a600793"}
-{"event": "fault_applied", "ts": "2026-12-20T13:11:10.952+00:00", "mono": 1693.974608987, "fault": "node-kill:n1", "kind": "node-kill", "target": "n1", "container_id": "8a43db4fae17f64ff22790081690a8e197b07589dc5e4bfbef62cdc5badb8368"}
-{"event": "fault_recovered", "ts": "2026-12-20T13:11:21.210+00:00", "mono": 1704.232265377, "fault": "node-kill:n1", "kind": "node-kill", "target": "n1", "container_id": "8a43db4fae17f64ff22790081690a8e197b07589dc5e4bfbef62cdc5badb8368"}
-{"event": "fault_recovered", "ts": "2026-12-20T13:11:21.497+00:00", "mono": 1704.520167865, "fault": "node-kill:n5", "kind": "node-kill", "target": "n5", "container_id": "60d98008885828f94d90e847e0cca53ff1fb28a262d84699938eaf338a600793"}
-{"event": "faults_recovered", "ts": "2026-12-20T13:11:27.789+00:00", "mono": 1710.811805881, "faults": ["node-kill:n5", "node-kill:n1"]}
+{"event": "faults_started", "ts": "2026-12-23T17:42:56.919+00:00", "mono": 14513.742753005, "faults": ["node-kill:n3", "node-kill:n1"]}
+{"event": "fault_requested", "ts": "2026-12-23T17:42:56.920+00:00", "mono": 14513.743721174, "fault": "node-kill:n3", "kind": "node-kill", "target": "n3"}
+{"event": "fault_requested", "ts": "2026-12-23T17:42:56.920+00:00", "mono": 14513.744467137, "fault": "node-kill:n1", "kind": "node-kill", "target": "n1"}
+{"event": "fault_applied", "ts": "2026-12-23T17:42:57.179+00:00", "mono": 14514.003457589, "fault": "node-kill:n3", "kind": "node-kill", "target": "n3", "container_id": "be276de50f02720b39207c5fb84ea742224577854af382b951678ebfa66a5f3e"}
+{"event": "fault_applied", "ts": "2026-12-23T17:42:57.221+00:00", "mono": 14514.044909486, "fault": "node-kill:n1", "kind": "node-kill", "target": "n1", "container_id": "bc9ef8666dfda1a767020703d40272b79b156bd9f2d5c63e1b34b5c2e6dfb15d"}
+{"event": "fault_recovered", "ts": "2026-12-23T17:43:07.349+00:00", "mono": 14524.172960727, "fault": "node-kill:n1", "kind": "node-kill", "target": "n1", "container_id": "bc9ef8666dfda1a767020703d40272b79b156bd9f2d5c63e1b34b5c2e6dfb15d"}
+{"event": "fault_recovered", "ts": "2026-12-23T17:43:07.521+00:00", "mono": 14524.344992461, "fault": "node-kill:n3", "kind": "node-kill", "target": "n3", "container_id": "be276de50f02720b39207c5fb84ea742224577854af382b951678ebfa66a5f3e"}
+{"event": "faults_recovered", "ts": "2026-12-23T17:43:13.884+00:00", "mono": 14530.707836649, "faults": ["node-kill:n3", "node-kill:n1"]}

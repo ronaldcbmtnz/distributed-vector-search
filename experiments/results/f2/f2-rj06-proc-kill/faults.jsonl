@@ -1,5 +1,5 @@
-{"event": "faults_started", "ts": "2026-12-20T14:36:53.425+00:00", "mono": 6836.447927968, "faults": ["proc-kill:n4/storage"]}
-{"event": "fault_requested", "ts": "2026-12-20T14:36:53.425+00:00", "mono": 6836.448224896, "fault": "proc-kill:n4/storage", "kind": "proc-kill", "target": "n4/storage"}
-{"event": "fault_applied", "ts": "2026-12-20T14:36:53.592+00:00", "mono": 6836.614735961, "fault": "proc-kill:n4/storage", "kind": "proc-kill", "target": "n4/storage", "container_id": "ea1b06de4edc1b5f88b463187e2317f8b85fb5425eea967b47153802cb214198", "pid": 23}
-{"event": "fault_recovered", "ts": "2026-12-20T14:37:23.639+00:00", "mono": 6866.661454487, "fault": "proc-kill:n4/storage", "kind": "proc-kill", "target": "n4/storage", "container_id": "ea1b06de4edc1b5f88b463187e2317f8b85fb5425eea967b47153802cb214198", "pid": 23, "new_pid": 1405}
-{"event": "faults_recovered", "ts": "2026-12-20T14:37:24.234+00:00", "mono": 6867.256389334, "faults": ["proc-kill:n4/storage"]}
+{"event": "faults_started", "ts": "2026-12-23T17:58:23.502+00:00", "mono": 15440.326319089, "faults": ["proc-kill:n2/storage"]}
+{"event": "fault_requested", "ts": "2026-12-23T17:58:23.503+00:00", "mono": 15440.326872006, "fault": "proc-kill:n2/storage", "kind": "proc-kill", "target": "n2/storage"}
+{"event": "fault_applied", "ts": "2026-12-23T17:58:23.680+00:00", "mono": 15440.50352507, "fault": "proc-kill:n2/storage", "kind": "proc-kill", "target": "n2/storage", "container_id": "f8774b24886f12634302ed9e888f64e4f0791b59f6d942c448647a27ef9e63a1", "pid": 23}
+{"event": "fault_recovered", "ts": "2026-12-23T17:58:53.731+00:00", "mono": 15470.554858889, "fault": "proc-kill:n2/storage", "kind": "proc-kill", "target": "n2/storage", "container_id": "f8774b24886f12634302ed9e888f64e4f0791b59f6d942c448647a27ef9e63a1", "pid": 23, "new_pid": 1402}
+{"event": "faults_recovered", "ts": "2026-12-23T17:58:54.414+00:00", "mono": 15471.238073594, "faults": ["proc-kill:n2/storage"]}
