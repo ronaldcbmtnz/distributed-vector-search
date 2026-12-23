@@ -54,6 +54,29 @@
 | P7 | **Reinicio de una réplica en mitad de una votación** | No vota dos veces en el mismo término (votos persistidos) |
 | P8 | **Detector bajo retraso** | Latencia de detección y número de falsas sospechas o elecciones espurias |
 
+### P7 — por qué se cubre con tests y no con un experimento
+
+**Qué hay que probar.** Una réplica que vota, muere y vuelve no puede votar a otro candidato en el
+mismo término: dos votos permitirían dos líderes en un término (*Election Safety*).
+
+**Por qué no en el Compose.** La ventana peligrosa va de decidir el voto a que llegue al otro nodo, y
+dura lo que un `fsync`. Un `kill -9` lanzado desde fuera no acierta en ella de forma repetible, y
+una ejecución limpia no distinguiría «lo hace bien» de «no cayó en la ventana». Un test determinista
+coloca el corte justo ahí.
+
+| Qué se comprueba | Test |
+|---|---|
+| El voto se persiste en el mismo paso que la respuesta, y antes de enviarla | `test_election.py::test_vote_is_persisted_in_the_same_ready_as_the_reply`; `test_replica_writes.py::test_vote_reply_is_sent_only_after_the_vote_is_persisted` |
+| Tras reiniciar, no vota a otro en el mismo término | `test_election.py::test_no_second_vote_in_the_same_term_after_a_restart` |
+| Si el disco falla al guardar el voto, no contesta y se detiene | `test_replica_writes.py::test_storage_error_halts_the_replica_without_answering` |
+| Un corte entre las dos escrituras de un mismo paso deja un disco que arranca | `test_replica_writes.py::test_a_crash_between_the_writes_of_one_ready_leaves_a_store_that_restarts` |
+| El fichero del voto nunca queda a medias (temporal, `fsync`, `rename`) | `test_file_store.py::test_a_hard_state_never_renamed_is_ignored` |
+| Caídas y reinicios al azar en mitad de elecciones | `test_fuzz.py`, 500 semillas (`make test-raft-long`) |
+| El comprobador vería el fallo si existiera | `test_mutations.py`, mutación `double_vote` → `Election Safety` |
+
+**Incertidumbre.** El reinicio del fuzz ocurre entre pasos del núcleo, no a mitad de una escritura; ese
+hueco lo cubren los tests de la réplica y del disco, con un caso cada uno.
+
 ## Plantilla de registro experimental (por experimento)
 
 ```
