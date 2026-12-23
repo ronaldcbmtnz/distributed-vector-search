@@ -105,7 +105,7 @@ medido (RJ-05).*
 - 0 confirmadas perdidas. Los lotes en vuelo quedan con unos elementos confirmados y otros con 503 o
   504: **un lote no es atómico**.
 - Los shards que lideraba vuelven a aceptar en 1,2–2,3 s. El SDK agota sus reintentos en ~0,35 s, así
-  que **el cargador ve errores** y tiene que reintentar él, con los mismos `request_id`; al hacerlo,
+  que **el cargador ve errores** y los reintenta él, con los mismos `request_id`; al hacerlo,
   0 duplicados.
 - Miles de `raft.append_rejected` (6 000–8 000 en una carga completa sin fallo, RJ-06), en ráfagas y
   sin efecto en lo confirmado.
@@ -151,7 +151,7 @@ Se cubre con tests deterministas; el porqué está en
 
 | Escenario | Falta |
 |---|---|
-| F11/P5, también con fallos | Un workload que escriba y lea el mismo id en los tres niveles, con el retraso controlado |
-| P6 | Un cargador que siga tras un fallo: el actual aborta con el primer elemento fallido (`load_vectors` en `experiments/workloads.py`) |
+| F11/P5 | Un workload que escriba y lea el mismo id en los tres niveles, con el retraso controlado. La parte con fallos es RJ-14, en la Fase 2 |
+| P6 | Inyectar durante la carga: el runner solo inyecta cuando empieza el workload (`inject_during_load` en `experiments/runner_native.py`) |
 | F16/F17 | Poder apagar el *hedge* por configuración |
 | Fallo gris | `--client-timeout` en el runner (J3-02) |

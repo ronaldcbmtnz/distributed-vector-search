@@ -15,7 +15,7 @@
 
 ## 0. Reglas de la fase
 
-- **Lo entregado no cambia.** El tag `v2-native` (`dfe4b49`) marca la versión de la Entrega 2.
+- **Lo entregado no cambia.** El tag `v2-native` marca la versión de la Entrega 2.
   Cualquier cambio de código de esta fase entra en `main` **después** de ese tag, con su PR.
 - **El contrato sigue congelado** ([`fase1_ray/01_contrato_api.md`](fase1_ray/01_contrato_api.md))
   y los tests de contrato pasan sin cambios contra F1 y F2.
@@ -166,9 +166,8 @@ así cada resultado lleva su predicción escrita antes.
   `f2-pause-pair`, 3 escrituras esperaron los 2,5 s del gateway y dieron 504.
 - [ ] **R3-03** — **F11/P5**: ventana de lectura obsoleta medida: un upsert seguido de una
   búsqueda inmediata con `eventual`, con token (RYW) y con `strong`, y cuántas veces no se ve.
-  **También con fallos** (caída del líder y partición), con `get` en los tres niveles durante el
-  fallo: en la Fase 2 el checker no recibió ninguna lectura RYW, y las `strong` que respondieron son
-  todas finales (`02_analisis_garantias.md`, A5). Falta el workload.
+  La parte **con fallos** (lecturas en los tres niveles durante la caída del líder y la partición)
+  pasa a la Fase 2, RJ-14; aquí queda medir la ventana sin fallos, con el retraso controlado.
 - [ ] **J3-05** — **F20/F21** contra F2: clave inválida, colección sin permiso y replay de una
   mutación autenticada (dedup).
 - [ ] **RJ3-01** — F13/F14, F18 y F19: la justificación de por qué no aplican, en `01`.
@@ -184,7 +183,9 @@ así cada resultado lleva su predicción escrita antes.
   del top-k verdadero que vive en los shards presentes. Es la métrica que distingue este dominio.
 - [ ] **R3-05** — **P6**: `kill -9` del storage del líder en mitad de la carga de 100 000 vectores
   por lotes. Qué queda confirmado, quién lo recupera, nada perdido, y cuántos `AppendEntries`
-  rechazados (hallazgo de RJ-04). Necesita un cargador que siga tras un fallo: el actual aborta.
+  rechazados (hallazgo de RJ-04). El cargador ya reintenta lo no
+  confirmado con el mismo `request_id` (`load_with_retries`); falta poder **inyectar durante la
+  carga**, porque el runner solo inyecta cuando empieza el workload.
 - [x] **R3-06** — **P7**: reinicio en mitad de una votación. Se declara cubierto por los tests
   deterministas (voto persistido antes de responder; fuzz con 500 semillas) y se cita.
   - Hecho en [`01`](fase3_verificacion/01_campana_fallos_carga.md): por qué un `kill -9` externo no
@@ -235,7 +236,7 @@ Se hacen solo si la medida las justifica, con antes y después del mismo escenar
     compartido; configuración estática).
 
   Hecho con el código y la evidencia de `v2-native`; se actualiza con la campaña. Dejó un hueco a la
-  vista (A5: RYW y `strong` sin comprobar bajo fallos en el Compose), que pasa a R3-03.
+  vista (A5: RYW y `strong` sin comprobar bajo fallos en el Compose), que se cierra en la Fase 2 (RJ-14).
 - [ ] **J3-09** ★ — La parte de liveness y rendimiento de `02` (A8–A10) con los números de la
   campaña, y RNF-2 tal como quede tras J3-08.
 - [ ] **J3-10** ★ — [`03_comparacion_ray_nativo.md`](fase3_verificacion/03_comparacion_ray_nativo.md):
