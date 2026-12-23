@@ -24,12 +24,12 @@ lleva su nota con lo decidido y lo medido. La evidencia está en
 | Código | Qué se hizo | Evidencia principal |
 |---|---|---|
 | **R-15** | Integración con 5 procesos nodo reales en local: elección, `kill -9` del líder, reinicio desde disco, partición 2\|3 | `make test-native` (`tests/integration/native/`) |
-| **R-16** | Rendimiento del nodo con 100 000 vectores: escritura, búsqueda, reinicio, memoria | `make perf-native` |
+| **R-16** | Rendimiento del nodo con 100 000 vectores: escritura, búsqueda, reinicio, memoria | `r16-perf/` (`make perf-native`) |
 | **R-17…R-19** | Fichas §3.3–3.5, §5.1–5.2 y registro de decisiones | este informe |
 | **J-07** | Snapshot local: descartado con justificación | §6, fila "Compactación del log" |
 | **J-12** | SDK con failover entre los 5 gateways | `tests/unit/native/test_gateway_failover.py` |
 | **J-15** | Checker de historias (G1–G7) | `experiments/history_checker.py` |
-| **J-20** | Fichas §3.1, §3.2, §3.6–3.8 | este informe |
+| **J-20** | Fichas §3.1, §3.2, §3.6, §3.7 y §3.9 | este informe |
 | **RJ-01** | `kill -9` del storage del líder en el Compose con 4 escritores | `f2-rj01-kill9/` |
 | **RJ-04** | Calibración de plazos y capacidad | `rj04-calibration/` |
 | **RJ-05…RJ-07** | Un par de fallos por clase de §5.2; recuperación con 100 000 vectores; partición 2\|3 | `rj05-07-summary/` y `f2-rj05-*`, `f2-rj06-*`, `f2-rj07-*` |

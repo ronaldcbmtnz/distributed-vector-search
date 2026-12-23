@@ -1,0 +1,241 @@
+{
+  "run_id": "f2-restart-all-before",
+  "command": "python -m experiments.cluster_restart",
+  "git_commit": "627a8168080c7df91f4d563603651f298e407cab",
+  "started_at": "2026-12-23T17:28:04.793Z",
+  "vectors": 20000,
+  "nodes_restarted": [
+    "n1",
+    "n2",
+    "n3",
+    "n4",
+    "n5"
+  ],
+  "status": "completed",
+  "rounds": [
+    {
+      "round": 1,
+      "answers": 1448,
+      "complete_and_right": 1164,
+      "marked_partial": 123,
+      "errors": 155,
+      "unmarked_incomplete": 6,
+      "unmarked_from_s": 2.231,
+      "unmarked_to_s": 2.296,
+      "examples": [
+        {
+          "at_s": 2.239,
+          "gateway": "n1",
+          "partial": false,
+          "coverage": 1.0,
+          "ids": [
+            "v3",
+            "v15552",
+            "v6871",
+            "v9831",
+            "v3187",
+            "v11125",
+            "v12844",
+            "v11577",
+            "v15695",
+            "v2700"
+          ]
+        },
+        {
+          "at_s": 2.25,
+          "gateway": "n3",
+          "partial": false,
+          "coverage": 1.0,
+          "ids": [
+            "v3",
+            "v15552",
+            "v6871",
+            "v9831",
+            "v3187",
+            "v11125",
+            "v12844",
+            "v11577",
+            "v15695",
+            "v2700"
+          ]
+        },
+        {
+          "at_s": 2.257,
+          "gateway": "n2",
+          "partial": false,
+          "coverage": 1.0,
+          "ids": [
+            "v3",
+            "v15552",
+            "v6871",
+            "v9831",
+            "v3187",
+            "v11125",
+            "v12844",
+            "v11577",
+            "v15695",
+            "v2700"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "answers": 1464,
+      "complete_and_right": 1138,
+      "marked_partial": 158,
+      "errors": 161,
+      "unmarked_incomplete": 7,
+      "unmarked_from_s": 2.32,
+      "unmarked_to_s": 2.448,
+      "examples": [
+        {
+          "at_s": 2.333,
+          "gateway": "n5",
+          "partial": false,
+          "coverage": 1.0,
+          "ids": [
+            "v15552",
+            "v3187",
+            "v11125",
+            "v12844",
+            "v15695",
+            "v18667",
+            "v3256",
+            "v7555",
+            "v8427",
+            "v13514"
+          ]
+        },
+        {
+          "at_s": 2.32,
+          "gateway": "n1",
+          "partial": false,
+          "coverage": 1.0,
+          "ids": [
+            "v11679",
+            "v3187",
+            "v11125",
+            "v12844",
+            "v18667",
+            "v3256",
+            "v7555",
+            "v8427",
+            "v13514",
+            "v9846"
+          ]
+        },
+        {
+          "at_s": 2.367,
+          "gateway": "n2",
+          "partial": false,
+          "coverage": 1.0,
+          "ids": [
+            "v15552",
+            "v3187",
+            "v11125",
+            "v12844",
+            "v15695",
+            "v18667",
+            "v3256",
+            "v7555",
+            "v8427",
+            "v13514"
+          ]
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "answers": 1432,
+      "complete_and_right": 1152,
+      "marked_partial": 109,
+      "errors": 167,
+      "unmarked_incomplete": 4,
+      "unmarked_from_s": 2.365,
+      "unmarked_to_s": 2.428,
+      "examples": [
+        {
+          "at_s": 2.365,
+          "gateway": "n4",
+          "partial": false,
+          "coverage": 1.0,
+          "ids": [
+            "v3",
+            "v15552",
+            "v6871",
+            "v9831",
+            "v11679",
+            "v11577",
+            "v15695",
+            "v2700",
+            "v9329",
+            "v18667"
+          ]
+        },
+        {
+          "at_s": 2.38,
+          "gateway": "n5",
+          "partial": false,
+          "coverage": 1.0,
+          "ids": [
+            "v3",
+            "v15552",
+            "v6871",
+            "v9831",
+            "v11679",
+            "v11577",
+            "v15695",
+            "v2700",
+            "v9329",
+            "v18667"
+          ]
+        },
+        {
+          "at_s": 2.398,
+          "gateway": "n4",
+          "partial": false,
+          "coverage": 1.0,
+          "ids": [
+            "v3",
+            "v15552",
+            "v6871",
+            "v9831",
+            "v11679",
+            "v11577",
+            "v15695",
+            "v2700",
+            "v9329",
+            "v18667"
+          ]
+        }
+      ]
+    }
+  ],
+  "replicas": {
+    "replicas_restarted": 120,
+    "ready_too_early": 96,
+    "examples": [
+      {
+        "replica_id": "s1/n1",
+        "role": "follower",
+        "applied_when_ready": 0,
+        "entries_in_its_log": 2553
+      },
+      {
+        "replica_id": "s2/n1",
+        "role": "follower",
+        "applied_when_ready": 0,
+        "entries_in_its_log": 2518
+      },
+      {
+        "replica_id": "s7/n1",
+        "role": "follower",
+        "applied_when_ready": 0,
+        "entries_in_its_log": 2643
+      }
+    ]
+  },
+  "unmarked_incomplete": 17,
+  "finished_at": "2026-12-23T17:29:06.213Z"
+}

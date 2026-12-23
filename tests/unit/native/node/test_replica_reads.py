@@ -133,6 +133,61 @@ async def test_restarted_replica_serves_nothing_until_it_catches_up() -> None:
         await c.close()
 
 
+async def test_when_every_replica_restarts_none_is_ready_with_an_empty_state() -> None:
+    """A leader that has just restarted announces commit 0 until its no-op commits: the followers
+    must not take that for "nothing was ever confirmed" and serve empty searches as complete."""
+    c = await Cluster().start()
+    try:
+        leader = c.replica(await c.elect())
+        await write_n(leader, 200)
+        await c.tick(3)
+        for m in c.members:
+            await c.stop_node(m)
+        for m in c.members:
+            await c.start_node(m)
+        for _ in range(400):
+            await c.tick()
+            for r in c.running():
+                assert not r.ready or r.core.count("demo") == 200, (r.node_id, r.core.applied_seq)
+                if not r.ready:
+                    assert (await search(r, c, "eventual")).status == "unserved"
+            if all(r.ready for r in c.running()):
+                return
+        raise AssertionError("the replicas never got ready again")
+    finally:
+        await c.close()
+
+
+async def test_two_restarted_replicas_wait_even_if_the_old_leader_wins_again() -> None:
+    """Two failures, within what the design tolerates: the leader and a follower restart at once
+    and the old leader, whose commit index is 0 again, wins the election."""
+    c = await Cluster().start()
+    try:
+        old = await c.elect()
+        await write_n(c.replica(old), 200)
+        await c.tick(3)
+        other, *alive = [m for m in c.members if m != old]
+        await c.stop_node(old)
+        await c.stop_node(other)
+        c.bus.partition(*({m} for m in alive))  # nobody else can win meanwhile...
+        await c.tick(30)  # ...and they stop hearing a leader, so they will vote
+        c.bus.heal()
+        await c.start_node(old)
+        await c.start_node(other)
+        for _ in range(40):  # only the old leader's clock advances: it is the one that stands
+            c.replica(old).tick()
+            await c.settle()
+            restarted = c.replica(other)
+            assert not restarted.ready or restarted.core.count("demo") == 200
+            if restarted.ready:
+                break
+        assert c.leader() == old and c.replica(other).ready
+        res = await search(c.replica(other), c, "eventual")
+        assert res.search is not None and len(res.search.hits) == 5
+    finally:
+        await c.close()
+
+
 async def test_leader_is_ready_once_its_noop_is_applied(cluster: Cluster) -> None:
     leader = cluster.replica(await cluster.elect())
     assert leader.raft is not None

@@ -360,12 +360,25 @@ conectados**. El **rendimiento** son objetivos medidos.
 | Un cliente sigue teniendo punto de entrada | Liveness | ≤ 2 gateways caídos | `test_gateway_failover.py`; `test_client_failover.py` |
 | Un componente que vuelve se pone al día solo | Liveness | Su disco intacto | `test_five_processes.py::test_a_restarted_node_recovers_from_disk_catches_up_and_gets_ready`; §3.5 |
 | El lado de 3 de una partición sigue escribiendo; el de 2 solo sirve `eventual` | Liveness | Partición 3 \| 2 | `test_five_processes.py::test_partition_2_3_minority_commits_nothing_and_the_heal_converges`; campaña (§5) |
-| Escritura: p99 49 ms con 8 clientes (984 escrituras/s) en local; en el Compose, p99 93 ms con 178 escrituras/s y 121 búsquedas/s a la vez durante 10 min | Rendimiento | 100 000 vectores de dimensión 128 (local) o 5 000 (Compose), `fsync` | `make perf-native` (R-16); `experiments/rj04_calibration.sh` (RJ-04, `experiments/results/f2/rj04-calibration/`) |
+| Escritura: p99 49 ms con 8 clientes (984 escrituras/s) en local; en el Compose, p99 93 ms con 178 escrituras/s y 121 búsquedas/s a la vez durante 10 min | Rendimiento | 100 000 vectores de dimensión 128 (local) o 5 000 (Compose), `fsync` | `make perf-native` (R-16, `experiments/results/f2/r16-perf/`); `experiments/rj04_calibration.sh` (RJ-04, `experiments/results/f2/rj04-calibration/`) |
 | Búsqueda: **hasta 25 búsquedas/s con p99 ≤ 200 ms y sin parciales** (medido: 27,4/s con p99 167 ms y 0 % parciales; 22/s con 99 escrituras/s a la vez durante 10 min, p99 182 ms y 3 parciales de 13 261). Por encima, parciales marcados dentro del plazo, sin elecciones ni escrituras perdidas (8 clientes: 27,5 respuestas/s, 74 % parciales, 0 fuera de plazo) | Rendimiento | Compose de 5 nodos, 100 000 vectores, k = 10; el límite es el índice exacto en Python (D12) | `experiments/rj04_calibration.sh` (RJ-04); R-16 en local |
 | `T_FAILOVER` de un shard cuyo líder cae, visto por el cliente: 1,1–1,6 s si cae el proceso del líder; 0,9–2,0 s con dos fallos a la vez, también con dos nodos enteros; 1,8–1,9 s en una partición 2\|3; 2,6–5,2 s con dos nodos congelados (`docker pause`), por los plazos con que el cliente descarta lo congelado (techo declarado: 10 s) | Rendimiento | Tiempos de §2.1 (RJ-04) | R-15 (local), RJ-01 (`experiments/results/f2/f2-rj01-kill9/`), RJ-05/RJ-07 (`experiments/results/f2/rj05-07-summary/`) y la pausa (`experiments/results/f2/review-final/`) |
 | Un nodo reiniciado con 132 000 entradas está listo en 2,5 s; en el Compose, con 100 000 vectores, en 2,2–2,5 s, y tras 10 s caído con 5 000, en 1,8–2,2 s | Rendimiento | Ídem que la escritura | `make perf-native` (R-16); RJ-06 (`rj05-07-summary/`); clase E (`review-final/`) |
 | Con un 5 % de pérdida en lo que sale de un nodo: 0 elecciones, 0 parciales, p99 de 72 a 97 ms | Rendimiento | `netem` con `scope=cluster`, 10 s | `experiments/results/f2/f2-f4-loss5/` |
 | 0 elecciones con carga sostenida sin fallos (la campaña: 121 búsquedas/s y 178 escrituras/s; o la capacidad de búsqueda con 100 000 vectores), 10 min cada una | Rendimiento | Compose, tiempos de §2.1 | `experiments/rj04_calibration.sh` (RJ-04) |
+
+## 1.7 Las preguntas del enunciado, y dónde se responden
+
+| Pregunta | Respuesta corta | Detalle |
+|---|---|---|
+| ¿Qué estado existe y qué nodos lo poseen o replican? | Por shard: el log de Raft, y lo que se deriva de él (vectores, metadatos y tabla de deduplicación). Cada nodo tiene una copia de los 8 shards; la autoridad es el grupo de 5, nunca un nodo | §3.4–§3.6 |
+| ¿Cuándo se reconoce una operación como completada y durable? | Al responder 2xx: la escritura está en el disco, con `fsync`, de 3 de las 5 réplicas | G1 (§1.3), §3.6 |
+| ¿Qué operaciones son seguras de reintentar y cómo se suprimen los duplicados? | Las lecturas, siempre; las escrituras, con el mismo `request_id`: la tabla de deduplicación forma parte del estado replicado | G2 (§1.3), §3.5 |
+| ¿Cómo se descubren los miembros y los puntos de entrada? | Lista estática e idéntica en todos; el líder de cada shard se aprende con `Status` y con las pistas `not_leader` | §3.7, §3.2 |
+| ¿Qué ocurre durante el fallo de un único nodo? | Cada shard conserva 4 réplicas y quedan 4 gateways, así que el sistema aún tolera otro fallo. Las búsquedas `eventual` siguen completas. Si el nodo no lideraba ningún shard, tampoco espera ninguna escritura; si lideraba alguno, solo las de esos shards dan 503 hasta que hay líder nuevo (entre 1 y 2 s). El SDK cambia de gateway solo. Al volver, el nodo lee su log, se pone al día y no sirve lecturas hasta estar listo | §5.1; medido en `experiments/results/f2/rj14-reads/` (`leader`) y en RJ-06 |
+| ¿Qué ocurre durante una partición, y qué cambia al repararla? | Solo escribe el lado con mayoría; el otro sirve `eventual`, atrasado. Al reparar, lo que ese lado no confirmó se trunca y todo converge | §1.3, §5.2 (clase P) |
+| ¿Qué es seguridad y qué es disponibilidad o rendimiento? | Una tabla con el tipo, la condición y la evidencia de cada afirmación | §1.6 |
+| ¿Qué evidencia usará la Fase 3 para demostrar, limitar o falsar estas afirmaciones? | Una campaña con un catálogo de escenarios (los comunes del curso y los propios: dos fallos por clase, shard no disponible, recall frente a cobertura). Cada uno lleva su predicción, con el resultado que la refutaría, versionada antes de ejecutarlo; un solo contraejemplo del checker refuta una garantía de seguridad | [`../PLAN_FASE3.md`](../PLAN_FASE3.md); [`../fase3_verificacion/05_predicciones_linea_r.md`](../fase3_verificacion/05_predicciones_linea_r.md) |
 
 
 ---
@@ -546,8 +559,8 @@ salidas, estado que posee, dependencias y protocolo; y después cómo toma decis
 diseño, qué pasa ante su propio fallo y ante el de una dependencia, y la evidencia que lo respalda.
 Los componentes del sistema en marcha son el cliente (§3.1), el gateway (§3.2), el proceso de
 almacenamiento (§3.3), el consenso por shard (§3.4), la máquina de estados del shard (§3.5), el
-almacenamiento persistente (§3.6) y la configuración del clúster (§3.7). Las herramientas de
-verificación, fuera del runtime, van en §3.8.
+almacenamiento persistente (§3.6), la configuración del clúster (§3.7) y el supervisor de cada nodo
+(§3.8). Las herramientas de verificación, fuera del runtime, van en §3.9.
 
 ## 3.1 Cliente / SDK
 
@@ -867,7 +880,10 @@ paraba y el gateway solo aprendía líderes por las pistas `not_leader`.
     describe exactamente el estado buscado.
   - Una lectura cuyo solicitante ya se fue (plazo vencido o *hedge* perdedor) **no se calcula**.
 - **"Lista"**: tras arrancar, un seguidor fija como objetivo el índice comprometido del primer
-  líder que oye y queda lista al aplicarlo; un líder, al aplicar su no-op. Una vez lista, solo un
+  líder que oye y queda lista cuando lo ha aplicado **y** ha aplicado alguna entrada del término de
+  ese líder; un líder, al aplicar su no-op. La segunda condición hace falta porque un líder solo sabe
+  hasta dónde llega lo confirmado cuando compromete una entrada de su término: uno que también
+  acaba de arrancar anuncia un 0. Una vez lista, solo un
   reinicio la devuelve a "no lista": una réplica en la minoría de una partición sigue sirviendo
   `eventual` sin límite de tiempo, con su posición en cada respuesta (C4-2).
 
@@ -909,7 +925,9 @@ paraba y el gateway solo aprendía líderes por las pistas `not_leader`.
 - `tests/unit/native/node/test_replica_writes.py`: un test por requisito de escritura, incluido el
   duplicado que entra dos veces al log y la pérdida de liderazgo con escrituras en vuelo.
 - `test_replica_reads.py`: cada nivel, `stale` inmediato, `strong` en seguidor y en líder
-  aislado, réplica aislada que sigue en `eventual`, "lista" tras reiniciar.
+  aislado, réplica aislada que sigue en `eventual`, "lista" tras reiniciar una réplica, las 5 a la vez
+  (`test_when_every_replica_restarts_none_is_ready_with_an_empty_state`) y dos con el líder viejo
+  reelegido (`test_two_restarted_replicas_wait_even_if_the_old_leader_wins_again`).
 - `test_replica_runtime.py`: lecturas concurrentes con escrituras sin mezclas, búsqueda lenta que no
   frena el nodo, lecturas abandonadas que no se calculan, cada fila de A4.
 - `make test-native` y `make perf-native` (cifras de arriba).
@@ -1006,7 +1024,45 @@ una visión distinta del clúster.
   incluidas las de los *ticks* y `DVS_DATA_DIR`.
 - `tests/unit/native/node/test_node_main.py`: `node_id` desconocido → salida 2.
 
-## 3.8 Herramientas de verificación
+## 3.8 Supervisor del nodo
+
+| Campo | Contenido |
+|---|---|
+| **Responsabilidad** | Mantener en marcha los dos procesos de su nodo: arranca el storage y el gateway, relanza al que muere y guarda sus PID. No participa en ninguna petición ni en el consenso. |
+| **Ubicación** | El proceso principal de cada contenedor, 5 en total: `python deploy/native/supervisor.py` ([`supervisor.py`](../../deploy/native/supervisor.py)). |
+| **Entradas** | Variables de entorno (`DVS_NODE_ID`, `DVS_STORAGE_IMPL`, `DVS_GATEWAY_PORT`, `DVS_PID_DIR`), los códigos de salida de sus procesos y SIGTERM (`docker stop`). |
+| **Salidas** | Los dos procesos; `/run/dvs/{storage,gateway}.pid`; logs JSON (`process.started`, `process.restart`, `process.given_up`). |
+| **Estado que posee** | Solo volátil: cuánto esperará antes del próximo relanzamiento de cada proceso. |
+| **Dependencias** | Ninguna remota: no habla con otros nodos. |
+| **Protocolo** | Señales y códigos de salida del sistema operativo. |
+
+**Cómo toma decisiones:**
+- **Relanzar.** Un proceso que termina se relanza tras una pausa de 0,5 s, que se duplica con cada caída
+  seguida hasta 5 s y vuelve a 0,5 s si el proceso aguantó 10 s: un proceso que cae al arrancar no
+  consume la CPU del nodo.
+- **No relanzar.** Un storage que sale con 2 (configuración inválida) o 3 (log corrupto) se queda
+  parado: reintentarlo no lo arregla, y volver con el disco vacío no es seguro (§3.6). El gateway sigue,
+  y el contenedor aparece como no sano.
+- **Parar.** Con SIGTERM deja de relanzar, avisa a los dos con SIGTERM y, si no terminan en 10 s, los mata.
+
+**Por qué este diseño:** un nodo del sistema es un contenedor con dos procesos, y Docker solo vigila el
+principal. Sin supervisor, la caída del gateway dejaría el nodo a medias, o habría que tirar los dos. Es lo
+que hacía Ray con `max_restarts`, con una diferencia: el proceso vuelve con su disco y se pone al día, no
+vacío (§2.2). Es código propio y corto, para no añadir una dependencia por un bucle.
+
+**Fallo propio:** si muere, el contenedor se para con sus dos procesos: es la caída de ese nodo, que el
+diseño ya cubre (§5.1), y Docker lo vuelve a arrancar (`restart: unless-stopped`).
+
+**Fallo de una dependencia:** no tiene dependencias remotas. Si un proceso no arranca nunca, lo sigue
+intentando cada 5 s y el healthcheck del nodo lo delata.
+
+**Evidencia:**
+- `tests/unit/native/test_native_deploy.py`: pausas crecientes y su reinicio, un proceso matado que
+  vuelve con otro PID, códigos que no se reintentan y parada de los dos procesos.
+- En el Compose, un storage con `kill -9` vuelve a estar en marcha 1,1 s después (RJ-06,
+  `experiments/results/f2/rj05-07-summary/`).
+
+## 3.9 Herramientas de verificación
 
 No forman parte del sistema en marcha, pero producen la evidencia de las secciones 1 y 5.
 
@@ -1595,12 +1651,12 @@ lleva su nota con lo decidido y lo medido. La evidencia está en
 | Código | Qué se hizo | Evidencia principal |
 |---|---|---|
 | **R-15** | Integración con 5 procesos nodo reales en local: elección, `kill -9` del líder, reinicio desde disco, partición 2\|3 | `make test-native` (`tests/integration/native/`) |
-| **R-16** | Rendimiento del nodo con 100 000 vectores: escritura, búsqueda, reinicio, memoria | `make perf-native` |
+| **R-16** | Rendimiento del nodo con 100 000 vectores: escritura, búsqueda, reinicio, memoria | `r16-perf/` (`make perf-native`) |
 | **R-17…R-19** | Fichas §3.3–3.5, §5.1–5.2 y registro de decisiones | este informe |
 | **J-07** | Snapshot local: descartado con justificación | §6, fila "Compactación del log" |
 | **J-12** | SDK con failover entre los 5 gateways | `tests/unit/native/test_gateway_failover.py` |
 | **J-15** | Checker de historias (G1–G7) | `experiments/history_checker.py` |
-| **J-20** | Fichas §3.1, §3.2, §3.6–3.8 | este informe |
+| **J-20** | Fichas §3.1, §3.2, §3.6, §3.7 y §3.9 | este informe |
 | **RJ-01** | `kill -9` del storage del líder en el Compose con 4 escritores | `f2-rj01-kill9/` |
 | **RJ-04** | Calibración de plazos y capacidad | `rj04-calibration/` |
 | **RJ-05…RJ-07** | Un par de fallos por clase de §5.2; recuperación con 100 000 vectores; partición 2\|3 | `rj05-07-summary/` y `f2-rj05-*`, `f2-rj06-*`, `f2-rj07-*` |

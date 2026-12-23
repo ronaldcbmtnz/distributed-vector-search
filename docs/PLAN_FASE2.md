@@ -631,7 +631,9 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
   - `strong`: ReadIndex en el líder; `not_leader` en un follower.
 
   Estado **listo**: tras un arranque, no sirve lecturas hasta que `applied ≥ commit` del líder
-  conocido al reincorporarse. Un hilo de máquina de estados por réplica (aplicar y buscar en
+  conocido al reincorporarse y ha aplicado una entrada del término de ese líder (lo segundo se añadió en
+  la revisión previa a la entrega: un líder que también acaba de arrancar anuncia un `commit` de 0, y el
+  seguidor quedaba listo con el estado vacío; `experiments/results/f2/restart-all/`). Un hilo de máquina de estados por réplica (aplicar y buscar en
   orden, D12); el bucle asyncio queda solo para el I/O de Raft, para que una búsqueda pesada no
   retrase los heartbeats.
 
@@ -1110,7 +1112,7 @@ Todo este bloque se prueba **sin sleeps**: reloj, aleatoriedad y red inyectados.
   verificación (inyector y checker).
   - Decidido en J-20: mismo formato que las fichas de Ronald, con el parámetro de la configuración
     y su valor actual (RJ-04 los actualiza aquí y en §2.1); las herramientas de verificación
-    van en un apartado breve §3.8; §3.6 incluye las dos declaraciones de la revisión de J-05.
+    van en un apartado breve (hoy §3.9); §3.6 incluye las dos declaraciones de la revisión de J-05.
 
 ---
 
@@ -1378,7 +1380,7 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
       Scale*, Cristian, sistemas de comparación, software y licencias, uso de IA);
     - documento único: `informe_completo.md` con `python -m tools.build_report` (portada, índice,
       secciones en orden; `tests/unit/test_build_report.py` falla si queda desactualizado).
-  - Revisión de las secciones de Josué (§1, §2, §3.1, §3.2, §3.6–3.8, §5.3–5.5, §B), cifra a
+  - Revisión de las secciones de Josué (§1, §2, §3.1, §3.2, §3.6, §3.7, §3.9, §5.3–5.5, §B), cifra a
     cifra contra el código, la configuración desplegada y la evidencia (2026-12-18). Cuadran los
     plazos y límites (`config.native.yaml`, `RetryPolicy`/`FailoverPolicy` del SDK, supervisor,
     opciones de los canales gRPC), las pruebas citadas y los tiempos de RJ-05..07 y RJ-09.
