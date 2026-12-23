@@ -10,4 +10,4 @@ collected 7 items
 tests/integration/native/test_crash_recovery.py .                        [ 14%]
 tests/integration/native/test_five_processes.py ......                   [100%]
 
-============================== 7 passed in 15.28s ==============================
+============================== 7 passed in 15.11s ==============================

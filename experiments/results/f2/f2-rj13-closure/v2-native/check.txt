@@ -10,12 +10,12 @@ configfile: pyproject.toml
 testpaths: tests/unit
 plugins: asyncio-1.5.0, platformdirs-4.14.8, hypothesis-6.170.17, anyio-4.16.0
 asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
-collected 810 items
+collected 814 items
 
 tests/unit/api/test_api.py .................................             [  4%]
 tests/unit/coordinator/test_routing.py .......                           [  4%]
 tests/unit/coordinator/test_scatter_gather.py ...............            [  6%]
-tests/unit/coordinator/test_writes_backend.py ..........                 [  8%]
+tests/unit/coordinator/test_writes_backend.py ..........                 [  7%]
 tests/unit/core/test_filters.py ......................                   [ 10%]
 tests/unit/core/test_hashing.py .....                                    [ 11%]
 tests/unit/core/test_merge.py ....                                       [ 11%]
@@ -28,7 +28,7 @@ tests/unit/native/codec/test_codec.py .................................. [ 24%]
 tests/unit/native/leaders/test_leaders.py .........                      [ 27%]
 tests/unit/native/node/test_node_grpc.py ...............                 [ 29%]
 tests/unit/native/node/test_node_main.py ...                             [ 29%]
-tests/unit/native/node/test_replica_reads.py ..........                  [ 30%]
+tests/unit/native/node/test_replica_reads.py ............                [ 30%]
 tests/unit/native/node/test_replica_runtime.py ................          [ 32%]
 tests/unit/native/node/test_replica_writes.py ..............             [ 34%]
 tests/unit/native/persistence/test_file_store.py ....................... [ 37%]
@@ -46,7 +46,7 @@ tests/unit/native/raft/test_read_index.py ........                       [ 53%]
 tests/unit/native/raft/test_replication.py ...........                   [ 54%]
 tests/unit/native/raft/test_scenarios.py .........................       [ 57%]
 tests/unit/native/test_gateway.py ........                               [ 58%]
-tests/unit/native/test_gateway_failover.py ..                            [ 59%]
+tests/unit/native/test_gateway_failover.py ..                            [ 58%]
 tests/unit/native/test_history_end_to_end.py .                           [ 59%]
 tests/unit/native/test_native_deploy.py ................                 [ 61%]
 tests/unit/native/test_no_ray_needed.py .                                [ 61%]
@@ -59,6 +59,7 @@ tests/unit/test_client_failover.py .......................               [ 70%]
 tests/unit/test_client_load.py ...                                       [ 70%]
 tests/unit/test_client_outcomes.py .......                               [ 71%]
 tests/unit/test_client_stub.py .                                         [ 71%]
+tests/unit/test_cluster_restart.py ..                                    [ 71%]
 tests/unit/test_config.py ...............                                [ 73%]
 tests/unit/test_config_native.py ...............................         [ 77%]
 tests/unit/test_data_gen.py .............                                [ 78%]
@@ -78,4 +79,4 @@ tests/unit/test_scaffold.py ..                                           [ 99%]
 tests/unit/test_sdk_writers.py ..                                        [ 99%]
 tests/unit/test_stub_server.py ....                                      [100%]
 
-============================= 810 passed in 46.49s =============================
+============================= 814 passed in 48.22s =============================
