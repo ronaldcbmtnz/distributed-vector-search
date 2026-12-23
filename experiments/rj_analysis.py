@@ -419,7 +419,13 @@ TOKENS_MOVED_AFTER_S = 4.0  # by then every shard confirmed a write that the min
 def reads(run: Run) -> dict[str, Any]:
     """The reads by id of `--probe-reads` against the predictions of RJ-14: when each leaderless
     shard serves `strong` again, whether `read_your_writes` was blocked until then, and what the
-    gateways cut off by a partition served. Same window as `reads_in_fault` in run.json."""
+    gateways cut off by a partition served. Same window as `reads_in_fault` in run.json.
+
+    `last_gateway_knew_s` is when the last live gateway learnt the new leader; `strong_again_s` is
+    what the reader saw, asking one gateway every ~0.2 s in turn. It can be earlier (through the
+    first gateway that knew) or later (its turn was on gateways that could not serve it).
+    `could_be_wrong` counts the answers that a stale replica would have got wrong: a write of the id
+    had been confirmed during the fault, before the read started."""
     info = run.run.get("reads_in_fault") or {}
     t0 = run.t0 or 0.0
     end = t0 + float(info.get("window_s") or 0.0)
@@ -437,6 +443,38 @@ def reads(run: Run) -> dict[str, Any]:
     def answered(records: list[dict[str, Any]], level: str) -> list[dict[str, Any]]:
         return [h for h in records if h["consistency"] == level and h["outcome"] == "ok"]
 
+    confirmed: dict[str, dict[int, dict[str, Any]]] = {}  # id -> seq -> its confirmed write
+    for h in run.histories:
+        if h["op"] in WRITE_OPS and h["outcome"] == "ok" and h.get("id"):
+            confirmed.setdefault(h["id"], {})[h["token"]["seq"]] = h
+
+    def newer_write(h: dict[str, Any], since: float = t0, above: int = -1) -> int:
+        """Writes of the id, after position `above`, started after `since` and confirmed before
+        the read started."""
+        return sum(
+            1
+            for seq, w in confirmed.get(h["id"], {}).items()
+            if seq > above and w["t_inv_mono"] > since and w["t_resp_mono"] < h["t_inv_mono"]
+        )
+
+    lost = {int(s) for s in info.get("leaderless_shards") or []}
+    gateway_events = [
+        (f.stem.split("-")[1], e)
+        for f in sorted((run.path / "logs").glob("gateway-*.jsonl"))
+        for e in load_jsonl(f)
+        if t0 <= e.get("mono", -1.0) <= end
+    ]
+    old_leader_until = {
+        e["shard"]: e["mono"]
+        for e in run.events
+        if e["event"] == "raft.stepped_down" and e.get("node_id") in cut_off and e["mono"] >= t0
+    }
+    new_leader_from = {
+        e["shard"]: e["mono"]
+        for e in reversed(run.events)
+        if e["event"] == "raft.leader_elected" and e["mono"] >= t0
+    }
+
     leaderless: dict[str, Any] = {}
     for shard in info.get("leaderless_shards") or []:
         mine = [
@@ -447,17 +485,30 @@ def reads(run: Run) -> dict[str, Any]:
         waiting = [
             h for h in mine if h["consistency"] == "read_your_writes" and h["t_resp_mono"] < again
         ]
+        knew = [
+            e["mono"]
+            for node, e in gateway_events
+            if e.get("event") == "leader.changed" and e["shard"] == int(shard)
+            if node not in cut_off and e.get("new")
+        ]
         leaderless[f"s{shard}"] = {
+            "last_gateway_knew_s": run.rel(max(knew)) if knew else None,
             "strong_again_s": run.rel(again) if strong else None,
             "ryw_asked_before": len(waiting),
             "ryw_answered_before": len(answered(waiting, "read_your_writes")),
             "ryw_blocked": bool(waiting) and not answered(waiting, "read_your_writes"),
         }
     versions: dict[str, set[int]] = {}
-    for h in answered(minority, "eventual"):
-        if h["t_inv_mono"] >= t0 + FROZEN_AFTER_S:
-            versions.setdefault(h["id"], set()).add(h["result_summary"]["seq"])
+    settled = [h for h in answered(minority, "eventual") if h["t_inv_mono"] >= t0 + FROZEN_AFTER_S]
+    for h in settled:
+        versions.setdefault(h["id"], set()).add(h["result_summary"]["seq"])
+    behind = [newer_write(h, above=h["result_summary"]["seq"]) for h in settled]
     ryw_minority = answered(minority, "read_your_writes")
+    strong_minority = [h for h in minority if h["consistency"] == "strong"]
+
+    def shard_of(h: dict[str, Any]) -> int:
+        return shard_for(h["collection"], h["id"], num_shards)
+
     searches = [h for h in run.histories if h["op"] == "search" and run.during(h)]
     check = run.run.get("history_check") or {}
     return {
@@ -471,8 +522,39 @@ def reads(run: Run) -> dict[str, Any]:
         "reads_in_fault": info,
         "leaderless": leaderless,
         "ryw_blocked_shards": sum(1 for s in leaderless.values() if s["ryw_blocked"]),
+        "could_be_wrong": {
+            level: sum(
+                1
+                for h in answered(majority, level)
+                if (not lost or shard_of(h) in lost) and newer_write(h)
+            )
+            for level in ("read_your_writes", "strong")
+        },
+        "stale_redirects_of_gets": sum(
+            1
+            for _, e in gateway_events
+            if e.get("event") == "search.stale_redirect" and "query_id" not in e
+        ),
         "minority": {
+            "strong_asked": len(strong_minority),
             "strong_answered": len(answered(minority, "strong")),
+            "strong_while_the_old_leader_led": sum(
+                1
+                for h in strong_minority
+                if h["t_inv_mono"] < old_leader_until.get(shard_of(h), t0)
+            ),
+            "strong_an_answer_would_be_stale": sum(1 for h in strong_minority if newer_write(h)),
+            "two_leaders_at_once_s_max": max(
+                (
+                    round(until - new_leader_from[s], 2)
+                    for s, until in old_leader_until.items()
+                    if s in new_leader_from
+                ),
+                default=None,
+            ),
+            "eventual_after_1s": len(settled),
+            "eventual_after_1s_stale": sum(1 for n in behind if n),
+            "eventual_confirmed_writes_missed_max": max(behind, default=None),
             "ryw_answered": len(ryw_minority),
             "ryw_last_answer_s": run.rel(ryw_minority[-1]["t_resp_mono"]) if ryw_minority else None,
             "ryw_answered_after_4s": sum(

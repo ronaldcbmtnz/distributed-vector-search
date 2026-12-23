@@ -58,7 +58,7 @@ final de esta fase** (que cambia si entra J3-08, §5) y cita la evidencia de la 
 | F5/F7 partición y heal, P4 líder zombi | RJ-07 (dos particiones 2\|3); 7 parciales con cobertura 0 por partición al cortar (informe §5.2) | Particiones en varias piezas (F6); repetir tras J3-08 |
 | F8/F9 respuesta perdida, duplicado | Tests de J-12 (`test_gateway_failover.py`), checker (`duplicate_applied`) | **Experimento** en el Compose |
 | F10 descubrimiento obsoleto | RJ-08 (pista `not_leader`), RJ-09 (sondeo); en la pausa, 3 escrituras esperaron 2,5 s al líder congelado en caché y dieron 504 | Escenario propio |
-| F11 lectura de réplica atrasada, P5 | RJ-08 (traza `stale` → líder) | Ventana medida con `eventual` frente a RYW y `strong` |
+| F11 lectura de réplica atrasada, P5 | RJ-08 (traza `stale` → líder); RJ-14 (los tres niveles con el fallo activo: 0 violaciones) | Ventana medida con `eventual` frente a RYW y `strong` |
 | F12 escrituras concurrentes conflictivas | E3 de la Fase 1 y contra la Fase 2 (`f2-e3`: 0 mezclas en 2000 lecturas) | W3 (*hot shard*); E3 con la caída del líder en medio |
 | F16/F17 sobrecarga y amplificación | RJ-04 (8 clientes: 74 % parciales, 0 fuera de plazo; 7,2 *hedges* por búsqueda) | Trabajo útil (`full_per_second`) con y sin *hedge* |
 | F20/F21 operación no autorizada, replay | Tests de contrato y de la API | Escenario contra F2 |
@@ -167,7 +167,7 @@ así cada resultado lleva su predicción escrita antes.
 - [ ] **R3-03** — **F11/P5**: ventana de lectura obsoleta medida: un upsert seguido de una
   búsqueda inmediata con `eventual`, con token (RYW) y con `strong`, y cuántas veces no se ve.
   La parte **con fallos** (lecturas en los tres niveles durante la caída del líder y la partición)
-  pasa a la Fase 2, RJ-14; aquí queda medir la ventana sin fallos, con el retraso controlado.
+  se hizo en la Fase 2 (RJ-14, `rj14-reads/`); aquí queda medir la ventana sin fallos, con el retraso controlado.
 - [ ] **J3-05** — **F20/F21** contra F2: clave inválida, colección sin permiso y replay de una
   mutación autenticada (dedup).
 - [ ] **RJ3-01** — F13/F14, F18 y F19: la justificación de por qué no aplican, en `01`.
@@ -236,7 +236,7 @@ Se hacen solo si la medida las justifica, con antes y después del mismo escenar
     compartido; configuración estática).
 
   Hecho con el código y la evidencia de `v2-native`; se actualiza con la campaña. Dejó un hueco a la
-  vista (A5: RYW y `strong` sin comprobar bajo fallos en el Compose), que se cierra en la Fase 2 (RJ-14).
+  vista (A5: RYW y `strong` sin comprobar bajo fallos en el Compose), que cerró RJ-14 en la Fase 2.
 - [ ] **J3-09** ★ — La parte de liveness y rendimiento de `02` (A8–A10) con los números de la
   campaña, y RNF-2 tal como quede tras J3-08.
 - [ ] **J3-10** ★ — [`03_comparacion_ray_nativo.md`](fase3_verificacion/03_comparacion_ray_nativo.md):

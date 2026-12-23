@@ -35,6 +35,7 @@ lleva su nota con lo decidido y lo medido. La evidencia está en
 | **RJ-05…RJ-07** | Un par de fallos por clase de §5.2; recuperación con 100 000 vectores; partición 2\|3 | `rj05-07-summary/` y `f2-rj05-*`, `f2-rj06-*`, `f2-rj07-*` |
 | **RJ-08** | Traza real de §4 | `f2-rj08-trace/` |
 | **RJ-09** | Par representativo y tres nodos (§5.3–5.5) | `f2-rj09-*` |
+| **RJ-14** | Lecturas en los tres niveles con el fallo activo: caída del líder, dos nodos y partición 2\|3 | `rj14-reads/` y `f2-rj14-*` |
 | Revisión de la fase | Reconexión de un nodo que vuelve (IP fijas), recuperación como rango, pausa de dos nodos, pérdida del 5 % y E3 contra la Fase 2 | `review-h2-reconnect/`, `review-final/`, `f2-review-e-*`, `f2-pause-pair/`, `f2-f4-loss5/`, `f2-e3/` |
 | **E1, E3** | Experimentos de la Fase 1: carga mixta con caídas; lecturas y escrituras concurrentes sobre los mismos ids (G3) | [`../../experiments/results/f1/`](../../experiments/results/f1/) |
 

@@ -100,8 +100,10 @@ avanza a la vez en todos los shards (`src/dvs/coordinator/routing.py`, `read_ord
 una búsqueda todos empiezan por el mismo nodo y el *hedge* va al siguiente; si esos dos son
 justo los de la minoría y el gateway aún no sabe que no responden, los 8 shards agotan el plazo.
 En cuanto el gateway sospecha de esas réplicas, deja de pasar (pasó igual, 7 y 7, en la tanda
-anterior). Repartir el turno entre shards es una mejora prevista para la Fase 3. Ocho de estas ejecuciones se repitieron porque, en la primera pasada, el firmware de la
-máquina anfitriona la congeló durante segundos (se ve en el README del resumen); las
+anterior). Repartir el turno entre shards no los quitaría: perdería las mismas lecturas, repartidas en
+más búsquedas a las que les falta un shard o dos. Los quitaría un segundo *hedge*, que se valora en la
+Fase 3 ([`../PLAN_FASE3.md`](../PLAN_FASE3.md), J3-08). Ocho de estas ejecuciones se repitieron
+porque, en la primera pasada, el firmware de la máquina anfitriona la congeló durante segundos (se ve en el README del resumen); las
 repetidas, con la máquina en calma, son las que se citan.
 
 | Clase | Par ejecutado | Shards que perdieron su líder | Escrituras de esos shards de nuevo aceptadas tras | Resto de shards |
@@ -218,10 +220,29 @@ La propiedad prometida tiene tres partes, y cada una se mide:
 
 | Qué se promete | Cómo se mide | Resultado |
 |---|---|---|
-| **Seguridad:** nada confirmado se pierde, nada se aplica dos veces, cada lectura ve tanto como pidió o lo declara | Checker de historias (J-15) sobre todas las historias del SDK, con una lectura `strong` final de cada id escrito. Comprueba escrituras perdidas, lecturas `strong` atrasadas, RYW, resurrecciones, versiones fantasma, reaplicaciones y dos escrituras en la misma posición | 0 violaciones en el par representativo, en las 12 ejecuciones de RJ-05 a RJ-07 (todas las clases de §5.2) y en la pausa de dos nodos |
+| **Seguridad:** nada confirmado se pierde, nada se aplica dos veces, cada lectura ve tanto como pidió o lo declara | Checker de historias (J-15) sobre todas las historias del SDK, con una lectura `strong` final de cada id escrito. Comprueba escrituras perdidas, lecturas `strong` atrasadas, RYW, resurrecciones, versiones fantasma, reaplicaciones y dos escrituras en la misma posición | 0 violaciones en el par representativo, en las 12 ejecuciones de RJ-05 a RJ-07 (todas las clases de §5.2), en la pausa de dos nodos y en las tres de RJ-14, con lecturas de los tres niveles durante el fallo |
 | **Escrituras disponibles tras una ventana acotada** (`T_FAILOVER` ≤ 10 s) | Sonda de escritura por un gateway vivo, sin reintentos; y el primer `write.committed` del shard en los logs | 1,79 s en el par representativo (Docker Desktop) y 1,71 s al repetirlo en Linux; 0,9–2,0 s en las clases de §5.2 (Linux); 2,6–5,2 s con dos nodos congelados (`docker pause`) |
 | **Búsquedas con cobertura completa** durante el fallo | `coverage` y `missing_shards` de cada búsqueda de la ventana | 8/8 en el par representativo y en las clases A–F de §5.2; en las dos particiones, todas salvo 7 parciales marcados en el primer medio segundo del corte (§5.2) |
 | **Recuperación automática** | Eventos `storage.started` (entradas leídas del disco), `raft.peer_recovered` y `replica.ready` de los nodos que vuelven | Clase E (cinco ejecuciones): cada líder vuelve a hablar al nodo 0,9–1,1 s después de que arranque su storage y sus réplicas están listas 1,8–2,2 s después de recuperarlo. Par representativo: 0,65 s (`n1`) y 1,38 s (`n5`) tras arrancar su storage en Docker Desktop; 1,4–1,6 s tras el `docker start` en Linux. Con 100 000 vectores, 2,2–2,5 s (RJ-06) |
+
+**Qué lecturas juzgó el checker.** «0 violaciones» vale lo que valgan las lecturas que recibió. En RJ-05 a
+RJ-07 son casi todas `strong` finales, con el clúster ya recuperado: prueban que nada confirmado se
+perdió, no que las lecturas cumplan su nivel **durante** el fallo. Para eso está RJ-14
+(`experiments/results/f2/rj14-reads/`): por cada shard, un lector pide el id que otro cliente está
+escribiendo, en los tres niveles y sin reintentos, mientras cae el nodo líder, caen dos nodos o la red se
+parte 2|3. Con el fallo activo se respondieron 1 053 lecturas `eventual`, 879 `read_your_writes` y 831
+`strong`; de ellas, 685, 507 y 459 en shards que habían perdido su líder. **0 violaciones**, y toda versión
+leída es la de una escritura confirmada.
+
+La partición enseña la diferencia entre los niveles. Por los gateways de la minoría, pasado el primer
+segundo, `eventual` respondió 187 veces, 186 con una versión atrasada (hasta 55 escrituras confirmadas por
+detrás). Por los mismos gateways y sobre los mismos ids, `strong` dio 503 las 202 veces, 15 de ellas ante
+un líder aislado que aún se creía líder, y `read_your_writes`, en cuanto hubo un token posterior al corte.
+
+Un límite que sale del diseño y no se vio en estas ejecuciones: una escritura confirmada está en el log de 3
+réplicas, pero los seguidores no la aplican hasta el siguiente mensaje del líder. Si el líder muere en ese
+hueco (decenas de ms), un `read_your_writes` con ese token da 503 (`stale`) hasta que hay líder nuevo, igual
+que una lectura `strong`: tarda, pero no miente.
 
 Además, `make test-native` repite en local, sin Docker, el `kill -9` de un líder con el checker
 (`tests/integration/native/test_crash_recovery.py`) y la partición 2|3.

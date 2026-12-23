@@ -267,9 +267,41 @@ def test_reads_during_a_partition_against_the_predictions(tmp_path: Path) -> Non
             op("search", T0 + 1, GW3, result_summary={"coverage": 0.5}),
         ],
     )
+
+    def put(shard: int, t: float, seq: int) -> dict[str, Any]:
+        return op("upsert", t, GW3, id=ids[shard], token={"shard": shard, "seq": seq})
+
+    write_jsonl(
+        d / "client" / "history-probe.jsonl",
+        [put(0, T0 - 2, 5), put(0, T0 + 1.2, 6), put(1, T0 + 0.8, 8), put(1, T0 + 3, 9)],
+    )
+    write_jsonl(
+        d / "logs" / "storage-n1-1.jsonl",
+        [ev("raft.stepped_down", "n1", T0 + 1.3, shard=0, reason="check_quorum")],
+    )
+    write_jsonl(
+        d / "logs" / "storage-n3-1.jsonl",
+        [
+            ev("raft.leader_elected", "n3", T0 - 50, shard=0, term=1),
+            ev("raft.leader_elected", "n3", T0 + 0.9, shard=0, term=2),
+        ],
+    )
+    write_jsonl(
+        d / "logs" / "gateway-n3-1.jsonl",
+        [
+            ev("leader.changed", "n3", T0 + 1.1, shard=0, old="n1", new="n3"),
+            ev("search.stale_redirect", "n3", T0 + 2, shard=0),
+            ev("search.stale_redirect", "n3", T0 + 2, shard=0, query_id="q-1"),  # a search
+        ],
+    )
+    write_jsonl(  # what a cut-off gateway knows does not count
+        d / "logs" / "gateway-n1-1.jsonl",
+        [ev("leader.changed", "n1", T0 + 5, shard=0, old="n1", new="n3")],
+    )
     [r] = [rja.reads(rja.Run(d))]
     assert r["leaderless"] == {
         "s0": {
+            "last_gateway_knew_s": 1.1,
             "strong_again_s": 1.55,
             "ryw_asked_before": 1,
             "ryw_answered_before": 0,
@@ -277,8 +309,18 @@ def test_reads_during_a_partition_against_the_predictions(tmp_path: Path) -> Non
         }
     }
     assert r["ryw_blocked_shards"] == 1
+    # both answers of shard 0 through GW3 came after the write of position 6
+    assert r["could_be_wrong"] == {"read_your_writes": 1, "strong": 1}
+    assert r["stale_redirects_of_gets"] == 1
     assert r["minority"] == {
+        "strong_asked": 1,
         "strong_answered": 0,
+        "strong_while_the_old_leader_led": 0,
+        "strong_an_answer_would_be_stale": 1,  # position 8 was confirmed at +0.85
+        "two_leaders_at_once_s_max": 0.4,
+        "eventual_after_1s": 4,
+        "eventual_after_1s_stale": 2,  # position 5 at +2 (6 was confirmed), and 8 at +6 (9 was)
+        "eventual_confirmed_writes_missed_max": 1,
         "ryw_answered": 1,
         "ryw_last_answer_s": 0.75,
         "ryw_answered_after_4s": 0,
