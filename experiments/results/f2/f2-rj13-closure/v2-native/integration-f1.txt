@@ -12,4 +12,4 @@ tests/integration/test_ray_backend.py .........                          [ 63%]
 tests/integration/test_ray_placement.py .                                [ 68%]
 tests/integration/test_ray_semantics.py ......                           [100%]
 
-====================== 19 passed, 7 deselected in 38.61s =======================
+====================== 19 passed, 7 deselected in 39.25s =======================

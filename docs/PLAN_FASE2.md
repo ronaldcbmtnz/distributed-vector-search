@@ -1436,7 +1436,7 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
     hacia otra réplica remota no puede volver antes de 320 ms). Resuelve la entrada (3) de RJ-04
     (`experiments/results/f2/rj12-netem-cluster/`; §Ensayos de `04_preparacion_defensa.md`).
 
-- [ ] **RJ-13** — **Cierre de la Fase 2:** `make check`, `make test-native`, contrato contra F1 y
+- [x] **RJ-13** — **Cierre de la Fase 2:** `make check`, `make test-native`, contrato contra F1 y
   F2, tag `v2-native`, `.sdd/README.md` al día. La Fase 3 (campaña completa, análisis de
   garantías, comparación Ray/nativo y defensa) se planifica aparte a partir de aquí: en
   [`PLAN_FASE3.md`](PLAN_FASE3.md).
@@ -1452,14 +1452,15 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
     `experiments/results/f2/f2-rj13-closure/linux-host/`): `make check` (793), `make test-native`
     (7/7), `make test-integration` de F1 (19), `make test-raft-long` (500 semillas) y el contrato
     sin cambios contra los 5 gateways nativos (8 pasan y 2 se saltan en cada uno).
-  - Primer tag `v2-native` (anotado), sobre `dfe4b49`, con la evidencia final y las correcciones de
-    la revisión de la fase. Sobre ese mismo commit, con el árbol limpio: `make check` (799), `make test-native` (7/7), `make test-raft-long` (500 semillas),
-    `make test-integration` de F1 (19) y el contrato sin cambios contra los 5 gateways nativos (8
-    pasan y 2 se saltan en cada uno); `experiments/results/f2/f2-rj13-closure/v2-native/`. El
-    contrato contra F1 sigue valiendo: desde su última ejecución no cambió nada de lo que usa la
-    Fase 1. Los cambios de código de la Fase 3 entran en `main` después del tag definitivo.
-  - Falta: tras RJ-14, repetir esas comprobaciones y **mover el tag** al commit de `main` que se
-    entrega (el issue aún no está publicado, así que nadie enlaza al anterior).
+  - **Sobre el código que se entrega** (`f5e569d` de `main`, árbol limpio, después de la revisión de la fase
+    y de RJ-14): `make check` (810), `make test-native` (7/7), `make test-raft-long` (500 semillas),
+    `make test-integration` de F1 (19) y el contrato sin cambios contra los 5 gateways nativos (8 pasan
+    y 2 se saltan en cada uno); `experiments/results/f2/f2-rj13-closure/v2-native/`. El contrato contra
+    F1 sigue valiendo: desde su última ejecución no cambió nada de lo que usa la Fase 1.
+  - Tag `v2-native` (anotado): en el commit de `main` que añade a `f5e569d` esta evidencia, solo ficheros
+    de documentación y resultados. Un primer tag, en `dfe4b49`, se movió antes de publicar la entrega: el
+    código de `src/`, `deploy/` y `proto/` es el mismo, y se añadió la evidencia de RJ-14. Los cambios de
+    código de la Fase 3 entran en `main` después de este tag.
 
 ---
 

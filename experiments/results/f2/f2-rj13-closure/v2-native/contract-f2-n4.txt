@@ -12,4 +12,4 @@ tests/contract/test_http_contract.py ........ss                          [100%]
 =========================== short test summary info ============================
 SKIPPED [1] tests/contract/test_http_contract.py:440: set DVS_FAULTS_EXPECT_PARTIAL=1 after preparing an unavailable shard
 SKIPPED [1] tests/contract/test_http_contract.py:461: set DVS_FAULTS_EXPECT_PARTIAL=1 after preparing an unavailable shard
-========================= 8 passed, 2 skipped in 0.92s =========================
+========================= 8 passed, 2 skipped in 1.01s =========================
