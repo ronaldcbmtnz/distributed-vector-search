@@ -79,7 +79,7 @@ escritos aquí, en el plan, así que ninguno espera a que el otro los defina:
 | HR — Raft probado | R-03 a R-09 verdes; checker de invariantes sin violaciones con ≥ 500 semillas | R |
 | HJ — Plataforma lista | J-11 (contrato verde contra el clúster falso) y J-14 (fallos dobles en el Compose) | J |
 | H4 — Sistema nativo funcional | Contrato **sin cambios** verde contra F2 real en 5 nodos (RJ-03) | R + J |
-| H5 — **Entrega 2** | Informe completo + issue en GitHub (RJ-11), **1 ene 2027** | R + J |
+| H5 — **Entrega 2** ✅ | Informe completo + issue en GitHub (RJ-11), **1 ene 2027** | R + J |
 | H6 — Dos fallos verificados | Clases de pares con evidencia y 0 escrituras confirmadas perdidas (RJ-05 a RJ-07) | R + J |
 
 ---
@@ -1396,12 +1396,12 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
       mezclaba el primer arranque con la última réplica lista);
     - §5.5: la negativa a escribir sin mayoría es D05; los parciales marcados, D09.
 
-- [ ] **RJ-11** ★ — **ENTREGA 2:** issue en GitHub con tema, nombre completo y grupo de cada uno y
+- [x] **RJ-11** ★ — **ENTREGA 2:** issue en GitHub con tema, nombre completo y grupo de cada uno y
   enlace (dep: RJ-10, RJ-13).
-  - Preparado: el texto del issue (tema P19, los dos integrantes con su grupo C411, enlaces **al
-    tag** `v2-native`: el árbol del repositorio y `docs/informe_arquitectura/informe_completo.md`).
-    Va en un issue propio; el de la Entrega 1 sigue aparte.
-  - Falta: publicarlo cuando el tag esté en su commit definitivo (RJ-13), antes del 1 ene 2027.
+  - Publicado: [matcom/distributed-systems-2026, issue 28](https://github.com/matcom/distributed-systems-2026/issues/28), con los
+    enlaces **al tag** `v2-native`: el árbol del repositorio y el informe en un solo documento
+    (`docs/informe_arquitectura/informe_completo.md`). El de la Entrega 1 sigue aparte. Desde ahora el tag
+    no se mueve: los enlaces de la entrega dependen de él.
 
 ### 7.4 Cierre de la fase
 
