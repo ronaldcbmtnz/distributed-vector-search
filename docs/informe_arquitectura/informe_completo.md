@@ -192,7 +192,11 @@ leer confirma con una mayoría que sigue siéndolo (*read index*, §3.4).
 - `tests/unit/native/raft/test_read_index.py::test_stale_leader_never_serves_a_strong_read`.
 - `tests/unit/coordinator/test_scatter_gather.py::test_read_your_writes_redirects_stale_backup_to_primary`.
 - `experiments/history_checker.py` (`stale_strong_read`, `read_your_writes`, `resurrection`,
-  `phantom`): cada lectura de un experimento se empareja con la escritura que vio.
+  `phantom`): cada lectura por id de un experimento se empareja con la escritura que vio.
+- **Con el fallo activo**, en el Compose (RJ-14, `experiments/results/f2/rj14-reads/`): lecturas en los
+  tres niveles mientras faltan el nodo líder, dos nodos o la conexión 2|3; 2 763 respondidas, 0
+  violaciones. Por la minoría de la partición, `eventual` sigue respondiendo con una versión atrasada, y
+  `strong` y `read_your_writes` dan 503 en vez de esa versión (detalle en §5.4).
 
 ### G8. Una búsqueda responde dentro de su plazo, y si le falta un shard lo dice
 
@@ -243,8 +247,9 @@ locales con el mismo desempate (§3.2, §3.5).
 
 ### Disponibilidad ante dos fallos
 
-**Historia.** Durante una carga continua caen dos componentes cualesquiera. Las búsquedas siguen
-con `coverage = 1`, porque cada shard conserva al menos 3 réplicas. Si uno de los caídos lideraba
+**Historia.** Durante una carga continua caen dos componentes cualesquiera. Las búsquedas `eventual`
+(el nivel por defecto) siguen con `coverage = 1`, porque cada shard conserva al menos 3 réplicas; en
+una `strong`, un shard sin líder falta, marcado, hasta que hay líder nuevo. Si uno de los caídos lideraba
 un shard, las escrituras de **ese** shard devuelven 503 durante una ventana acotada (`T_FAILOVER`
 ≤ 10 s) y después se aceptan; las de los otros shards no se interrumpen. Si cae un gateway, el
 SDK reintenta en otro. Cuando el componente vuelve, se pone al día solo.
@@ -346,11 +351,11 @@ conectados**. El **rendimiento** son objetivos medidos.
 | Reintentar con el mismo `request_id` no aplica dos veces (G2) | Safety | Siempre | `test_gateway_failover.py`; `test_shard_core.py`; `history_checker` (`duplicate_applied`) |
 | Vector y metadatos de la misma escritura (G3) | Safety | Siempre | E3 de la Fase 1 y contra la Fase 2 (0 mezclas en las dos; `f2-e3`); `e3_checker.py`; `test_replica_runtime.py` |
 | Una sola historia por shard (G4) | Safety | Siempre | `invariants.py`; `history_checker` (`token_collision`) |
-| Cada lectura ve tanto como pidió, o lo declara (G5–G7) | Safety | Siempre | `test_replica_reads.py`; `test_read_index.py`; `history_checker` |
+| Cada lectura ve tanto como pidió, o lo declara (G5–G7) | Safety | Siempre | `test_replica_reads.py`; `test_read_index.py`; `history_checker`, también con el fallo activo (RJ-14, `rj14-reads/`) |
 | Un resultado incompleto siempre va marcado (G8) | Safety | Siempre | Suite de contrato, `-m faults` |
 | Top-k exacto y determinista (G9) | Safety | Con `coverage = 1` | `test_vector_store.py`; `test_merge.py` |
 | La búsqueda responde dentro de `deadline_ms` + 100 ms (G8) | Liveness acotada | Cliente en la misma máquina; tramo cliente → gateway sano; anfitrión sin saturar | `deadline_check`: 0 violaciones en la Fase 1 y en las ejecuciones de RJ-05…RJ-07, `rj12-netem-cluster` y `f2-f4-loss5`; las excepciones fuera de la condición, en G8 |
-| Las búsquedas tienen cobertura completa | Liveness | ≤ 2 fallos | §5.1; `make test-native` |
+| Las búsquedas `eventual` tienen cobertura completa | Liveness | ≤ 2 fallos | §5.1; `make test-native` |
 | Las escrituras se aceptan tras una ventana acotada | Liveness | ≤ 2 fallos; ventana `T_FAILOVER` ≤ 10 s solo en los shards cuyo líder cayó | §3.4; `make test-native` (`test_kill_9_of_a_leader_elects_another_and_loses_no_confirmed_write` mide el failover) |
 | Un cliente sigue teniendo punto de entrada | Liveness | ≤ 2 gateways caídos | `test_gateway_failover.py`; `test_client_failover.py` |
 | Un componente que vuelve se pone al día solo | Liveness | Su disco intacto | `test_five_processes.py::test_a_restarted_node_recovers_from_disk_catches_up_and_gets_ready`; §3.5 |
@@ -1009,7 +1014,7 @@ No forman parte del sistema en marcha, pero producen la evidencia de las seccion
 |---|---|---|---|
 | **Inyector de fallos** | Provoca fallos reproducibles sobre los 5 nodos del Compose: `node-kill`, `node-pause`, `proc-kill` (por pidfile), `proc-pause` (`SIGSTOP` y `SIGCONT` por pidfile: un proceso congelado, ni muerto ni respondiendo), `netem` (todo lo que sale del nodo, o con `scope=cluster` solo lo que va al resto del clúster), `partition` (iptables `DROP` en los dos sentidos) y `native-delay` (`Admin.InjectDelay`); objetivos por rol (`leader:s0`); dos fallos a la vez; más de 2 componentes caídos solo con `--beyond-tolerance`. Anota cada paso en `faults.jsonl` y espera a que el clúster vuelva a estar sano. | Que el sistema mantiene sus garantías ante cada clase de fallo y de par (§5.2). | [`experiments/faults_native.py`](../../experiments/faults_native.py) |
 | **Checker de historias** | Lee las historias de todos los clientes y empareja cada lectura con la escritura que vio por su `seq`. Las escrituras con resultado desconocido se tratan como "pudo aplicarse". | G1 (escrituras perdidas), G2 (reaplicaciones), G3 (mezclas, con el checker de E3), G4 (dos escrituras en la misma posición), G5–G7 (lecturas atrasadas, resurrecciones y versiones que nadie escribió). | [`experiments/history_checker.py`](../../experiments/history_checker.py) |
-| **Harness** | Ejecuta un escenario completo: dataset, carga con el SDK sobre los 5 gateways, fallos a mitad, lectura `strong` final de cada id escrito, checker, y `report.md` con el failover por shard (una sonda de escritura por shard), el tiempo hasta que los nodos recuperados están listos y las elecciones de los logs. | La liveness medida (§1.6) y la safety de cada ejecución. | [`experiments/runner_native.py`](../../experiments/runner_native.py), [`experiments/campaign_f2.sh`](../../experiments/campaign_f2.sh) |
+| **Harness** | Ejecuta un escenario completo: dataset, carga con el SDK sobre los 5 gateways, fallos a mitad, lectura `strong` final de cada id escrito, checker, y `report.md` con el failover por shard (una sonda de escritura por shard; opcionalmente, otra de lecturas en los tres niveles durante el fallo), el tiempo hasta que los nodos recuperados están listos y las elecciones de los logs. | La liveness medida (§1.6) y la safety de cada ejecución. | [`experiments/runner_native.py`](../../experiments/runner_native.py), [`experiments/campaign_f2.sh`](../../experiments/campaign_f2.sh) |
 
 Supuesto del checker: compara los tiempos de clientes distintos, así que todos tienen que correr
 en la misma máquina (un único reloj monotónico). Las tres tienen pruebas propias:
@@ -1232,8 +1237,10 @@ avanza a la vez en todos los shards (`src/dvs/coordinator/routing.py`, `read_ord
 una búsqueda todos empiezan por el mismo nodo y el *hedge* va al siguiente; si esos dos son
 justo los de la minoría y el gateway aún no sabe que no responden, los 8 shards agotan el plazo.
 En cuanto el gateway sospecha de esas réplicas, deja de pasar (pasó igual, 7 y 7, en la tanda
-anterior). Repartir el turno entre shards es una mejora prevista para la Fase 3. Ocho de estas ejecuciones se repitieron porque, en la primera pasada, el firmware de la
-máquina anfitriona la congeló durante segundos (se ve en el README del resumen); las
+anterior). Repartir el turno entre shards no los quitaría: perdería las mismas lecturas, repartidas en
+más búsquedas a las que les falta un shard o dos. Los quitaría un segundo *hedge*, que se valora en la
+Fase 3 ([`../PLAN_FASE3.md`](../PLAN_FASE3.md), J3-08). Ocho de estas ejecuciones se repitieron
+porque, en la primera pasada, el firmware de la máquina anfitriona la congeló durante segundos (se ve en el README del resumen); las
 repetidas, con la máquina en calma, son las que se citan.
 
 | Clase | Par ejecutado | Shards que perdieron su líder | Escrituras de esos shards de nuevo aceptadas tras | Resto de shards |
@@ -1350,10 +1357,29 @@ La propiedad prometida tiene tres partes, y cada una se mide:
 
 | Qué se promete | Cómo se mide | Resultado |
 |---|---|---|
-| **Seguridad:** nada confirmado se pierde, nada se aplica dos veces, cada lectura ve tanto como pidió o lo declara | Checker de historias (J-15) sobre todas las historias del SDK, con una lectura `strong` final de cada id escrito. Comprueba escrituras perdidas, lecturas `strong` atrasadas, RYW, resurrecciones, versiones fantasma, reaplicaciones y dos escrituras en la misma posición | 0 violaciones en el par representativo, en las 12 ejecuciones de RJ-05 a RJ-07 (todas las clases de §5.2) y en la pausa de dos nodos |
+| **Seguridad:** nada confirmado se pierde, nada se aplica dos veces, cada lectura ve tanto como pidió o lo declara | Checker de historias (J-15) sobre todas las historias del SDK, con una lectura `strong` final de cada id escrito. Comprueba escrituras perdidas, lecturas `strong` atrasadas, RYW, resurrecciones, versiones fantasma, reaplicaciones y dos escrituras en la misma posición | 0 violaciones en el par representativo, en las 12 ejecuciones de RJ-05 a RJ-07 (todas las clases de §5.2), en la pausa de dos nodos y en las tres de RJ-14, con lecturas de los tres niveles durante el fallo |
 | **Escrituras disponibles tras una ventana acotada** (`T_FAILOVER` ≤ 10 s) | Sonda de escritura por un gateway vivo, sin reintentos; y el primer `write.committed` del shard en los logs | 1,79 s en el par representativo (Docker Desktop) y 1,71 s al repetirlo en Linux; 0,9–2,0 s en las clases de §5.2 (Linux); 2,6–5,2 s con dos nodos congelados (`docker pause`) |
 | **Búsquedas con cobertura completa** durante el fallo | `coverage` y `missing_shards` de cada búsqueda de la ventana | 8/8 en el par representativo y en las clases A–F de §5.2; en las dos particiones, todas salvo 7 parciales marcados en el primer medio segundo del corte (§5.2) |
 | **Recuperación automática** | Eventos `storage.started` (entradas leídas del disco), `raft.peer_recovered` y `replica.ready` de los nodos que vuelven | Clase E (cinco ejecuciones): cada líder vuelve a hablar al nodo 0,9–1,1 s después de que arranque su storage y sus réplicas están listas 1,8–2,2 s después de recuperarlo. Par representativo: 0,65 s (`n1`) y 1,38 s (`n5`) tras arrancar su storage en Docker Desktop; 1,4–1,6 s tras el `docker start` en Linux. Con 100 000 vectores, 2,2–2,5 s (RJ-06) |
+
+**Qué lecturas juzgó el checker.** «0 violaciones» vale lo que valgan las lecturas que recibió. En RJ-05 a
+RJ-07 son casi todas `strong` finales, con el clúster ya recuperado: prueban que nada confirmado se
+perdió, no que las lecturas cumplan su nivel **durante** el fallo. Para eso está RJ-14
+(`experiments/results/f2/rj14-reads/`): por cada shard, un lector pide el id que otro cliente está
+escribiendo, en los tres niveles y sin reintentos, mientras cae el nodo líder, caen dos nodos o la red se
+parte 2|3. Con el fallo activo se respondieron 1 053 lecturas `eventual`, 879 `read_your_writes` y 831
+`strong`; de ellas, 685, 507 y 459 en shards que habían perdido su líder. **0 violaciones**, y toda versión
+leída es la de una escritura confirmada.
+
+La partición enseña la diferencia entre los niveles. Por los gateways de la minoría, pasado el primer
+segundo, `eventual` respondió 187 veces, 186 con una versión atrasada (hasta 55 escrituras confirmadas por
+detrás). Por los mismos gateways y sobre los mismos ids, `strong` dio 503 las 202 veces, 15 de ellas ante
+un líder aislado que aún se creía líder, y `read_your_writes`, en cuanto hubo un token posterior al corte.
+
+Un límite que sale del diseño y no se vio en estas ejecuciones: una escritura confirmada está en el log de 3
+réplicas, pero los seguidores no la aplican hasta el siguiente mensaje del líder. Si el líder muere en ese
+hueco (decenas de ms), un `read_your_writes` con ese token da 503 (`stale`) hasta que hay líder nuevo, igual
+que una lectura `strong`: tarda, pero no miente.
 
 Además, `make test-native` repite en local, sin Docker, el `kill -9` de un líder con el checker
 (`tests/integration/native/test_crash_recovery.py`) y la partición 2|3.
@@ -1580,6 +1606,7 @@ lleva su nota con lo decidido y lo medido. La evidencia está en
 | **RJ-05…RJ-07** | Un par de fallos por clase de §5.2; recuperación con 100 000 vectores; partición 2\|3 | `rj05-07-summary/` y `f2-rj05-*`, `f2-rj06-*`, `f2-rj07-*` |
 | **RJ-08** | Traza real de §4 | `f2-rj08-trace/` |
 | **RJ-09** | Par representativo y tres nodos (§5.3–5.5) | `f2-rj09-*` |
+| **RJ-14** | Lecturas en los tres niveles con el fallo activo: caída del líder, dos nodos y partición 2\|3 | `rj14-reads/` y `f2-rj14-*` |
 | Revisión de la fase | Reconexión de un nodo que vuelve (IP fijas), recuperación como rango, pausa de dos nodos, pérdida del 5 % y E3 contra la Fase 2 | `review-h2-reconnect/`, `review-final/`, `f2-review-e-*`, `f2-pause-pair/`, `f2-f4-loss5/`, `f2-e3/` |
 | **E1, E3** | Experimentos de la Fase 1: carga mixta con caídas; lecturas y escrituras concurrentes sobre los mismos ids (G3) | [`../../experiments/results/f1/`](../../experiments/results/f1/) |
 

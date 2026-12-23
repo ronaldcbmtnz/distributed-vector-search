@@ -1295,7 +1295,7 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
   el servidor lo admite con `SERVER_OPTIONS`; test que falla sin ello) y se repitieron las 12
   ejecuciones: truncados en < 1 s y failover de la partición de 7 s a 3 s.
 
-- [ ] **RJ-14** ★ — **Lecturas en los tres niveles durante los fallos** (G5–G7). Hasta ahora, en los
+- [x] **RJ-14** ★ — **Lecturas en los tres niveles durante los fallos** (G5–G7). Hasta ahora, en los
   experimentos del Compose el checker no recibió ninguna lectura `read_your_writes`, y las `strong`
   que respondieron son todas finales, sin fallo activo: bajo fallos, G6 y G7 se apoyan en tests, en
   los 503 de RJ-07 y en las búsquedas de RJ-09. Una sonda de lecturas en el runner, sobre los mismos
@@ -1304,7 +1304,19 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
   violaciones, y §1.3 y §5.4 del informe citan esa evidencia · cubre: REQ-7.3, REQ-7.6 (dep: RJ-07).
   - Predicción, escrita antes de medir:
     [`fase3_verificacion/05_predicciones_linea_r.md`](fase3_verificacion/05_predicciones_linea_r.md)
-    (F11/P5, "también con fallos").
+    (F11/P5, "también con fallos", y la sección RJ-14, más fina).
+  - Hecho: `--probe-reads` en `experiments/runner_native.py`, `experiments/rj14_reads_under_faults.sh` y
+    `rj_analysis reads`; registro en `experiments/results/f2/rj14-reads/`. 0 violaciones y 0 perdidas en
+    las tres. Con el fallo activo, el checker recibió 1 053 lecturas `eventual`, 879
+    `read_your_writes` y 831 `strong` respondidas (685, 507 y 459 en shards sin líder). Por la minoría,
+    `strong` dio 503 las 202 veces, 15 de ellas ante un líder que aún se creía líder.
+  - Decidido: cuentan las lecturas **respondidas** entre que el fallo está puesto y que empieza la
+    recuperación; la sonda no reintenta y usa un cliente por nivel; y se cuentan las versiones que ninguna
+    escritura confirmada explica (0), porque `phantom` no puede saltar en un id tras una escritura suya de
+    resultado desconocido.
+  - Una predicción falló por 0,2 s: `strong` volvió a 2,5 s en dos shards de la partición (máximo
+    previsto, 2,3 s), porque el turno del lector pasó por los dos gateways de la minoría. Los gateways
+    de la mayoría conocían al líder nuevo a 1,86 s.
 
 ### 7.3 Informe y Entrega 2
 

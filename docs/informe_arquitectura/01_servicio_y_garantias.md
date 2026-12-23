@@ -166,7 +166,11 @@ leer confirma con una mayoría que sigue siéndolo (*read index*, §3.4).
 - `tests/unit/native/raft/test_read_index.py::test_stale_leader_never_serves_a_strong_read`.
 - `tests/unit/coordinator/test_scatter_gather.py::test_read_your_writes_redirects_stale_backup_to_primary`.
 - `experiments/history_checker.py` (`stale_strong_read`, `read_your_writes`, `resurrection`,
-  `phantom`): cada lectura de un experimento se empareja con la escritura que vio.
+  `phantom`): cada lectura por id de un experimento se empareja con la escritura que vio.
+- **Con el fallo activo**, en el Compose (RJ-14, `experiments/results/f2/rj14-reads/`): lecturas en los
+  tres niveles mientras faltan el nodo líder, dos nodos o la conexión 2|3; 2 763 respondidas, 0
+  violaciones. Por la minoría de la partición, `eventual` sigue respondiendo con una versión atrasada, y
+  `strong` y `read_your_writes` dan 503 en vez de esa versión (detalle en §5.4).
 
 ### G8. Una búsqueda responde dentro de su plazo, y si le falta un shard lo dice
 
@@ -217,8 +221,9 @@ locales con el mismo desempate (§3.2, §3.5).
 
 ### Disponibilidad ante dos fallos
 
-**Historia.** Durante una carga continua caen dos componentes cualesquiera. Las búsquedas siguen
-con `coverage = 1`, porque cada shard conserva al menos 3 réplicas. Si uno de los caídos lideraba
+**Historia.** Durante una carga continua caen dos componentes cualesquiera. Las búsquedas `eventual`
+(el nivel por defecto) siguen con `coverage = 1`, porque cada shard conserva al menos 3 réplicas; en
+una `strong`, un shard sin líder falta, marcado, hasta que hay líder nuevo. Si uno de los caídos lideraba
 un shard, las escrituras de **ese** shard devuelven 503 durante una ventana acotada (`T_FAILOVER`
 ≤ 10 s) y después se aceptan; las de los otros shards no se interrumpen. Si cae un gateway, el
 SDK reintenta en otro. Cuando el componente vuelve, se pone al día solo.
@@ -320,11 +325,11 @@ conectados**. El **rendimiento** son objetivos medidos.
 | Reintentar con el mismo `request_id` no aplica dos veces (G2) | Safety | Siempre | `test_gateway_failover.py`; `test_shard_core.py`; `history_checker` (`duplicate_applied`) |
 | Vector y metadatos de la misma escritura (G3) | Safety | Siempre | E3 de la Fase 1 y contra la Fase 2 (0 mezclas en las dos; `f2-e3`); `e3_checker.py`; `test_replica_runtime.py` |
 | Una sola historia por shard (G4) | Safety | Siempre | `invariants.py`; `history_checker` (`token_collision`) |
-| Cada lectura ve tanto como pidió, o lo declara (G5–G7) | Safety | Siempre | `test_replica_reads.py`; `test_read_index.py`; `history_checker` |
+| Cada lectura ve tanto como pidió, o lo declara (G5–G7) | Safety | Siempre | `test_replica_reads.py`; `test_read_index.py`; `history_checker`, también con el fallo activo (RJ-14, `rj14-reads/`) |
 | Un resultado incompleto siempre va marcado (G8) | Safety | Siempre | Suite de contrato, `-m faults` |
 | Top-k exacto y determinista (G9) | Safety | Con `coverage = 1` | `test_vector_store.py`; `test_merge.py` |
 | La búsqueda responde dentro de `deadline_ms` + 100 ms (G8) | Liveness acotada | Cliente en la misma máquina; tramo cliente → gateway sano; anfitrión sin saturar | `deadline_check`: 0 violaciones en la Fase 1 y en las ejecuciones de RJ-05…RJ-07, `rj12-netem-cluster` y `f2-f4-loss5`; las excepciones fuera de la condición, en G8 |
-| Las búsquedas tienen cobertura completa | Liveness | ≤ 2 fallos | §5.1; `make test-native` |
+| Las búsquedas `eventual` tienen cobertura completa | Liveness | ≤ 2 fallos | §5.1; `make test-native` |
 | Las escrituras se aceptan tras una ventana acotada | Liveness | ≤ 2 fallos; ventana `T_FAILOVER` ≤ 10 s solo en los shards cuyo líder cayó | §3.4; `make test-native` (`test_kill_9_of_a_leader_elects_another_and_loses_no_confirmed_write` mide el failover) |
 | Un cliente sigue teniendo punto de entrada | Liveness | ≤ 2 gateways caídos | `test_gateway_failover.py`; `test_client_failover.py` |
 | Un componente que vuelve se pone al día solo | Liveness | Su disco intacto | `test_five_processes.py::test_a_restarted_node_recovers_from_disk_catches_up_and_gets_ready`; §3.5 |
