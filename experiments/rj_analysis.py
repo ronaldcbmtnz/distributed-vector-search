@@ -1,10 +1,12 @@
-"""Evidence of RJ-05 (pairs of failures), RJ-06 (recovery) and RJ-07 (2|3 partition) from runs of
-`experiments.runner_native` (run.json, faults.jsonl, SDK histories, storage logs, status files).
+"""Evidence of RJ-05 (pairs of failures), RJ-06 (recovery), RJ-07 (2|3 partition) and RJ-14 (reads
+during a fault) from runs of `experiments.runner_native` (run.json, faults.jsonl, SDK histories,
+storage logs, status files).
 
     python -m experiments.rj_analysis pairs runs/<run> [runs/<run> ...]   # one row per run
     python -m experiments.rj_analysis recovery runs/<run>
     python -m experiments.rj_analysis partition runs/<run>
     python -m experiments.rj_analysis gateways runs/<run>   # searches by gateway (RJ-12, G8)
+    python -m experiments.rj_analysis reads runs/<run>      # with --probe-reads (RJ-14, G5-G7)
 
 Every command prints JSON and, with `--markdown FILE`, also writes a Markdown summary. Times are
 monotonic seconds from the moment every fault was in place (`fault_applied` of the journal), the
@@ -19,6 +21,8 @@ import statistics
 from collections import Counter
 from pathlib import Path
 from typing import Any
+
+from dvs.core.hashing import shard_for
 
 WRITE_OPS = {"upsert", "insert", "update", "delete"}
 HEALING_S = 1.0  # the heal removes the rules container by container before it is journaled
@@ -406,9 +410,96 @@ def gateways(run: Run) -> dict[str, Any]:
     }
 
 
+# ───────────────────────────── RJ-14: reads during the fault ─────────────────────────────
+
+FROZEN_AFTER_S = 1.0  # by then a cut-off replica has applied all it will apply until the heal
+TOKENS_MOVED_AFTER_S = 4.0  # by then every shard confirmed a write that the minority lacks
+
+
+def reads(run: Run) -> dict[str, Any]:
+    """The reads by id of `--probe-reads` against the predictions of RJ-14: when each leaderless
+    shard serves `strong` again, whether `read_your_writes` was blocked until then, and what the
+    gateways cut off by a partition served. Same window as `reads_in_fault` in run.json."""
+    info = run.run.get("reads_in_fault") or {}
+    t0 = run.t0 or 0.0
+    end = t0 + float(info.get("window_s") or 0.0)
+    cut_off = set(info.get("cut_off_nodes") or [])
+    num_shards = int(info.get("num_shards") or 1)
+    gets = [
+        h
+        for h in run.histories
+        if h["op"] == "get" and t0 <= h["t_inv_mono"] and h["t_resp_mono"] <= end
+    ]
+    gets.sort(key=lambda h: h["t_resp_mono"])
+    minority = [h for h in gets if _gateway_node(h.get("gateway")) in cut_off]
+    majority = [h for h in gets if h.get("gateway") and h not in minority]
+
+    def answered(records: list[dict[str, Any]], level: str) -> list[dict[str, Any]]:
+        return [h for h in records if h["consistency"] == level and h["outcome"] == "ok"]
+
+    leaderless: dict[str, Any] = {}
+    for shard in info.get("leaderless_shards") or []:
+        mine = [
+            h for h in majority if shard_for(h["collection"], h["id"], num_shards) == int(shard)
+        ]
+        strong = answered(mine, "strong")
+        again = strong[0]["t_resp_mono"] if strong else end
+        waiting = [
+            h for h in mine if h["consistency"] == "read_your_writes" and h["t_resp_mono"] < again
+        ]
+        leaderless[f"s{shard}"] = {
+            "strong_again_s": run.rel(again) if strong else None,
+            "ryw_asked_before": len(waiting),
+            "ryw_answered_before": len(answered(waiting, "read_your_writes")),
+            "ryw_blocked": bool(waiting) and not answered(waiting, "read_your_writes"),
+        }
+    versions: dict[str, set[int]] = {}
+    for h in answered(minority, "eventual"):
+        if h["t_inv_mono"] >= t0 + FROZEN_AFTER_S:
+            versions.setdefault(h["id"], set()).add(h["result_summary"]["seq"])
+    ryw_minority = answered(minority, "read_your_writes")
+    searches = [h for h in run.histories if h["op"] == "search" and run.during(h)]
+    check = run.run.get("history_check") or {}
+    return {
+        "run": run.path.name,
+        "faults": run.run.get("faults_applied"),
+        "commit": run.run.get("git_commit"),
+        "checker_ok": check.get("ok"),
+        "violations": check.get("violations"),
+        "checker_reads": check.get("reads"),
+        "lost": (run.run.get("durability_check") or {}).get("lost"),
+        "reads_in_fault": info,
+        "leaderless": leaderless,
+        "ryw_blocked_shards": sum(1 for s in leaderless.values() if s["ryw_blocked"]),
+        "minority": {
+            "strong_answered": len(answered(minority, "strong")),
+            "ryw_answered": len(ryw_minority),
+            "ryw_last_answer_s": run.rel(ryw_minority[-1]["t_resp_mono"]) if ryw_minority else None,
+            "ryw_answered_after_4s": sum(
+                1 for h in ryw_minority if h["t_inv_mono"] >= t0 + TOKENS_MOVED_AFTER_S
+            ),
+            "ids_read_after_1s": len(versions),
+            "ids_whose_version_changed_after_1s": sum(1 for v in versions.values() if len(v) > 1),
+        }
+        if cut_off
+        else None,
+        "searches_during": search_stats(searches),
+        "searches_with_no_shard": sum(
+            1
+            for h in run.histories
+            if h["op"] == "search" and (h.get("result_summary") or {}).get("coverage") == 0.0
+        ),
+        "searches_partial_whole_run": search_stats(run.histories)["partial"],
+        "elections_after_fault": event_counts(run, ("raft.election_started",), since=t0)[
+            "raft.election_started"
+        ],
+        "failover_s_max": (run.run.get("failover") or {}).get("max_failover_s"),
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("command", choices=("pairs", "recovery", "partition", "gateways"))
+    p.add_argument("command", choices=("pairs", "recovery", "partition", "gateways", "reads"))
     p.add_argument("runs", nargs="+", type=Path)
     p.add_argument("--label", action="append", default=[], help="RUN=CLASS (pairs)")
     p.add_argument("--markdown", type=Path)
@@ -424,6 +515,8 @@ def main(argv: list[str] | None = None) -> int:
         result = [recovery(r) for r in runs]
     elif args.command == "gateways":
         result = [gateways(r) for r in runs]
+    elif args.command == "reads":
+        result = [reads(r) for r in runs]
     else:
         result = [partition(r) for r in runs]
     text = json.dumps(result, indent=2, ensure_ascii=False)

@@ -33,7 +33,7 @@ nodos, o un proceso y un nodo distinto) elimina como mucho:
 Por eso no existe ningún componente cuyo fallo junto con otro cualquiera deje al sistema sin
 mayoría en algún shard o sin punto de entrada. El requisito fija el número 5: con 3 réplicas
 por shard (la guía de las conferencias), dos caídas dejarían 1 de 3 y el shard dejaría de
-aceptar escrituras (`analisis_fuentes`, §3.1 y D05).
+aceptar escrituras (D05, §6).
 
 **Qué se recupera solo.** Un proceso o un nodo que vuelve carga su log del disco, se pone al día
 con los `AppendEntries` normales del líder (el log no se compacta, así que no hace falta

@@ -361,6 +361,7 @@ runs/<run_id>/
   status_before.json, status_at_fault.json, status_after.json
   client/history-loader.jsonl          # carga inicial (reintenta con el mismo request_id)
   client/history-probe-s<shard>.jsonl  # sonda de escritura por shard durante el fallo
+  client/history-reads-s<shard>-<nivel>.jsonl  # sonda de lecturas (solo con --probe-reads)
   client/history-final-<n>.jsonl       # lecturas strong finales de cada id escrito
   logs/*.jsonl                         # copiados de runs/<DVS_RUN_ID>/logs al terminar
 ```
@@ -372,4 +373,9 @@ runs/<run_id>/
 - `ready_after_recovery`, `elections_from_status`;
 - `raft_events` (eventos de Raft y de las réplicas contados en los logs del storage, con las
   renuncias por motivo);
-- `history_check` (resultado del checker de historias, §6).
+- `history_check` (resultado del checker de historias, §6);
+- `probe_reads` y, si es `true`, `reads_in_fault`: por nivel de consistencia, las lecturas por id que
+  empezaron y se respondieron con el fallo activo (`answered`, `http_503`, `other` y `unmatched`, las
+  respuestas cuya versión no dejó ninguna escritura confirmada), en total, en los shards que perdieron
+  su líder y, en una partición, según el lado del gateway. `checked` es `false` si algún nivel se
+  quedó sin respuestas donde importa: el checker no pudo juzgar nada allí.

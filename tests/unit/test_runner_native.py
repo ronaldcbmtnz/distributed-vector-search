@@ -5,12 +5,21 @@ from __future__ import annotations
 
 import argparse
 import json
+import socket
+import threading
+import time
+from collections import defaultdict
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+import uvicorn
 
+from dvs.core.hashing import shard_for
 from experiments import runner_native as rn
+from experiments.history_checker import check_histories
+from tools.stub_server.app import create_stub_app
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -141,6 +150,7 @@ def args(**overrides: Any) -> argparse.Namespace:
         ({"fault": ["explode:n1"]}, "bad fault"),
         ({"fault": ["node-kill:n1"], "fault_duration": 0}, "duration"),
         ({"fault": ["node-kill:n1"], "output_dir": Path("/elsewhere")}, "under runs"),
+        ({"probe_reads": True}, "give a --fault"),
     ],
 )
 def test_bad_arguments_are_refused_before_anything_runs(
@@ -154,6 +164,7 @@ def test_the_default_run_uses_the_five_gateways_with_retries() -> None:
     parsed = args()
     assert parsed.gateways.split(",") == [f"http://127.0.0.1:808{i}" for i in range(1, 6)]
     assert parsed.max_retries == 3 and parsed.final_reads is True
+    assert parsed.probe_reads is False  # the runs of phase 2 do not change
     assert rn._validate(args(fault=["proc-kill:leader:s0/storage", "node-kill:n4"]))
 
 
@@ -189,8 +200,6 @@ def test_the_native_report_section() -> None:
 
 
 def test_the_write_probe_has_one_id_in_every_shard() -> None:
-    from dvs.core.hashing import shard_for
-
     ids = rn.probe_ids("run-1", 8, "demo")
     assert [shard_for("demo", item, 8) for item in ids] == list(range(8))
     assert len(set(ids)) == 8
@@ -240,3 +249,256 @@ def test_the_loader_gives_up_after_its_retries(
     client = FlakyBatches(always_fail={"r1-v3"})
     with pytest.raises(RuntimeError, match="not confirmed"):
         rn.load_with_retries(client, "demo", dataset(tmp_path), "r1", batch_size=10)  # type: ignore[arg-type]
+
+
+# ───────────────────────────── RJ-14: reads during the fault ─────────────────────────────
+
+SHARDS = 8
+ITEMS = rn.probe_ids("t", SHARDS, "demo")  # ITEMS[s] lives in shard s
+PARTITION = [{"kind": "partition", "target": "n1,n2|n3,n4,n5"}]
+
+
+@pytest.fixture
+def stub_port() -> Iterator[int]:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = int(s.getsockname()[1])
+    server = uvicorn.Server(
+        uvicorn.Config(create_stub_app(), host="127.0.0.1", port=port, log_level="warning")
+    )
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not server.started:
+        assert time.monotonic() < deadline, "stub server did not start"
+        time.sleep(0.02)
+    yield port
+    server.should_exit = True
+    thread.join(timeout=10)
+
+
+def probe(gateways: str, out: Path, seconds: float) -> dict[str, list[dict[str, Any]]]:
+    """Both probes together, as the runner starts them; the read histories by file name."""
+    confirmed, stop = rn.ConfirmedSeqs(), threading.Event()
+    common: dict[str, Any] = {"num_shards": SHARDS, "stop": stop, "confirmed": confirmed}
+    threads = [
+        threading.Thread(
+            target=rn.write_probe,
+            args=(gateways, "dev-key-rw", "demo", "t", 128),
+            kwargs={"history_path": out / "history-probe.jsonl", "interval_s": 0.05, **common},
+        ),
+        threading.Thread(
+            target=rn.read_probe,
+            args=(gateways, "dev-key-rw", "demo", "t"),
+            kwargs={"history_path": out / "history-reads.jsonl", "interval_s": 0.05, **common},
+        ),
+    ]
+    for thread in threads:
+        thread.start()
+    time.sleep(seconds)
+    stop.set()
+    for thread in threads:
+        thread.join(timeout=20)
+        assert not thread.is_alive()
+    return {
+        path.name: [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        for path in sorted(out.glob("history-reads-*.jsonl"))
+    }
+
+
+def test_the_read_probe_asks_every_shard_for_the_three_levels(
+    stub_port: int, tmp_path: Path
+) -> None:
+    # three names of one stub: three gateways for the SDK, as many as are left with two nodes down
+    gateways = [f"http://{host}:{stub_port}" for host in ("127.0.0.1", "localhost", "LOCALHOST")]
+    histories = probe(",".join(gateways), tmp_path, 2.0)
+    assert set(histories) == {
+        f"history-reads-s{s}-{level}.jsonl" for s in range(SHARDS) for level in rn.READ_LEVELS
+    }
+    seen: dict[str, set[str]] = defaultdict(set)
+    for name, records in histories.items():
+        shard, level = name.removeprefix("history-reads-s").removesuffix(".jsonl").split("-")
+        assert records and {r["consistency"] for r in records} == {level}
+        assert {r["id"] for r in records} == {ITEMS[int(shard)]}
+        assert all(r["outcome"] == "ok" for r in records)  # nothing read before it was written
+        if level == "read_your_writes":  # a real token: with 0 any replica would do
+            assert all(r["min_seq"] > 0 for r in records)
+            assert all(r["result_summary"]["seq"] >= r["min_seq"] for r in records)
+        else:
+            assert all(r["min_seq"] is None for r in records)
+        seen[level] |= {r["gateway"] for r in records}
+    # each level takes its own turn: none is stuck to one gateway
+    assert all(seen[level] == set(gateways) for level in rn.READ_LEVELS), seen
+    report = check_histories([tmp_path])
+    assert report["ok"] is True, report["examples"]
+    assert all(report["reads"][level] > 0 for level in rn.READ_LEVELS)
+
+
+def test_the_read_probe_does_not_retry_on_another_gateway(stub_port: int, tmp_path: Path) -> None:
+    """A gateway that cannot serve a read must be seen failing, not hidden by a retry."""
+    dead = "http://127.0.0.1:1"
+    histories = probe(f"{dead},http://127.0.0.1:{stub_port}", tmp_path, 3.0)
+    records = [r for rs in histories.values() for r in rs]
+    failed = [r for r in records if r["outcome"] != "ok"]
+    assert failed and len(failed) < len(records)
+    assert all([a["gateway"] for a in r["failed_attempts"]] == [dead] for r in failed)
+    assert all(r["failed_attempts"] == [] for r in records if r["outcome"] == "ok")
+
+
+def read(
+    shard: int,
+    level: str,
+    start: float,
+    seq: int | None = 1,
+    *,
+    took: float = 0.01,
+    status: int | None = 200,
+    error: str | None = None,
+    gateway: str = "n3",
+) -> dict[str, Any]:
+    url = rn.GATEWAYS[gateway]
+    answered = status is not None
+    return {
+        "client_id": "reads",
+        "op": "get",
+        "collection": "demo",
+        "id": ITEMS[shard],
+        "t_inv_mono": start,
+        "t_resp_mono": start + took,
+        "outcome": "ok" if status == 200 else "error",
+        "http_status": status,
+        "error_code": error,
+        "result_summary": {"seq": seq} if status == 200 else None,
+        "consistency": level,
+        "min_seq": seq if level == "read_your_writes" else None,
+        "gateway": url if answered else None,
+        "failed_attempts": [] if answered else [{"gateway": url, "error": "connect_error"}],
+    }
+
+
+def confirmed_write(shard: int, seq: int, start: float, end: float) -> dict[str, Any]:
+    return {
+        **write(ITEMS[shard], shard, start, end),
+        "request_id": f"r{shard}-{seq}",
+        "token": {"shard": shard, "seq": seq},
+    }
+
+
+LEADERS = {s: "n1" if s == 0 else "n4" for s in range(SHARDS)}
+KILLED = [{"kind": "node-kill", "target": "n1"}]
+
+
+def in_fault(histories: list[dict[str, Any]], tokens: list[dict[str, Any]]) -> dict[str, Any]:
+    return rn.reads_in_fault(histories, tokens, LEADERS, 10.0, 20.0, SHARDS)
+
+
+def counts(answered: int = 0, http_503: int = 0, other: int = 0, unmatched: int = 0) -> Any:
+    return {
+        "answered": answered,
+        "http_503": http_503,
+        "other": other,
+        "unmatched": unmatched,
+    }
+
+
+def test_only_reads_inside_the_fault_are_counted_by_level_and_outcome() -> None:
+    histories = [
+        confirmed_write(0, 1, 1, 2),
+        confirmed_write(1, 1, 1, 2),
+        read(0, "strong", 9.99, took=0.5),  # started before the fault was in place
+        read(0, "strong", 19.9, took=0.5),  # answered once the recovery had begun
+        read(0, "strong", 25.0),  # a final read
+        read(0, "strong", 10.5, status=503, error="unavailable"),
+        read(0, "strong", 12.0),
+        read(0, "read_your_writes", 11.0),
+        read(0, "eventual", 11.0),
+        read(0, "eventual", 11.5, seq=7),  # no confirmed write left version 7
+        read(0, "eventual", 12.0, status=404, error="not_found"),  # an answer: it can be judged
+        read(1, "eventual", 12.0, status=504, error="deadline_exceeded"),
+        read(1, "eventual", 13.0, status=None, gateway="n1"),  # a dead gateway
+        {"op": "search", "t_inv_mono": 11.0, "t_resp_mono": 11.1, "outcome": "ok"},
+    ]
+    result = in_fault(histories, KILLED)
+    assert result["leaderless_shards"] == [0] and result["window_s"] == 10.0
+    assert result["leaderless"] == {
+        "eventual": counts(answered=3, unmatched=1),
+        "read_your_writes": counts(answered=1),
+        "strong": counts(answered=1, http_503=1),
+    }
+    assert result["all"]["eventual"] == counts(answered=3, other=2, unmatched=1)
+    assert result["checked"] is True
+    assert "via_cut_off_gateways" not in result  # nothing is cut off when a node dies
+
+
+def test_a_level_with_no_answer_in_the_leaderless_shards_is_not_checked() -> None:
+    """What went wrong before RJ-14: 0 violations, but no read the checker could judge."""
+    histories = [
+        confirmed_write(0, 1, 1, 2),
+        read(0, "eventual", 11.0),
+        read(0, "read_your_writes", 11.0),
+        read(0, "strong", 11.0, status=503, error="unavailable"),
+        read(1, "strong", 11.0),  # answered, but its shard never lost its leader
+    ]
+    assert in_fault(histories, KILLED)["checked"] is False
+    assert in_fault([*histories, read(0, "strong", 12.0)], KILLED)["checked"] is True
+    # without leaderless shards (two gateways, say) every shard counts
+    gateway = [{"kind": "proc-kill", "target": "n1/gateway"}]
+    assert in_fault(histories, gateway)["checked"] is True
+    assert in_fault(histories, gateway)["leaderless_shards"] == []
+
+
+def test_a_partition_counts_the_reads_by_the_side_of_their_gateway() -> None:
+    assert rn.nodes_without_leadership(PARTITION) == ["n1", "n2"]  # not the majority
+    histories = [
+        confirmed_write(0, 1, 1, 2),
+        read(0, "strong", 11.0, status=503, error="unavailable", gateway="n2"),
+        read(0, "strong", 11.0, gateway="n3"),
+        read(0, "eventual", 11.0, gateway="n1"),
+        read(0, "eventual", 11.0, status=None, gateway="n1"),
+    ]
+    result = in_fault(histories, PARTITION)
+    assert result["cut_off_nodes"] == ["n1", "n2"] and result["leaderless_shards"] == [0]
+    assert result["via_cut_off_gateways"]["strong"] == counts(http_503=1)
+    assert result["via_cut_off_gateways"]["eventual"] == counts(answered=1, other=1)
+    assert result["via_other_gateways"]["strong"] == counts(answered=1)
+
+
+def test_a_stopped_gateway_takes_no_leader_with_it() -> None:
+    tokens = [
+        {"kind": "node-kill", "target": "n5"},
+        {"kind": "proc-pause", "target": "n2/storage"},
+        {"kind": "proc-kill", "target": "n4/gateway"},
+        {"kind": "netem", "target": "n3"},
+    ]
+    assert rn.nodes_without_leadership(tokens) == ["n2", "n5"]
+
+
+@pytest.mark.parametrize(
+    ("level", "kind"),
+    [("strong", "stale_strong_read"), ("read_your_writes", "read_your_writes")],
+)
+def test_a_late_read_during_the_fault_fails_the_checker(
+    level: str, kind: str, tmp_path: Path
+) -> None:
+    """The new leader confirmed version 5 and then a read, in the fault, still shows version 1."""
+    late = {**read(0, level, 13.0, seq=1), "min_seq": 5 if level == "read_your_writes" else None}
+    histories = [
+        confirmed_write(0, 1, 1, 2),
+        confirmed_write(0, 5, 11, 12),
+        late,
+        confirmed_write(0, 6, 21, 22),  # the workload goes on: `late` is not a final read
+    ]
+    path = tmp_path / "history-reads-s0.jsonl"
+    path.write_text("".join(json.dumps(h) + "\n" for h in histories), encoding="utf-8")
+    report = check_histories([tmp_path])
+    assert report["ok"] is False and report["violations"][kind] == 1, report["violations"]
+    assert in_fault(histories, KILLED)["leaderless"][level]["answered"] == 1  # and it was counted
+
+
+def test_the_report_shows_the_reads_of_the_fault() -> None:
+    histories = [confirmed_write(0, 1, 1, 2), read(0, "strong", 11.0, gateway="n3")]
+    text = rn.native_report({"reads_in_fault": in_fault(histories, PARTITION)})
+    assert "| leaderless | `strong` | 1 | 0 | 0 | 0 |" in text
+    assert "| via_cut_off_gateways | `strong` | 0 | 0 | 0 | 0 |" in text
+    assert "every level answered where it matters: **False**" in text
+    assert "Reads during the fault" not in rn.native_report({})
