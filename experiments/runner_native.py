@@ -10,6 +10,8 @@ Same scenarios (e1 mixed, e2 search, e3 consistency), dataset and report as the 
   (more only with --beyond-tolerance, to show the limit of the guarantee);
 - admin status of the 5 nodes before, at the fault and after; the server logs are collected;
 - a final strong read of every written id, and the history checker over every history (G1-G7);
+- with --probe-reads, reads at the three consistency levels DURING the fault (RJ-14), counted in
+  `reads_in_fault`: "0 violations" only means something for the reads the checker received;
 - failover time per shard: fault -> first write STARTED after it that was confirmed;
 - time until every replica of the nodes hit by the fault is ready again, polled from this host
   every 0.2 s (the same clock as the fault and the histories);
@@ -51,8 +53,10 @@ from experiments.data_gen import DatasetParams, generate_and_write
 from experiments.e3_checker import check_observations
 from experiments.faults_native import (
     GATEWAYS,
+    Fault,
     FaultError,
     NativeFaultController,
+    failed_components,
     parse_fault,
 )
 from experiments.history_checker import check_histories
@@ -82,6 +86,7 @@ COUNTED_EVENTS = (
     "replica.not_ready",
 )
 NODE_FAULTS = ("node-kill", "node-pause", "proc-kill", "proc-pause", "partition")
+READ_LEVELS = ("eventual", "read_your_writes", "strong")
 
 
 # ───────────────────────────── cluster facts ─────────────────────────────
@@ -177,6 +182,88 @@ def failover_per_shard(
         }
     values = [v["failover_s"] for v in per_shard.values() if v["failover_s"] is not None]
     return {"per_shard": per_shard, "max_failover_s": max(values) if values else None}
+
+
+def nodes_without_leadership(tokens: Iterable[dict[str, Any]]) -> list[str]:
+    """Nodes whose replicas cannot lead while the faults last: their storage is stopped or frozen,
+    or a partition cut them off from the largest group (`hit_nodes` returns every node of a
+    partition, the majority too, because all of them must be ready after the heal)."""
+    failed = failed_components(Fault(t["kind"], str(t["target"])) for t in tokens)
+    return sorted({c.partition("/")[0] for c in failed if not c.endswith("/gateway")})
+
+
+def reads_in_fault(
+    histories: Sequence[dict[str, Any]],
+    tokens: Sequence[dict[str, Any]],
+    leaders_at_fault: dict[int, str],
+    start_mono: float,
+    end_mono: float,
+    num_shards: int,
+) -> dict[str, Any]:
+    """What the reads by id saw while the fault was active, per consistency level (RJ-14).
+
+    A read counts if it started after every fault was in place (`start_mono`) and was answered
+    before the recovery began (`end_mono`). The heal of a partition goes container by container:
+    a correct `strong` answer in that second would look as if the minority had served it.
+
+    Per level: `answered` (a value or not_found: the only reads the checker can judge), `http_503`
+    (no replica could serve it, which is allowed), `other` (504, or a gateway that did not answer)
+    and `unmatched`: answers whose version is not that of a confirmed write of the id. The
+    checker cannot call those a `phantom` once a write of the id has an unknown outcome, so with
+    `unmatched` = 0 every version seen is explained by a confirmed write.
+
+    Counted over every shard, over the shards whose leader the fault took (`leaderless`) and, in a
+    partition, by the side of the gateway. `checked` is False if some level got no answer where it
+    matters: then "0 violations" says nothing about that level during the fault.
+    """
+    lost = nodes_without_leadership(tokens)
+    cut_off = nodes_without_leadership(t for t in tokens if t["kind"] == "partition")
+    leaderless = sorted(s for s, node in leaders_at_fault.items() if node in lost)
+    cut_off_urls = {GATEWAYS[node] for node in cut_off}
+    confirmed = {
+        (h.get("collection"), h.get("id"), h["token"]["seq"])
+        for h in histories
+        if h.get("op") in WRITE_OPS and h.get("outcome") == "ok" and h.get("token")
+    }
+
+    def empty() -> dict[str, dict[str, int]]:
+        kinds = ("answered", "http_503", "other", "unmatched")
+        return {level: dict.fromkeys(kinds, 0) for level in READ_LEVELS}
+
+    groups = {"all": empty(), "leaderless": empty()}
+    if cut_off:
+        groups |= {"via_cut_off_gateways": empty(), "via_other_gateways": empty()}
+    for h in histories:
+        if h.get("op") != "get" or h.get("consistency") not in READ_LEVELS:
+            continue
+        if not (start_mono <= h["t_inv_mono"] and h["t_resp_mono"] <= end_mono):
+            continue
+        found = h.get("outcome") == "ok"
+        if found or h.get("error_code") == "not_found":
+            kind = "answered"
+        else:
+            kind = "http_503" if h.get("http_status") == 503 else "other"
+        seq = (h.get("result_summary") or {}).get("seq")
+        unmatched = found and (h.get("collection"), h.get("id"), seq) not in confirmed
+        mine = ["all"]
+        if shard_for(str(h["collection"]), str(h["id"]), num_shards) in leaderless:
+            mine.append("leaderless")
+        if cut_off:
+            attempts = h.get("failed_attempts") or [{}]
+            gateway = h.get("gateway") or attempts[-1].get("gateway")
+            mine.append("via_cut_off_gateways" if gateway in cut_off_urls else "via_other_gateways")
+        for name in mine:
+            groups[name][h["consistency"]][kind] += 1
+            groups[name][h["consistency"]]["unmatched"] += unmatched
+    where = groups["leaderless"] if leaderless else groups["all"]
+    return {
+        "window_s": round(end_mono - start_mono, 3),
+        "num_shards": num_shards,
+        "leaderless_shards": leaderless,
+        "cut_off_nodes": cut_off,
+        "checked": all(where[level]["answered"] > 0 for level in READ_LEVELS),
+        **groups,
+    }
 
 
 def _parse_ts(text: str) -> datetime | None:
@@ -295,6 +382,23 @@ def probe_ids(run_id: str, num_shards: int, collection: str) -> list[str]:
 PROBE_TIMEOUT_S = 2.5  # above the gateway's write deadline (2 s): a live gateway answers first
 
 
+class ConfirmedSeqs:
+    """The last confirmed position of each probe id: the write probe sets it, the read probe
+    presents it as its token (the contract lets a client use a token another one received)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._seqs: dict[str, int] = {}
+
+    def confirm(self, item: str, seq: int) -> None:
+        with self._lock:
+            self._seqs[item] = max(seq, self._seqs.get(item, 0))
+
+    def last(self, item: str) -> int | None:
+        with self._lock:
+            return self._seqs.get(item)
+
+
 def write_probe(
     gateways: str,
     api_key: str,
@@ -306,6 +410,7 @@ def write_probe(
     history_path: Path,
     stop: threading.Event,
     interval_s: float = 0.2,
+    confirmed: ConfirmedSeqs | None = None,
 ) -> None:
     """One independent writer per shard, each writing every `interval_s` until `stop`, so every
     shard has writes just before, during and after a fault, whatever the scenario.
@@ -327,9 +432,70 @@ def write_probe(
             while not stop.is_set():
                 count += 1
                 with contextlib.suppress(ClientError):  # in the history; keep probing
-                    client.upsert(
+                    answer = client.upsert(
                         collection, item, [float(count)] + [0.0] * (dim - 1), {"ver": count}
                     )
+                    if confirmed is not None:
+                        confirmed.confirm(item, int(answer["token"]["seq"]))
+                stop.wait(interval_s)
+
+    ids = probe_ids(run_id, num_shards, collection)
+    with ThreadPoolExecutor(max_workers=len(ids)) as pool:
+        for future in [pool.submit(one_shard, s, item) for s, item in enumerate(ids)]:
+            future.result()
+
+
+def read_probe(
+    gateways: str,
+    api_key: str,
+    collection: str,
+    run_id: str,
+    *,
+    num_shards: int,
+    history_path: Path,
+    confirmed: ConfirmedSeqs,
+    stop: threading.Event,
+    interval_s: float = 0.2,
+) -> None:
+    """One reader per shard: a `get` of the write probe's id at each consistency level every
+    `interval_s` until `stop` (RJ-14), for the history checker to judge G5-G7 during a fault.
+
+    - Threads of its own: a slow read must not delay the next write, which measures the failover.
+    - No retries: each history line is the answer of ONE gateway. With retries the SDK would hide
+      the 503 of a gateway cut off with the minority.
+    - One client per level, each with its own turn over the gateways. A single client would send
+      its three levels in lockstep: with two nodes down, three gateways are left and each level
+      would keep reaching the same one.
+    - `read_your_writes` presents the writer's last confirmed position. This client never writes,
+      so the SDK would send 0 by itself, a token that every replica satisfies.
+    - Nothing is read before the first confirmed write: there is nothing to compare it with.
+    """
+
+    def one_shard(shard: int, item: str) -> None:
+        with contextlib.ExitStack() as stack:
+            clients = {
+                level: stack.enter_context(
+                    DVSClient(
+                        base_url=gateways,
+                        api_key=api_key,
+                        timeout=PROBE_TIMEOUT_S,
+                        max_retries=0,
+                        history_path=str(
+                            history_path.with_name(f"{history_path.stem}-s{shard}-{level}.jsonl")
+                        ),
+                        client_id=f"{run_id}-reads-s{shard}-{level}",
+                    )
+                )
+                for level in READ_LEVELS
+            }
+            while not stop.is_set():
+                for level, client in clients.items():
+                    seq = confirmed.last(item)
+                    if seq is None:
+                        break
+                    token = seq if level == "read_your_writes" else None
+                    with contextlib.suppress(ClientError):  # in the history; keep probing
+                        client.get(collection, item, consistency=level, min_seq=token)
                 stop.wait(interval_s)
 
     ids = probe_ids(run_id, num_shards, collection)
@@ -459,6 +625,28 @@ def native_report(run: dict[str, Any]) -> str:
     reads = run.get("final_reads")
     if reads:
         lines.append(f"- Final strong reads: {reads}.")
+    probed = run.get("reads_in_fault")
+    if probed:
+        lines += [
+            "",
+            "### Reads during the fault (G5-G7)",
+            "",
+            "Reads by id that started and were answered with the fault active "
+            f"({probed['window_s']} s). Only the answered ones can be judged by the checker; every "
+            f"level answered where it matters: **{probed['checked']}**. Shards that lost their "
+            "leader: "
+            f"{probed['leaderless_shards'] or 'none'}. Unmatched: answers whose version no "
+            "confirmed write explains.",
+            "",
+            "| Reads | Level | Answered | 503 | Other | Unmatched |",
+            "|---|---|---:|---:|---:|---:|",
+        ]
+        lines += [
+            f"| {name} | `{level}` | {n['answered']} | {n['http_503']} | {n['other']} | "
+            f"{n['unmatched']} |"
+            for name in ("all", "leaderless", "via_cut_off_gateways", "via_other_gateways")
+            for level, n in (probed.get(name) or {}).items()
+        ]
     lines.append("")
     return "\n".join(lines)
 
@@ -478,6 +666,8 @@ def _validate(args: argparse.Namespace) -> list[Any]:
     if not 1 <= args.batch_size <= 1000:
         raise ValueError("batch size must be between 1 and 1000")
     faults = [parse_fault(text) for text in args.fault or []]
+    if args.probe_reads and not faults:
+        raise ValueError("--probe-reads measures the reads during a fault: give a --fault")
     if faults:
         if not (
             math.isfinite(args.fault_duration)
@@ -526,6 +716,7 @@ def run_native(args: argparse.Namespace) -> Path:
         "status": "running",
         "faults": [str(f) for f in faults],
         "fault_status": "pending" if faults else "not requested",
+        "probe_reads": args.probe_reads,
         "server_run_id": server_run_id,
     }
     _write_json(run_dir / "run.json", run)
@@ -590,6 +781,7 @@ def run_native(args: argparse.Namespace) -> Path:
                 workload_done.wait(timeout=args.fault_duration)
                 nodes = hit_nodes(tokens)
                 recovery_started = time.monotonic()
+                fault_info["recovery_started_mono"] = recovery_started
 
                 def measure_ready() -> None:  # right after the recovery actions
                     ready = wait_replicas_ready(gateway_urls, args.admin_api_key, nodes, 300.0)
@@ -604,21 +796,37 @@ def run_native(args: argparse.Namespace) -> Path:
             except Exception as exc:
                 fault_errors.append(exc)
 
-        fault_thread = probe_thread = None
+        fault_thread = probe_thread = reads_thread = None
+        num_shards = int(health.get("shards") or 1)
         if controller is not None:
             fault_thread = threading.Thread(target=inject_during_load, name="dvs-native-faults")
             fault_thread.start()
+            confirmed = ConfirmedSeqs()
             probe_thread = threading.Thread(
                 target=write_probe,
                 args=(gateways, args.api_key, args.collection, args.run_id, args.dim),
                 kwargs={
-                    "num_shards": int(health.get("shards") or 1),
+                    "num_shards": num_shards,
                     "history_path": client_dir / "history-probe.jsonl",
                     "stop": workload_done,
+                    "confirmed": confirmed,
                 },
                 name="dvs-write-probe",
             )
             probe_thread.start()
+            if args.probe_reads:
+                reads_thread = threading.Thread(
+                    target=read_probe,
+                    args=(gateways, args.api_key, args.collection, args.run_id),
+                    kwargs={
+                        "num_shards": num_shards,
+                        "history_path": client_dir / "history-reads.jsonl",
+                        "confirmed": confirmed,
+                        "stop": workload_done,
+                    },
+                    name="dvs-read-probe",
+                )
+                reads_thread.start()
         common = {
             "base_url": gateways,
             "api_key": args.api_key,
@@ -656,8 +864,9 @@ def run_native(args: argparse.Namespace) -> Path:
                 run["e3_check"] = e3_check
         finally:
             workload_done.set()
-            if probe_thread is not None:
-                probe_thread.join(timeout=30)
+            for thread in (probe_thread, reads_thread):
+                if thread is not None:
+                    thread.join(timeout=30)
             if fault_thread is not None:
                 fault_thread.join(timeout=FAULT_RECOVERY_TIMEOUT_S)
                 if fault_thread.is_alive():
@@ -718,6 +927,15 @@ def run_native(args: argparse.Namespace) -> Path:
                 leaders(status_after)
             )
             run["failover"] = failover_per_shard(histories, fault_mono, shards)
+            if args.probe_reads:
+                run["reads_in_fault"] = reads_in_fault(
+                    histories,
+                    fault_info["tokens"],
+                    {int(s): n for s, n in (run.get("leaders_at_fault") or {}).items()},
+                    fault_mono,
+                    fault_info["recovery_started_mono"],
+                    num_shards,
+                )
         run["status"] = "completed"
         run["loaded_vectors"] = loaded
         run["completed_operations"] = len(rows)
@@ -771,6 +989,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--fault-after", type=float, default=1.0, help="s after the load starts")
     parser.add_argument("--fault-duration", type=float, default=5.0, help="s the fault is held")
     parser.add_argument("--beyond-tolerance", action="store_true")
+    parser.add_argument(
+        "--probe-reads",
+        action="store_true",
+        help="read the write-probe ids at the three consistency levels during the fault (G5-G7)",
+    )
     parser.add_argument(
         "--final-reads",
         action=argparse.BooleanOptionalAction,

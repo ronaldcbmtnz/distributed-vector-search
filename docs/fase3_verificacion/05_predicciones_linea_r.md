@@ -88,6 +88,48 @@ después de la confirmación:
   [`02_analisis_garantias.md`](02_analisis_garantias.md). Predicción: 0 `stale_strong_read` y 0
   `read_your_writes`; durante la ventana, los `strong` de los shards sin líder dan 503.
 
+### RJ-14 — lecturas en los tres niveles durante un fallo (cierre de la Fase 2)
+
+Concreta el último punto de F11. Se escribe antes de la primera ejecución de
+`experiments/rj14_reads_under_faults.sh`: carga E1 y, por shard, un escritor y un lector (`eventual`,
+`read_your_writes` con el último token del escritor y `strong`, cada ~0,2 s, sin reintentos). Cuentan las
+lecturas que empiezan **y** se responden con el fallo activo (`reads_in_fault` en `run.json`).
+
+**En las tres ejecuciones:** 0 `stale_strong_read`, 0 `read_your_writes`, 0 `phantom`, 0 `resurrection`;
+y lecturas **respondidas** en los tres niveles también en los shards que perdieron su líder. Sin esto
+último, la ejecución no prueba nada y no vale.
+
+| Ejecución | `eventual` | `read_your_writes` | `strong` |
+|---|---|---|---|
+| `f2-rj14-leader`: cae el nodo que lidera s0, 10 s | Respondidas todas las que llegan a un gateway vivo | Igual, salvo el caso de abajo | 503 en los shards sin líder hasta 1,2–2,1 s; después, todas. En los demás shards, ninguna 503 |
+| `f2-rj14-two-nodes`: cae además un seguidor de s0 | Igual | Igual | Igual, hasta 1,2–2,3 s |
+| `f2-rj14-partition`: 2\|3, 15 s, por un gateway de la **minoría** | Respondidas (≤ 5 con 503, en el primer medio segundo) y **congeladas**: pasado 1 s, cada id devuelve siempre la misma versión | Solo al principio, mientras el token sea anterior al corte; pasados 4 s, **todas 503** | **Ninguna respondida** |
+| La misma, por un gateway de la **mayoría** | Respondidas (≤ 5 con 503, ídem) | Igual, salvo el caso de abajo | 503 en los shards cuyo líder quedó aislado hasta 1,5–2,3 s; después, todas |
+
+- **Un RYW puede quedarse sin respuesta toda la elección, aunque solo haya caído el líder.** Que una
+  escritura esté confirmada significa que está en el **log** de 3 réplicas, no que estén aplicándola: los
+  seguidores se enteran con el siguiente `AppendEntries`. Si el líder muere en ese hueco (~30 ms),
+  ningún superviviente llega al token, todos dicen `stale` y el gateway responde 503 hasta que el líder
+  nuevo confirma su no-op. Probabilidad ≈ 10 % por shard sin líder: lo normal son 0 o 1 shards por
+  ejecución. Es lo correcto: no puede servirlo, y lo dice.
+- **Gateways muertos:** cada lector prueba uno como mucho 4 veces en 10 s (enfriamiento de 1, 2, 4 s…).
+  Salen ≤ 32 lecturas sin respuesta por nivel y nodo caído (columna `other`), que no son del sistema.
+- **Versiones sin escritura confirmada que las explique** (`unmatched`): 0 por la minoría y en los shards
+  que conservan su líder. En los que lo pierden, ≤ 5 por shard: la escritura que estaba en vuelo al caer
+  el líder puede acabar aplicada con resultado desconocido para el cliente.
+- **La sonda cambia los parciales de las búsquedas en la partición.** El turno de réplicas es por shard y
+  por gateway, y un `get` también lo avanza, así que los shards dejan de ir a la par. En RJ-07 fueron 7,
+  todos con cobertura 0. Simulado con el coordinador real (20 repeticiones): sin sonda, 5–7, todos con
+  cobertura 0; con sonda, **5–8, de los que 3–6 con cobertura 0** y el resto con una parte de los
+  shards. En las dos ejecuciones con nodos caídos, 0 parciales, como en RJ-05.
+- **Elecciones:** una ronda por shard sin líder, como en RJ-05 y RJ-07. La sonda no cambia el failover.
+
+**Se refuta si** hay una sola violación; si un gateway de la minoría responde un `strong`, o un RYW
+pasados 4 s; si por la minoría cambia la versión de un id pasado 1 s; si tres o más shards de una misma
+ejecución se quedan sin RYW toda la elección (por azar, < 3 % con 7 shards sin líder); o si aparecen
+`unmatched` donde no se esperan. Lo resume `python -m experiments.rj_analysis reads`. *Base: los 503 y
+la `eventual` por la minoría, medidos (RJ-07); los parciales, simulados; lo demás, derivado.*
+
 ### P1 — un par de fallos por clase
 
 | Clase | Escrituras de vuelta en los shards sin líder | Resto |

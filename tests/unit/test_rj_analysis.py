@@ -224,3 +224,65 @@ def test_gateways_split_searches_and_hedges_by_gateway(tmp_path: Path) -> None:
     assert n1["during"]["searches"] == 2 and n1["during"]["partial"] == 1
     assert n1["during"]["over_g8_bound"] == 0 and n1["hedges_during"] == 0
     assert out["elections"] == {"raft.election_started": 0}  # before the fault: not counted
+
+
+def test_reads_during_a_partition_against_the_predictions(tmp_path: Path) -> None:
+    from experiments.runner_native import probe_ids
+
+    ids = probe_ids("t", 2, "demo")  # one id in shard 0 (its leader is cut off), one in shard 1
+
+    def get(shard: int, level: str, t: float, gateway: str, seq: int | None) -> dict[str, Any]:
+        outcome = "error" if seq is None else "ok"
+        extra = {"collection": "demo", "id": ids[shard], "consistency": level}
+        return op("get", t, gateway, outcome, result_summary={"seq": seq}, **extra)
+
+    d = make_run(
+        tmp_path,
+        [{"kind": "partition", "target": "n1,n2|n3,n4,n5"}],
+        reads_in_fault={
+            "window_s": 9.0,
+            "num_shards": 2,
+            "leaderless_shards": [0],
+            "cut_off_nodes": ["n1", "n2"],
+        },
+    )
+    ryw, dead = "read_your_writes", None
+    write_jsonl(
+        d / "client" / "history-reads-s0.jsonl",
+        [
+            get(0, "strong", T0 - 1, GW3, 5),  # before the fault
+            get(0, "strong", T0 + 0.5, GW3, dead),
+            get(0, ryw, T0 + 0.6, GW3, dead),  # no live replica reached the token...
+            get(0, ryw, T0 + 0.7, GW1, 5),  # ...but one cut off had it: not a client of GW3
+            get(0, "strong", T0 + 1.5, GW3, 6),
+            get(0, ryw, T0 + 1.6, GW3, 6),
+            get(1, "strong", T0 + 1, GW1, dead),
+            get(1, "eventual", T0 + 0.5, GW1, 7),  # still settling
+            get(1, "eventual", T0 + 2, GW1, 8),
+            get(1, "eventual", T0 + 6, GW1, 8),
+            get(0, "eventual", T0 + 2, GW1, 5),
+            get(0, "eventual", T0 + 6, GW1, 9),  # the minority must not move on
+            get(1, "strong", T0 + 9.5, GW1, 9),  # the heal has begun
+            op("search", T0 + 1, GW3, result_summary={"coverage": 0.0}),
+            op("search", T0 + 1, GW3, result_summary={"coverage": 0.5}),
+        ],
+    )
+    [r] = [rja.reads(rja.Run(d))]
+    assert r["leaderless"] == {
+        "s0": {
+            "strong_again_s": 1.55,
+            "ryw_asked_before": 1,
+            "ryw_answered_before": 0,
+            "ryw_blocked": True,
+        }
+    }
+    assert r["ryw_blocked_shards"] == 1
+    assert r["minority"] == {
+        "strong_answered": 0,
+        "ryw_answered": 1,
+        "ryw_last_answer_s": 0.75,
+        "ryw_answered_after_4s": 0,
+        "ids_read_after_1s": 2,
+        "ids_whose_version_changed_after_1s": 1,
+    }
+    assert r["searches_during"]["partial"] == 2 and r["searches_with_no_shard"] == 1
