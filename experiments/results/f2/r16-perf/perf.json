@@ -1,0 +1,232 @@
+{
+  "args": {
+    "vectors": 100000,
+    "batch": 400,
+    "idle_s": 10,
+    "writes_s": 30,
+    "searches_s": 30,
+    "replica_searches": 2000,
+    "mixed_s": 300,
+    "seed": 20261216,
+    "recovery_timeout_s": 300,
+    "keep_data": false
+  },
+  "config": {
+    "raft": {
+      "tick_ms": 50,
+      "heartbeat_ms": 100,
+      "election_timeout_ms": [
+        1000,
+        2000
+      ],
+      "rpc_timeout_ms": 500,
+      "max_entries_per_append": 256,
+      "max_uncommitted": 1000,
+      "pre_vote": true,
+      "check_quorum": true
+    },
+    "shards": 8,
+    "nodes": 5
+  },
+  "startup_s": 1.55,
+  "heartbeats_per_s": {
+    "cluster": 320,
+    "per_node_received": 64
+  },
+  "idle": {
+    "seconds": 10.0,
+    "node_cpu_pct": {
+      "n1": 11.2,
+      "n2": 10.4,
+      "n3": 10.2,
+      "n4": 10.2,
+      "n5": 10.5
+    },
+    "client_cpu_pct": 2.0,
+    "raft_events": {
+      "raft.pre_vote_started": 0,
+      "raft.election_started": 0,
+      "raft.leader_elected": 0,
+      "raft.stepped_down": 0,
+      "raft.peer_unreachable": 0,
+      "raft.peer_backlog": 0
+    }
+  },
+  "load": {
+    "seconds": 47.2,
+    "node_cpu_pct": {
+      "n1": 131.6,
+      "n2": 137.7,
+      "n3": 109.3,
+      "n4": 106.4,
+      "n5": 140.2
+    },
+    "client_cpu_pct": 9.0,
+    "raft_events": {
+      "raft.pre_vote_started": 132,
+      "raft.election_started": 0,
+      "raft.leader_elected": 0,
+      "raft.stepped_down": 0,
+      "raft.peer_unreachable": 3532,
+      "raft.peer_backlog": 2
+    },
+    "vectors": 100000,
+    "retries": 0,
+    "vectors_per_s": 2119,
+    "spurious": {
+      "elections_started": 0,
+      "term_changes": 0
+    }
+  },
+  "rss_mb_after_load": {
+    "n1": 307.2,
+    "n2": 396.2,
+    "n3": 347.8,
+    "n4": 308.3,
+    "n5": 350.5
+  },
+  "writes_8_clients": {
+    "count": 29511,
+    "p50_ms": 5.77,
+    "p95_ms": 21.76,
+    "p99_ms": 49.32,
+    "max_ms": 248.85,
+    "errors": 0,
+    "seconds": 30.0,
+    "node_cpu_pct": {
+      "n1": 111.1,
+      "n2": 81.8,
+      "n3": 82.5,
+      "n4": 82.4,
+      "n5": 95.4
+    },
+    "client_cpu_pct": 34.6,
+    "raft_events": {
+      "raft.pre_vote_started": 0,
+      "raft.election_started": 0,
+      "raft.leader_elected": 0,
+      "raft.stepped_down": 0,
+      "raft.peer_unreachable": 14,
+      "raft.peer_backlog": 0
+    },
+    "per_s": 984
+  },
+  "searches_16_clients": {
+    "count": 1587,
+    "p50_ms": 302.62,
+    "p95_ms": 311.52,
+    "p99_ms": 322.65,
+    "max_ms": 365.08,
+    "partial": 1584,
+    "seconds": 30.3,
+    "node_cpu_pct": {
+      "n1": 189.1,
+      "n2": 178.0,
+      "n3": 178.6,
+      "n4": 178.6,
+      "n5": 175.5
+    },
+    "client_cpu_pct": 51.9,
+    "raft_events": {
+      "raft.pre_vote_started": 0,
+      "raft.election_started": 0,
+      "raft.leader_elected": 0,
+      "raft.stepped_down": 0,
+      "raft.peer_unreachable": 0,
+      "raft.peer_backlog": 0
+    },
+    "per_s": 52
+  },
+  "replica_search": {
+    "inside_replica": {
+      "count": 2000,
+      "p50_ms": 8.63,
+      "p95_ms": 10.25,
+      "p99_ms": 11.37,
+      "max_ms": 12.99
+    },
+    "one_rpc": {
+      "count": 2000,
+      "p50_ms": 10.28,
+      "p95_ms": 11.82,
+      "p99_ms": 12.93,
+      "max_ms": 14.3
+    }
+  },
+  "mixed_16_clients": {
+    "search": {
+      "count": 11878,
+      "p50_ms": 302.52,
+      "p95_ms": 306.81,
+      "p99_ms": 312.95,
+      "max_ms": 361.38,
+      "partial": 11874
+    },
+    "write": {
+      "count": 2430,
+      "p50_ms": 437.44,
+      "p95_ms": 891.1,
+      "p99_ms": 1139.4,
+      "max_ms": 1506.07,
+      "errors": 0
+    },
+    "seconds": 300.4,
+    "node_cpu_pct": {
+      "n1": 179.6,
+      "n2": 173.0,
+      "n3": 172.9,
+      "n4": 171.5,
+      "n5": 170.7
+    },
+    "client_cpu_pct": 36.9,
+    "raft_events": {
+      "raft.pre_vote_started": 0,
+      "raft.election_started": 0,
+      "raft.leader_elected": 0,
+      "raft.stepped_down": 0,
+      "raft.peer_unreachable": 688,
+      "raft.peer_backlog": 0
+    },
+    "spurious": {
+      "elections_started": 0,
+      "term_changes": 0
+    }
+  },
+  "rss_mb_end": {
+    "n1": 615.7,
+    "n2": 644.0,
+    "n3": 632.9,
+    "n4": 604.0,
+    "n5": 635.2
+  },
+  "whole_run_spurious": {
+    "elections_started": 0,
+    "term_changes": 0
+  },
+  "recovery": {
+    "node": "n3",
+    "all_ready": true,
+    "restart_to_all_ready_s": 2.53,
+    "recovered_entries": 131949,
+    "load_from_disk_ms": 333.7,
+    "replica_ready_ms": {
+      "6": 227.7,
+      "5": 1339.6,
+      "0": 1618.9,
+      "1": 1768.7,
+      "4": 1660.2,
+      "2": 1774.6,
+      "3": 1742.3,
+      "7": 1759.0
+    },
+    "not_ready": [],
+    "raft_events": {
+      "raft.pre_vote_started": 1,
+      "raft.election_started": 1,
+      "raft.leader_elected": 1,
+      "raft.stepped_down": 0,
+      "raft.peer_unreachable": 5,
+      "raft.peer_backlog": 0
+    }
+  }
+}

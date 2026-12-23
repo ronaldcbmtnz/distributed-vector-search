@@ -673,9 +673,14 @@ class ShardReplica:
         if raft.role == "leader":
             caught_up = raft.noop_index > 0 and applied >= raft.noop_index
         elif raft.role == "follower" and raft.leader_id is not None:
+            # Caught up: applied what the leader had committed when first heard, and at least one
+            # entry of the leader's own term. The second part is what makes the first one mean
+            # something: a leader's commit index covers all that was confirmed before it only once
+            # an entry of its term is committed (its no-op). One that has just restarted announces
+            # 0, and without this a follower restarted with it was "ready" with an empty state.
             if self._ready_target is None:
                 self._ready_target = raft.known_commit
-            caught_up = applied >= self._ready_target
+            caught_up = applied >= self._ready_target and raft.log.term_at(applied) == raft.term
         else:
             caught_up = False
         if caught_up:
