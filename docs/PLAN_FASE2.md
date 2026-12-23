@@ -1442,7 +1442,7 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
     hacia otra réplica remota no puede volver antes de 320 ms). Resuelve la entrada (3) de RJ-04
     (`experiments/results/f2/rj12-netem-cluster/`; §Ensayos de `04_preparacion_defensa.md`).
 
-- [ ] **RJ-13** — **Cierre de la Fase 2:** `make check`, `make test-native`, contrato contra F1 y
+- [x] **RJ-13** — **Cierre de la Fase 2:** `make check`, `make test-native`, contrato contra F1 y
   F2, tag `v2-native`, `.sdd/README.md` al día. La Fase 3 (campaña completa, análisis de
   garantías, comparación Ray/nativo y defensa) se planifica aparte a partir de aquí: en
   [`PLAN_FASE3.md`](PLAN_FASE3.md).
@@ -1458,13 +1458,18 @@ En este orden. Cada una la hacen **juntos** (los dos presentes o en un PR de los
     `experiments/results/f2/f2-rj13-closure/linux-host/`): `make check` (793), `make test-native`
     (7/7), `make test-integration` de F1 (19), `make test-raft-long` (500 semillas) y el contrato
     sin cambios contra los 5 gateways nativos (8 pasan y 2 se saltan en cada uno).
-  - Repetido después de la revisión de la fase y de RJ-14 sobre `f5e569d` (810 tests, 7/7, 500 semillas, 19 de F1
-    y el contrato en los 5 gateways). La revisión previa a mover el tag encontró entonces la réplica «lista»
-    antes de tiempo (nota en R-10; `experiments/results/f2/restart-all/`): se arregló en
-    `src/dvs/native/replica.py` y se repitió toda la evidencia final.
-  - Falta: repetir estas comprobaciones sobre el commit de `main` con el arreglo y su evidencia, y mover
-    allí el tag `v2-native` (el primero, en `dfe4b49`, es anterior al arreglo). Los cambios de código de la
-    Fase 3 entran en `main` después de ese tag.
+  - Repetido sobre `f5e569d` después de la revisión de la fase y de RJ-14. La revisión previa a mover el tag
+    encontró entonces la réplica «lista» antes de tiempo (nota en R-10;
+    `experiments/results/f2/restart-all/`): se arregló en `src/dvs/native/replica.py` y se repitió toda la
+    evidencia final.
+  - **Sobre el código que se entrega** (`af9c9d4` de `main`, árbol limpio, con el arreglo y su evidencia):
+    `make check` (814), `make test-native` (7/7), `make test-raft-long` (500 semillas), `make
+    test-integration` de F1 (19) y el contrato sin cambios contra los 5 gateways nativos (8 pasan y 2 se
+    saltan en cada uno); `experiments/results/f2/f2-rj13-closure/v2-native/`. El contrato contra F1 sigue
+    valiendo: desde su última ejecución no cambió nada de lo que usa la Fase 1.
+  - Tag `v2-native` (anotado): en el commit de `main` que añade a `af9c9d4` esta evidencia, solo ficheros de
+    documentación y resultados. Sustituye a un primer tag en `dfe4b49`, anterior al arreglo, que se movió
+    antes de publicar la entrega. Los cambios de código de la Fase 3 entran en `main` después de este tag.
 
 ---
 
