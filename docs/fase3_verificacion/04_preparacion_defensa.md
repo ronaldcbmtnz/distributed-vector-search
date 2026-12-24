@@ -19,6 +19,18 @@
 | Comparar una arquitectura alternativa | A frente a B frente a C de D05; leaderless; gossip | intro D05 |
 | Explicar una sugerencia de IA aceptada o rechazada | Lista de casos concretos (abajo) | este archivo |
 
+## Comportamientos poco obvios que hay que saber explicar
+
+Salieron al cerrar la Fase 2, y los cuatro se pueden preguntar delante de una traza. Líneas del tag
+`v2-native`; `replica.py` y `raft/` cuelgan de `src/dvs/native/`.
+
+| Qué se ve | Por qué pasa | Dónde está | Evidencia |
+|---|---|---|---|
+| Una réplica reiniciada ya aplicó el índice confirmado que anuncia el líder, y **aún no está lista** | Un líder que también acaba de arrancar no sabe qué hay confirmado hasta que compromete la no-op de su término; mientras, anuncia 0. La réplica espera además a haber aplicado una entrada de ese término. Sin eso servía `eventual` **vacío y sin marcar** | `replica.py:667-687` | [`restart-all`](../../experiments/results/f2/restart-all/README.md): 17 respuestas incompletas sin marcar → 0; `test_when_every_replica_restarts_none_is_ready_with_an_empty_state` |
+| Cae solo el líder, y un `read_your_writes` con un token válido da **503 toda la elección** | «Confirmada» quiere decir en el **log** de 3 réplicas, no aplicada: los seguidores se enteran del commit con el mensaje siguiente. Si el líder muere en ese hueco, ningún vivo puede demostrar que la tiene, y lo dice (`stale`). El líder nuevo la confirma con su no-op y todo vuelve | `replica.py:470-473` | [`rj14-reads`](../../experiments/results/f2/rj14-reads/README.md): un shard en cada una de las tres ejecuciones |
+| Con dos nodos caídos, un shard tarda **2,7 s** y los demás, 1,5 s o menos | Voto dividido. Quedan 3 de 5 y hacen falta los 3 votos: dos candidatos casi simultáneos se votan a sí mismos y hay otra ronda. Los plazos aleatorios lo hacen raro (~1,5 % por shard), no imposible. La seguridad no cambia: un voto por término | `raft/node.py:350-352` | [`rj05-07-summary`](../../experiments/results/f2/rj05-07-summary/README.md): 1 de 66 shards |
+| Con dos nodos **congelados**, Raft elige en ~1 s, pero el cliente tarda hasta **7,8 s** | Lo congelado no rechaza la conexión: solo se descarta cuando vence un plazo (2,5 s en la sonda), y pueden tocar tres seguidos. Con un `docker kill` la conexión se rechaza al momento | Plazos en `deploy/native/config.native.yaml`; la espera la paga el cliente | [`review-final`](../../experiments/results/f2/review-final/README.md), pausa de dos nodos |
+
 ## Sugerencias de IA aceptadas / rechazadas (registro)
 
 | Fecha | Sugerencia | ¿Aceptada? | Por qué / cómo se verificó |
@@ -47,6 +59,12 @@
 | 2026-12-17 | RJ-04: pasar a S = 4 porque dio más búsquedas/s con 2 clientes | ❌ | Con 4 clientes S = 8 da más; la diferencia cambia de lado y es del orden del ruido de una ejecución. S = 16 sí es peor en todo |
 | 2026-12-17 | Miles de `raft.append_rejected` en un clúster sano: ¿vuelve el cruce de nodos de las IP? | ❌ | Todos en la carga por lotes de 100 000 vectores (ninguno en 10 min de escrituras sostenidas), ya en la evidencia de RJ-06; los rechazos son de lotes enviados de forma optimista que llegan después del siguiente. Sin efecto en las garantías; mejora de flujo para la Fase 3 |
 | 2026-12-16 | Un test del SDK (J-12) fallaba a ratos: ¿fallo del failover? | ❌ (era el test) | Reproducido en el árbol limpio (2 de 3). El test confundía "registrada después de la caída" con "iniciada después"; corregido con el `t_inv_mono` de la historia, 6 de 6 en verde |
+| 2026-12-23 | Los «0 violaciones» del Compose no prueban G6 ni G7 bajo fallos: el checker no había recibido ningún RYW y las `strong` respondidas eran todas finales. Añadir una sonda de lecturas en los tres niveles, y que la ejecución diga si algún nivel se quedó sin respuestas | ✅ | Comprobado antes en el bloque `reads` de cada `run.json`. Resultado (RJ-14): 2 653 lecturas respondidas con el fallo activo, 0 violaciones, con la predicción escrita antes; un test comprueba que una lectura atrasada haría fallar al checker |
+| 2026-12-23 | Al intentar romper la frase del informe «una réplica que vuelve no sirve datos incompletos»: exigir también una entrada aplicada del término del líder | ✅ | Reproducido en memoria y en el Compose antes de tocar nada: 17 respuestas incompletas sin marcar y 96 de 120 réplicas listas antes de tiempo; después, 0 y 0. Las 810 pruebas de entonces pasaban con el error; dos tests nuevos fallan sin el arreglo. Se repitió toda la evidencia final |
+| 2026-12-23 | Repartir el turno de réplicas entre shards para quitar los 7 parciales de cada partición (lo decía el plan de la Fase 3) | ❌ | Simulado con el coordinador real: se pierden las mismas 32 lecturas de shard, repartidas en 20 búsquedas parciales en vez de 4. Se corrigieron el plan y el informe |
+| 2026-12-23 | Dar un RYW por bloqueado hasta que el shard vuelve a servir `strong` | ❌ | La métrica no medía lo que decía la predicción (bloqueado hasta que hay líder nuevo). Se cambió la métrica, no la predicción, y se declaró en el registro |
+| 2026-12-24 | Predicciones de failover de 1,2–2,3 s, de un modelo sin contrastar | ❌ (corregidas antes de ejecutar) | Dos ejecuciones ya medidas caían por debajo (1,10 y 1,14 s). El modelo no contaba con el retraso con que el inyector fecha el fallo ni con que la sonda prueba varios gateways; corregido, se queda a ~0,1 s de lo medido |
+| 2026-12-24 | «El canal gRPC hacia un nodo congelado se cierra al segundo», leído en los `UNAVAILABLE` de los logs de la pausa | ❌ | Refutada congelando un proceso con `SIGSTOP`: un canal ya abierto no se cierra en 8 s y cada llamada agota su plazo; los `UNAVAILABLE` eran de canales recién creados. Cambió la predicción del fallo gris |
 
 ## Ensayos
 

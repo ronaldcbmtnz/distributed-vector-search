@@ -27,5 +27,5 @@
 - [ ] Los IDs de escenario siguen el vocabulario del curso (F0–F21) cuando aplican.
 - [ ] Los escenarios no aplicables están justificados (no se inventan componentes para poder
   ejecutarlos).
-- [ ] Todo se reproduce con `make exp SCENARIO=<id>` desde cero.
+- [ ] Todo se reproduce desde cero con `make exp-native SCENARIO=<ID>` (`make exp` es el de la Fase 1).
 - [ ] `ai_use.yaml` está actualizado.
