@@ -31,7 +31,7 @@
 
 | ID | Aplica | Escenario / justificación |
 |---|---|---|
-| F6 | Sí | Partición simétrica de aplicación (gateways que ven réplicas distintas) |
+| F6 | Sí | Partición en la que ningún lado es especial. Con 5 nodos no hay dos mitades iguales: el equivalente es `n1,n2\|n3\|n4,n5`, donde nadie tiene mayoría (F6b); `n1\|n2\|n3,n4,n5` es el caso intermedio (F6a) |
 | F10 | Sí | Descubrimiento obsoleto: gateway con caché de líder vieja → `not_leader` + pista |
 | F11 | Sí | Lectura de réplica atrasada: `eventual` frente a `read_your_writes` frente a `strong` |
 | F12 | Sí | Escrituras concurrentes conflictivas sobre el mismo id: el orden del líder decide |
@@ -53,6 +53,7 @@
 | P6 | **`kill -9` durante una carga masiva** | Qué estado queda, quién lo recupera, nada confirmado se pierde |
 | P7 | **Reinicio de una réplica en mitad de una votación** | No vota dos veces en el mismo término (votos persistidos) |
 | P8 | **Detector bajo retraso** | Latencia de detección y número de falsas sospechas o elecciones espurias |
+| P9 | **Reinicio simultáneo** de los 5 nodos, y de 2, bajo búsquedas | Una réplica que vuelve no sirve hasta ponerse al día: si falta algo, la respuesta lo dice (G8) |
 
 ### P7 — por qué se cubre con tests y no con un experimento
 
