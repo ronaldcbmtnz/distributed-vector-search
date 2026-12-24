@@ -142,6 +142,8 @@ async def read_one_shard[R: _ReadResult](
             if not done:
                 if loop.time() >= deadline:
                     break
+                if not can_hedge:  # woke a little before the deadline: a coarse clock fires
+                    continue  # timers early (15.6 ms on Windows); never a second hedge
                 for rid in running.values():  # slow: suspicion only changes routing
                     router.suspicion.suspect(rid)
                 if launch_next():

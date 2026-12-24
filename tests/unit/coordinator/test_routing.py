@@ -33,6 +33,22 @@ def test_eventual_rotates_round_robin() -> None:
     assert sorted(router.read_order(INFO, "read_your_writes")) == list(INFO.replicas)
 
 
+def test_the_shards_of_one_search_start_on_different_nodes() -> None:
+    """Phase 2: every node holds a replica of every shard, all listed in the same node order.
+    With turns in step, the 8 shards of a search went to one node, which served them in a row."""
+    router = ReplicaRouter(SuspicionTracker(1.0))
+    nodes = ("n1", "n2", "n3", "n4", "n5")
+    shards = [ShardInfo(s, f"s{s}/n1", tuple(f"s{s}/{n}" for n in nodes)) for s in range(8)]
+    seen: dict[int, set[str]] = {s: set() for s in range(8)}
+    for _ in range(5):  # five searches in a row
+        firsts = [router.read_order(info, "eventual")[0].split("/")[1] for info in shards]
+        assert set(firsts) == set(nodes)  # 8 shards spread over the 5 nodes
+        assert max(firsts.count(n) for n in nodes) == 2
+        for shard, node in enumerate(firsts):
+            seen[shard].add(node)
+    assert all(s == set(nodes) for s in seen.values())  # each shard still turns over all 5
+
+
 def test_suspects_go_last_until_ttl_expires() -> None:
     clock = FakeClock()
     sus = SuspicionTracker(2.0, clock)

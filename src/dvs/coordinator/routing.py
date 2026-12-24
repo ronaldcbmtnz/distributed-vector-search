@@ -55,7 +55,11 @@ class ReplicaRouter:
             return [info.primary]
         counter = self._rr.setdefault(info.shard, itertools.count())
         n = len(info.replicas)
-        start = next(counter) % n if n else 0
+        # Each shard's turn starts at a different replica (J3-08). In phase 2 every shard lists
+        # its replicas in the same node order, so turns in step sent all the shards of a search
+        # to one node, whose storage process serves them one after another. It does not save
+        # reads in a partition: the same ones are lost, spread over more searches.
+        start = (next(counter) + info.shard) % n if n else 0
         rotated = list(info.replicas[start:]) + list(info.replicas[:start])
         healthy = [r for r in rotated if not self.suspicion.is_suspect(r)]
         suspect = [r for r in rotated if self.suspicion.is_suspect(r)]
