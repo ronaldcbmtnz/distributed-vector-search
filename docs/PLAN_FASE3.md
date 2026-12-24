@@ -226,6 +226,10 @@ Se hacen solo si la medida las justifica, con antes y después del mismo escenar
   - Lo que sí los elimina en esa simulación es un **segundo *hedge*** (0 parciales con y sin reparto):
     con dos nodos caídos, la tercera réplica siempre está viva. Coste: más carga por encima de la
     capacidad (F17). Queda **por decidir**, junto con R3-09.
+  - Preparado (2026-12-24): el cambio en `read_order` con sus tests; la predicción y el criterio para
+    adoptarlo, en `experiments/results/f3/j3-08-read-order/record.md`; y la orden de la medida,
+    `experiments/j3_08_read_order.sh before|after`, que repite el "antes" (`v2-native`) el mismo día.
+    Falta: las dos tandas en Linux y la decisión.
 - [ ] **R3-09** — **Presupuesto de *hedges*** (F17): solo si el escenario 8 muestra que el *hedge*
   reduce el trabajo útil por encima de la capacidad.
 - [ ] **R3-10** — Control de flujo de `AppendEntries` por seguidor tras un rechazo (P6). Es lo

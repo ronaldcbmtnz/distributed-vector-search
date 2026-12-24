@@ -2,15 +2,17 @@
 
 import asyncio
 import logging
+from typing import Any
 
 import numpy as np
 import pytest
 
+from dvs.coordinator import scatter_gather
 from dvs.coordinator.routing import ReplicaRouter, SuspicionTracker
 from dvs.coordinator.scatter_gather import ScatterGather
 from dvs.coordinator.types import SearchRequest
 from dvs.core.errors import Unavailable
-from dvs.core.model import Consistency, Hit
+from dvs.core.model import Consistency, Hit, ShardInfo, ShardMap
 
 from .fakes import FakeTransport, build_map
 
@@ -90,10 +92,10 @@ async def test_unreachable_replica_fails_over() -> None:
 
 
 async def test_unserved_replica_fails_over() -> None:
-    t, sg = setup()
-    t.r("s2/r0").mode = "unserved"
+    t, sg = setup()  # shard 2's turn starts at its replica 2, then r0
+    t.r("s2/r2").mode = "unserved"
     resp = await sg.search(t.smap, req())
-    assert resp.shards[2].replica == "s2/r1"
+    assert resp.shards[2].replica == "s2/r0"
 
 
 async def test_whole_shard_down_gives_marked_partial_quickly() -> None:
@@ -120,7 +122,59 @@ async def test_answer_within_deadline_when_a_shard_hangs() -> None:
     elapsed = loop.time() - start
     assert DEADLINE * 0.9 <= elapsed <= DEADLINE + 0.1
     assert resp.partial and resp.missing == ((2, "unreachable"),)
-    assert set(t.cancelled) >= {"s2/r0", "s2/r1"}  # lo pendiente se cancela
+    assert set(t.cancelled) >= {"s2/r2", "s2/r0"}  # se cancela lo pendiente: intento y hedge
+
+
+async def test_a_wait_that_ends_early_never_launches_a_second_hedge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A coarse clock fires timers early (up to 15.6 ms on Windows), so the wait for the deadline
+    can end with nothing done just before it. That is no reason for a third attempt: one hedge
+    per shard, whatever the clock."""
+
+    class EarlyWake:  # asyncio, but a shard's wait for the deadline ends 60 ms before it
+        def __getattr__(self, name: str) -> Any:
+            return getattr(asyncio, name)
+
+        @staticmethod
+        async def wait(fs: Any, *, timeout: Any = None, return_when: Any = None) -> Any:
+            if return_when == asyncio.FIRST_COMPLETED and timeout and timeout > 0.1:
+                timeout -= 0.06  # several ticks of any clock: the deadline is clearly ahead
+            return await asyncio.wait(
+                fs, timeout=timeout, return_when=return_when or asyncio.ALL_COMPLETED
+            )
+
+    monkeypatch.setattr(scatter_gather, "asyncio", EarlyWake())
+    t, sg = setup()  # shard 0's turn starts at its replica 0, then r1, then r2
+    for rid in ("s0/r0", "s0/r1"):
+        t.r(rid).mode = "hang"
+    resp = await sg.search(t.smap, req())
+    assert resp.missing == ((0, "unreachable"),) and resp.hedges == 1
+    assert "s0/r2" not in t.calls_to("search")
+
+
+async def test_two_nodes_cut_off_never_leave_a_search_without_any_shard() -> None:
+    """J3-08: in phase 2 every shard lists its replicas in the same node order. With the turns in
+    step, all the shards of a search started on one node and hedged to the next one, so with
+    those two nodes cut off (2|3 partition) the search came back with coverage 0. Spread turns
+    lose only the shards that start on the first of the two: 1 or 2 of 8, whatever the turn. The
+    reads lost are the same, over more searches: this fixes the size of the side effect."""
+    nodes = ("n1", "n2", "n3", "n4", "n5")
+    smap = ShardMap(
+        1, tuple(ShardInfo(s, f"s{s}/n1", tuple(f"s{s}/{n}" for n in nodes)) for s in range(8))
+    )
+    for turn in range(len(nodes)):  # every position the turns can be in
+        t = FakeTransport(smap)
+        for rep in t.replicas.values():
+            rep.hits = _hits(rep.shard)
+            if rep.replica_id.endswith(("/n1", "/n2")):
+                rep.mode = "hang"  # iptables DROP: no answer, only the global deadline
+        sg = ScatterGather(t, ReplicaRouter(SuspicionTracker(5.0)), ATTEMPT)
+        for info in smap.shards:
+            for _ in range(turn):
+                sg.router.read_order(info, "eventual")
+        resp = await sg.search(smap, req(deadline=0.15))
+        assert resp.partial and resp.coverage >= 6 / 8, (turn, resp.missing)
 
 
 async def test_allow_partial_false_raises_unavailable() -> None:
@@ -133,8 +187,7 @@ async def test_allow_partial_false_raises_unavailable() -> None:
 
 
 async def test_read_your_writes_redirects_stale_backup_to_primary() -> None:
-    t, sg = setup()
-    sg.router.read_order(t.smap.shard(1), "eventual")  # avanza el round-robin: empieza por r1
+    t, sg = setup()  # el turno del shard 1 empieza en su réplica 1, el backup r1
     t.r("s1/r1").applied_seq = 5  # backup atrasado respecto al token
     t.r("s1/r0").applied_seq = 12
     resp = await sg.search(t.smap, req("read_your_writes", tokens={1: 12}))
@@ -148,8 +201,7 @@ async def test_search_events_carry_the_query_id_and_a_per_shard_summary(
 ) -> None:
     """A8 (RJ-08): the gateway half of a search's trace, joinable by `query_id`."""
     caplog.set_level(logging.INFO, logger="dvs.coordinator")
-    t, sg = setup()
-    sg.router.read_order(t.smap.shard(1), "eventual")  # starts at the backup r1
+    t, sg = setup()  # shard 1's turn starts at its replica 1, the backup r1
     t.r("s1/r1").applied_seq = 5
     t.r("s1/r0").applied_seq = 12
     await sg.search(t.smap, req("read_your_writes", tokens={1: 12}))
