@@ -208,6 +208,50 @@ def test_roles_are_resolved_from_the_admin_status(controller: NativeFaultControl
         controller.plan([parse_fault("node-kill:leader:s7")])
 
 
+def led_by(*leaders: str, unready: str | None = None) -> dict[str, Any]:
+    """An admin status in which shard i is led by leaders[i]."""
+    return {
+        "replicas": [
+            {
+                "replica_id": f"s{shard}/{node}",
+                "node_id": node,
+                "shard": shard,
+                "role": "leader" if node == leader else "follower",
+                "ready": node != unready,
+            }
+            for shard, leader in enumerate(leaders)
+            for node in fn.NODES
+        ]
+    }
+
+
+def test_the_node_that_leads_the_most_and_the_ones_that_lead_nothing(
+    controller: NativeFaultController,
+) -> None:
+    status = led_by("n4", "n2", "n4", "n2", "n4")
+    assert controller.resolve_node("leader:most", status) == "n4"
+    assert controller.resolve_node("idle:1", status) == "n1"
+    assert controller.resolve_node("idle:2", status) == "n3"
+    assert controller.resolve_node("leader:most", led_by("n3", "n2")) == "n2"  # tie: lowest id
+    # a node that is still catching up is not a healthy target
+    assert controller.resolve_node("idle:1", led_by("n4", "n2", unready="n1")) == "n3"
+    assert controller.resolve_node("leader:most", led_by("n4", "n4", "n2", unready="n4")) == "n2"
+    with pytest.raises(FaultError, match="only 3 ready nodes lead nothing"):
+        controller.resolve_node("idle:4", status)
+    for bad in ("idle:0", "idle:", "idle:s1", "follower:most", "most"):
+        with pytest.raises(FaultError, match="bad node"):
+            controller.resolve_node(bad, status)
+
+
+def test_two_roles_of_one_plan_never_fall_on_the_same_node(
+    controller: NativeFaultController, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(controller, "admin_status", lambda: led_by("n4", "n2", "n4", "n2", "n4"))
+    faults = ["node-kill:leader:most", "proc-kill:idle:1/storage"]
+    planned = controller.plan([parse_fault(f) for f in faults])
+    assert [str(f) for f in planned] == ["node-kill:n4", "proc-kill:n1/storage"]
+
+
 @pytest.mark.parametrize(
     ("faults", "failed"),
     [

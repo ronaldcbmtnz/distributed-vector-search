@@ -3,9 +3,10 @@
     python -m experiments.archive runs/f1-e2-base [runs/...] [--dest experiments/results/f1]
 
 Kept as plain files: run.json, report.md, fault_windows.json, faults.jsonl, status/metrics/health
-snapshots and client/timeline.csv. Compressed: client/latencies.csv (.gz), and the server logs and
-SDK histories (one .tar.gz each). The dataset is left out: the runner regenerates it from the seed
-recorded in run.json.
+snapshots, the reads through the minority (partition_probe*.json), the configuration of the run
+(config.native.yaml) and client/timeline.csv. Compressed: client/latencies.csv (.gz), and the
+server logs and SDK histories (one .tar.gz each). The dataset is left out: the runner regenerates
+it from the seed recorded in run.json.
 """
 
 from __future__ import annotations
@@ -24,9 +25,11 @@ PLAIN = (
     "faults.jsonl",
     "health_before.json",
     "status_before.json",
+    "status_at_fault.json",
     "status_after.json",
     "metrics_before.json",
     "metrics_after.json",
+    "config.native.yaml",
     "client/timeline.csv",
 )
 
@@ -39,16 +42,17 @@ def _tar(dest: Path, files: list[Path], base: Path) -> None:
             tar.add(path, arcname=str(path.relative_to(base)))
 
 
-def archive_run(run_dir: Path, dest_root: Path) -> Path:
+def archive_run(run_dir: Path, dest_root: Path, name: str | None = None) -> Path:
+    """Copy the run to `dest_root/<name>` (default: the run id), replacing what was there."""
     if not (run_dir / "run.json").exists():
         raise FileNotFoundError(f"not a finished run directory: {run_dir}")
-    dest = dest_root / run_dir.name
+    dest = dest_root / (name or run_dir.name)
     if dest.exists():
         shutil.rmtree(dest)
     (dest / "client").mkdir(parents=True)
-    for name in PLAIN:
-        if (run_dir / name).exists():
-            shutil.copy2(run_dir / name, dest / name)
+    for plain in (*PLAIN, *(p.name for p in run_dir.glob("partition_probe*.json"))):
+        if (run_dir / plain).exists():
+            shutil.copy2(run_dir / plain, dest / plain)
     latencies = run_dir / "client" / "latencies.csv"
     if latencies.exists():
         with (

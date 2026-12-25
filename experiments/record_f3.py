@@ -1,0 +1,304 @@
+"""The record of a phase 3 run: record.md, with the 10 fields of the methodology (agreement B3).
+
+From the catalog: scenario, workload, claim and prediction. From the run: configuration, trigger
+and evidence, with the numbers that every record reports (agreement B4). By hand, when the run is
+reviewed: result, conclusion and uncertainty. `pending_fields` finds what is still to be written; a
+unit test fails while archived evidence has a record with one (tests/unit/test_record_f3.py).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Iterable, Mapping
+from pathlib import Path
+from typing import Any
+
+from experiments.analysis import load_histories, percentile, read_latencies
+from experiments.catalog_f3 import Scenario
+from experiments.rj_analysis import _gateway_node
+
+FIELDS = (
+    "Escenario",
+    "Workload",
+    "Afirmación",
+    "Predicción",
+    "Configuración",
+    "Disparo",
+    "Evidencia",
+    "Resultado",
+    "Conclusión",
+    "Incertidumbre",
+)
+PENDING = "Pendiente."
+NONE = "—"
+HEADING = re.compile(r"^## (\d+)\. (.+?)\s*$", re.MULTILINE)
+
+
+def num(value: Any, digits: int = 1) -> str:
+    """A number as the documents write it (decimal comma), or a dash if it is unknown."""
+    if value is None or isinstance(value, bool):
+        return NONE
+    if isinstance(value, float):
+        return f"{value:.{digits}f}".replace(".", ",")
+    return str(value)
+
+
+def _json(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return data if isinstance(data, dict) else {}
+
+
+# ───────────────────────────── numbers (B4) ─────────────────────────────
+
+
+def replication_lag(status: Mapping[str, Any]) -> int | None:
+    """The furthest a ready replica was behind the commit of its leader, in entries."""
+    replicas = (status.get("body") or status).get("replicas") or []
+    commit = {r["shard"]: r["commit_seq"] for r in replicas if r.get("role") == "leader"}
+    lags = [
+        commit[r["shard"]] - r["applied_seq"]
+        for r in replicas
+        if r.get("ready") and r.get("shard") in commit and "applied_seq" in r
+    ]
+    return max((max(0, lag) for lag in lags), default=None)
+
+
+def _latency(values: Iterable[float]) -> dict[str, float | None]:
+    data = list(values)
+    return {f"p{p}": percentile(data, p) for p in (50, 95, 99)}
+
+
+def numbers(run_dir: Path, run: Mapping[str, Any]) -> dict[str, Any]:
+    """What a runner_native run measured, seen by its clients."""
+    path = run_dir / "client" / "latencies.csv"
+    rows = read_latencies(path) if path.exists() else []
+    searches = [r for r in rows if r["op"] == "search"]
+    writes = [r for r in rows if r["op"] != "search"]
+    span = max((r["t_resp"] for r in rows), default=0.0) - min(
+        (r["t_inv"] for r in rows), default=0
+    )
+    ok = [r for r in rows if not r["status"].startswith("error:")]
+    by_gateway: dict[str, list[float]] = {}
+    for h in load_histories(run_dir / "client"):
+        probe = "-minority-" in str(h.get("client_id"))
+        if h.get("op") == "search" and h.get("outcome") == "ok" and not probe:
+            took = 1000 * (h["t_resp_mono"] - h["t_inv_mono"])
+            by_gateway.setdefault(_gateway_node(h.get("gateway")), []).append(took)
+    replicas = (_json(run_dir / "status_before.json").get("body") or {}).get("replicas") or []
+    shards = {r["shard"] for r in replicas}
+    lags = [replication_lag(_json(run_dir / f"status_{m}.json")) for m in ("at_fault", "after")]
+    return {
+        "seconds": round(span, 1) if rows else None,
+        "per_second": len(ok) / span if span > 0 else None,
+        "searches_per_second": sum(r["op"] == "search" for r in ok) / span if span > 0 else None,
+        "searches": len(searches),
+        "writes": len(writes),
+        "errors": len(rows) - len(ok),
+        "partial": sum(r["partial"] is True for r in searches),
+        "search": _latency(r["latency_ms"] for r in searches),
+        "write": _latency(r["latency_ms"] for r in writes),
+        "by_gateway": {n: _latency(v) for n, v in sorted(by_gateway.items())},
+        "shards": len(shards) or None,
+        "replication_factor": len(replicas) // len(shards) if shards else None,
+        "max_lag": max((lag for lag in lags if lag is not None), default=None),
+        "failover_s": (run.get("failover") or {}).get("max_failover_s"),
+        "ready_s": (run.get("ready_after_recovery") or {}).get("seconds"),
+        "recall": run.get("recall_at_k"),
+    }
+
+
+def _runner_table(run_dir: Path, run: Mapping[str, Any]) -> list[str]:
+    n = numbers(run_dir, run)
+    share = 100 * n["partial"] / n["searches"] if n["searches"] else None
+    deadline, check = run.get("deadline_check") or {}, run.get("history_check") or {}
+    lost = (run.get("durability_check") or {}).get("lost")
+
+    def three(stats: Mapping[str, float | None]) -> str:
+        return " / ".join(num(stats[p]) for p in ("p50", "p95", "p99")) + " ms"
+
+    return [
+        "| Medida | Valor |",
+        "|---|---|",
+        f"| Operaciones con éxito por segundo | {num(n['per_second'])} "
+        f"({num(n['searches_per_second'])} búsquedas/s) durante {num(n['seconds'])} s |",
+        f"| Búsquedas / escrituras / errores | {n['searches']} / {n['writes']} / {n['errors']} |",
+        f"| Parciales | {n['partial']} ({num(share, 2)} %) |",
+        f"| Recall@{run.get('k')} | {num(n['recall'], 3)} |",
+        f"| Búsqueda, p50 / p95 / p99 | {three(n['search'])} |",
+        *(
+            f"| Búsqueda por el gateway de {node}, p50 / p95 / p99 | {three(stats)} |"
+            for node, stats in n["by_gateway"].items()
+        ),
+        f"| Escritura, p50 / p95 / p99 | {three(n['write'])} |",
+        f"| Búsquedas fuera de plazo (G8) | {num(deadline.get('violations'))} |",
+        f"| Retraso de replicación, el mayor visto | {num(n['max_lag'])} entradas |",
+        f"| Failover, el shard más lento (s) | {num(n['failover_s'], 2)} |",
+        f"| Réplicas listas tras recuperar (s) | {num(n['ready_s'], 2)} |",
+        f"| Elecciones | {num(run.get('elections_from_status'))} |",
+        f"| Violaciones del checker / escrituras perdidas | {num(check.get('total_violations'))} / "
+        f"{num(lost)} |",
+    ]
+
+
+def _restart_table(run: Mapping[str, Any]) -> list[str]:
+    replicas = run.get("replicas") or {}
+    restarted, early = replicas.get("replicas_restarted"), replicas.get("ready_too_early")
+    return [
+        "| Medida | Valor |",
+        "|---|---|",
+        f"| Rondas | {len(run.get('rounds') or [])} |",
+        f"| Respuestas | {sum(r.get('answers', 0) for r in run.get('rounds') or [])} |",
+        f"| Respuestas incompletas sin marcar | {num(run.get('unmarked_incomplete'))} |",
+        f"| Réplicas reiniciadas / listas antes de tiempo | {num(restarted)} / {num(early)} |",
+    ]
+
+
+# ───────────────────────────── the record ─────────────────────────────
+
+
+def _bullets(items: Iterable[str]) -> str:
+    return "\n".join(f"- {item}" for item in items)
+
+
+def _configuration(s: Scenario, run_dir: Path, run: Mapping[str, Any]) -> str:
+    campaign = run.get("campaign") or {}
+    replicas = (_json(run_dir / "status_before.json").get("body") or {}).get("replicas") or []
+    shards = len({r["shard"] for r in replicas})
+    changes = ", ".join(f"`{k}` = {v}" for k, v in s.config.items())
+    items = [
+        f"Código: `{run.get('git_commit')}`.",
+        f"Datos: {run.get('vectors')} vectores"
+        + (f" de {run['dim']} dimensiones, semilla {run.get('seed')}." if "dim" in run else "."),
+    ]
+    if shards:
+        items.append(f"Clúster: 5 nodos, S = {shards}, RF = {len(replicas) // shards}.")
+    if "clients" in run:
+        items.append(
+            f"Carga: {run['clients']} clientes, k = {run.get('k')}, "
+            f"{run.get('max_retries')} reintentos del SDK."
+        )
+    items += [
+        "`config.native.yaml`: "
+        + (f"la desplegada con {changes}." if changes else "la desplegada, sin cambios."),
+        f"Imagen: `{campaign.get('dockerfile')}`.",
+    ]
+    return _bullets(items)
+
+
+def _trigger(s: Scenario, run: Mapping[str, Any]) -> str:
+    campaign = run.get("campaign") or {}
+    items = [
+        f"Orden: `make exp-native SCENARIO={s.name}`, que ejecuta "
+        f"`{' '.join(campaign.get('command') or [])}` sobre un clúster nuevo y vacío.",
+        f"Empezó el {run.get('started_at')} y terminó el {run.get('finished_at')}.",
+    ]
+    if s.faults:
+        applied = run.get("faults_applied") or []
+        windows = run.get("fault_windows") or {}
+        items += [
+            "Fallos pedidos: " + ", ".join(f"`{f}`" for f in s.faults) + ".",
+            "Aplicados como: "
+            + (", ".join(f"`{f}`" for f in applied) or NONE)
+            + f", a los {num(windows.get('fault_applied_s'), 2)} s de carga; recuperados a los "
+            f"{num(windows.get('fault_recovered_s'), 2)} s.",
+        ]
+    else:
+        items.append("Sin fallos inyectados.")
+    if int(campaign.get("clusters_tried") or 1) > 1:
+        items.append(
+            f"Se levantaron {campaign['clusters_tried']} clústeres hasta tener uno con los nodos "
+            "sin liderazgo que piden los fallos."
+        )
+    return _bullets(items)
+
+
+def _evidence(run_dir: Path, run: Mapping[str, Any]) -> str:
+    host, campaign = run.get("host") or {}, run.get("campaign") or {}
+    early = run.get("ready_too_early") or {}
+    restart = "rounds" in run
+    table = _restart_table(run) if restart else _runner_table(run_dir, run)
+    items = ["Ficheros, en esta carpeta: `run.json`, `report.md`, historias del SDK y logs."]
+    if restart:
+        items = ["Ficheros, en esta carpeta: `run.json` y los logs."]
+    elif early:
+        items.append(
+            f"Réplicas reiniciadas: {early.get('replicas_restarted')}; listas antes de aplicar su "
+            f"propio log: {early.get('ready_too_early')}."
+        )
+    reads = run.get("reads_in_fault")
+    if reads:
+        answered = {level: n["answered"] for level, n in (reads.get("all") or {}).items()}
+        items.append(
+            "Lecturas respondidas durante el fallo: "
+            + ", ".join(f"{n} `{level}`" for level, n in answered.items())
+            + f"; todos los niveles donde importa: {'sí' if reads.get('checked') else 'NO'}."
+        )
+    rate, warned = host.get("acpi_interrupts_per_s"), host.get("kernel_warnings")
+    if rate is None and warned is None:
+        items.append("Anfitrión: esta máquina no informa de interrupciones ACPI ni del kernel.")
+    else:
+        items.append(
+            f"Anfitrión: {num(rate, 2)} interrupciones ACPI por segundo; avisos del kernel: "
+            f"{num(warned)}."
+        )
+    for key, title in (("broken", "**Garantía incumplida**"), ("review", "**Revisar**")):
+        items += [f"{title}: {text}" for text in campaign.get(key) or []]
+    return _bullets(items) + "\n\n" + "\n".join(table)
+
+
+def render(s: Scenario, run_dir: Path, run: Mapping[str, Any]) -> str:
+    fixed = (run.get("campaign") or {}).get("prediction") or {}
+    when = (
+        f"Fijada en el commit `{str(fixed['commit'])[:10]}` ({fixed['date']}), antes de ejecutar."
+        if fixed
+        else "**Ensayo: la predicción no estaba commiteada. No vale como evidencia.**"
+    )
+    t = s.texts
+    bodies = (
+        f"{t['title']} ({', '.join(s.course)}; línea {t['line']}).",
+        t["workload"],
+        t["claim"],
+        f"{t['prediction']}\n\n**Se refuta si** {t['refuted_if']}\n\n"
+        f"Escrita por {t['author']}. {when}",
+        _configuration(s, run_dir, run),
+        _trigger(s, run),
+        _evidence(run_dir, run),
+        PENDING,
+        PENDING,
+        PENDING,
+    )
+    out = [
+        f"# {s.name}: registro del experimento",
+        "",
+        "> Los campos 1–7 los escribe `make exp-native` con el catálogo y la ejecución. Los campos",
+        "> 8–10 se escriben a mano al revisar la evidencia.",
+    ]
+    for number, (title, body) in enumerate(zip(FIELDS, bodies, strict=True), start=1):
+        out += ["", f"## {number}. {title}", "", body]
+    return "\n".join(out) + "\n"
+
+
+def pending_fields(text: str) -> list[str]:
+    """The fields of a record that are missing, empty or still pending."""
+    marks = list(HEADING.finditer(text))
+    ends = [mark.start() for mark in marks[1:]] + [len(text)]
+    bodies = {m.group(2): text[m.end() : end].strip() for m, end in zip(marks, ends, strict=False)}
+    return [
+        title
+        for title in FIELDS
+        if not bodies.get(title) or bodies[title].lower().startswith("pendiente")
+    ]
+
+
+def unfinished_records(results: Path) -> dict[str, list[str]]:
+    """Records with evidence beside them and fields still to be written, by path."""
+    out = {}
+    for record in sorted(results.rglob("record.md")):
+        if any(p.is_file() and p.name != "record.md" for p in record.parent.rglob("*")):
+            pending = pending_fields(record.read_text(encoding="utf-8"))
+            if pending:
+                out[record.relative_to(results).as_posix()] = pending
+    return out

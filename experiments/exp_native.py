@@ -1,0 +1,492 @@
+"""One command per scenario of phase 3, and one for all of them (plan phase 3, B2, B3 and B5).
+
+    python -m experiments.exp_native list
+    python -m experiments.exp_native run F0-prueba [F1 ...]    # make exp-native SCENARIO=...
+    python -m experiments.exp_native campaign [F1 ...]         # make campaign-f3
+
+For every entry of experiments/scenarios_f3.yaml:
+
+1. refuse unless its prediction is committed and the tree is clean, so that git proves that it was
+   written before and run.json names the code that was measured;
+2. start a fresh cluster with empty volumes (again, up to MAX_CLUSTERS times, if the faults need
+   nodes that lead nothing and there are not enough);
+3. run the tool of the entry, with its faults and the probes it asks for;
+4. add to run.json the host record (experiments/host_record.py), the restarted replicas that were
+   ready too early, and the verdict: is this run usable as evidence, did it break a guarantee, is
+   there something to look into?
+5. archive it to experiments/results/f3/<entry>/ with its record.md.
+
+A run is never repeated by itself. One that is not usable stays in runs/, says why, and a person
+decides. One that broke a guarantee IS archived: it is a result. A campaign starts with a warm-up,
+goes on after a bad run and archives at the end, because archiving may change tracked files and
+the next runs would then record a dirty tree. Evidence already archived is never replaced without
+`--replace`. Exit code: 0 only if every run is usable and broke nothing.
+
+`--rehearsal` runs without a committed prediction or a clean tree, to try a scenario: it leaves
+everything in runs/ and archives nothing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Iterable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from experiments.archive import archive_run
+from experiments.catalog_f3 import (
+    CatalogError,
+    Scenario,
+    load_catalog,
+    prediction_commit,
+    select,
+)
+from experiments.cluster_restart import ready_too_early
+from experiments.faults_native import COMPOSE_FILE, GATEWAYS, nodes_by_leadership
+from experiments.host_record import HostWatch
+from experiments.native_status import fetch
+from experiments.record_f3 import render, unfinished_records
+from experiments.rj04_calibration import DEPLOYED, write_variant
+from experiments.runner import _git, _git_commit, _utc_now, _write_json
+from experiments.runner_native import count_events
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNS = ROOT / "runs"
+RESULTS = ROOT / "experiments" / "results" / "f3"
+MAX_CLUSTERS = 10  # two idle nodes at once: seen in 6 of 20 clusters, so ten fail 3 % of the time
+UP_TIMEOUT_S = 1200.0  # the first image build downloads packages
+RUN_TIMEOUT_S = 3600.0
+WARMUP_ID = "f3-warmup"
+COVERAGE_0_GATEWAYS = 4  # a stall of the host blinds (almost) every gateway in the same second
+SITE_PACKAGES = Path(".venv/lib/python3.12/site-packages")
+
+
+class ExpError(RuntimeError):
+    """The scenario could not be run."""
+
+
+def say(text: str) -> None:
+    print(f"{time.strftime('%H:%M:%S')} {text}", flush=True)
+
+
+# ───────────────────────────── the cluster ─────────────────────────────
+
+
+def _sh(command: Sequence[str], env: Mapping[str, str], out: Path, timeout_s: float) -> int:
+    """Run a command with its output appended to a file; its exit code."""
+    with out.open("ab") as stream:
+        stream.write(f"$ {' '.join(command)}\n".encode())
+        stream.flush()
+        return subprocess.run(
+            list(command),
+            cwd=ROOT,
+            env=dict(env),
+            stdout=stream,
+            stderr=subprocess.STDOUT,
+            timeout=timeout_s,
+        ).returncode
+
+
+def dockerfile() -> str:
+    """As the phase 2 scripts: the image that reuses the local Linux .venv, if there is one."""
+    default = "Dockerfile.offline" if (ROOT / SITE_PACKAGES).is_dir() else "Dockerfile"
+    return os.getenv("DVS_DOCKERFILE") or f"deploy/native/{default}"
+
+
+def environment(run_id: str) -> dict[str, str]:
+    paths = [str(ROOT / "src"), str(ROOT), *filter(None, [os.getenv("PYTHONPATH")])]
+    return {
+        **os.environ,
+        "DVS_RUN_ID": run_id,
+        "DVS_STORAGE_IMPL": "real",
+        "DVS_DOCKERFILE": dockerfile(),
+        "PYTHONPATH": os.pathsep.join(paths),  # the clients and tools of this checkout
+        "PYTHONIOENCODING": "utf-8",
+    }
+
+
+class Cluster:
+    """The Compose project dvs-f2 with the configuration of one entry."""
+
+    def __init__(self, run_id: str, config: Mapping[str, Any], log: Path) -> None:
+        self.env, self.log = environment(run_id), log
+        self.compose = ["docker", "compose", "-f", str(COMPOSE_FILE)]
+        self.config = DEPLOYED
+        if config:
+            sets = [f"{key}={json.dumps(value)}" for key, value in config.items()]
+            paths = write_variant(RUNS / f"{run_id}.config", sets)
+            self.config = paths["config"]
+            self.compose += ["-f", str(paths["compose"])]
+
+    def down(self) -> None:
+        _sh([*self.compose, "down", "--remove-orphans", "-v"], self.env, self.log, 300.0)
+
+    def up(self) -> None:
+        """Empty volumes, then up and ready (what `make down-native` and `make up-native` do)."""
+        self.down()
+        up = [*self.compose, "up", "--build", "--detach", "--wait", "--wait-timeout", "300"]
+        check = ["exec", "-T", "n1", "python", "/workspace/deploy/native/check_cluster.py"]
+        for command in (up, [*self.compose, *check]):
+            if _sh(command, self.env, self.log, UP_TIMEOUT_S) != 0:
+                raise ExpError(f"the cluster did not start: see {self.log}")
+
+
+def idle_nodes() -> int:
+    status = fetch(list(GATEWAYS.values()), "dev-admin")
+    return sum(1 for _, led in nodes_by_leadership(status["replicas"]) if led == 0)
+
+
+def fresh_cluster(s: Scenario, cluster: Cluster, run_dir: Path) -> int:
+    """A cluster with the idle nodes that the faults need; how many it took."""
+    for tried in range(1, MAX_CLUSTERS + 1):
+        shutil.rmtree(run_dir, ignore_errors=True)  # the logs of a discarded cluster
+        run_dir.mkdir(parents=True)
+        cluster.up()
+        if not s.idle_nodes:
+            return tried
+        idle = idle_nodes()
+        if idle >= s.idle_nodes:
+            return tried
+        say(f"{s.name}: {idle} nodes lead nothing and it needs {s.idle_nodes}; another cluster")
+    raise ExpError(f"no cluster with {s.idle_nodes} idle nodes after {MAX_CLUSTERS}")
+
+
+# ───────────────────────────── the verdict ─────────────────────────────
+
+
+def _jsonl(paths: Iterable[Path]) -> list[dict[str, Any]]:
+    return [
+        json.loads(line)
+        for path in paths
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
+        if line.strip()
+    ]
+
+
+def blind_moments(
+    histories: Iterable[Mapping[str, Any]], start: float | None, end: float | None
+) -> int:
+    """Seconds, away from the fault, with coverage-0 searches through almost every gateway: the
+    signature of a frozen host. Around the fault they are a result, not a suspicion."""
+    seen: dict[int, set[str]] = {}
+    for h in histories:
+        coverage = (h.get("result_summary") or {}).get("coverage")
+        if h.get("op") != "search" or coverage != 0.0:
+            continue
+        t = float(h["t_inv_mono"])
+        if start is not None and start - 1.0 <= t <= (end if end is not None else t) + 2.0:
+            continue
+        seen.setdefault(int(t), set()).add(str(h.get("gateway")))
+    return sum(len(gateways) >= COVERAGE_0_GATEWAYS for gateways in seen.values())
+
+
+def verdict(s: Scenario, run_dir: Path, run: Mapping[str, Any]) -> dict[str, list[str]]:
+    """`unusable`: proves nothing. `broken`: a guarantee failed. `review`: look at the host."""
+    unusable: list[str] = []
+    broken: list[str] = []
+    review: list[str] = []
+    if run.get("status") != "completed":
+        error = run.get("error") or {}
+        unusable.append(f"no terminó: {error.get('message') or run.get('status')}")
+    early = run.get("ready_too_early") or run.get("replicas") or {}
+    if early.get("ready_too_early"):
+        broken.append(f"{early['ready_too_early']} réplicas se dieron por listas antes de tiempo")
+    if s.tool != "runner_native":
+        if run.get("unmarked_incomplete"):
+            broken.append(f"{run['unmarked_incomplete']} respuestas incompletas sin marcar")
+        return {"unusable": unusable, "broken": broken, "review": review}
+
+    check = run.get("history_check")
+    if not check:
+        unusable.append("el checker de historias no revisó la ejecución")
+    else:
+        if check.get("total_violations"):
+            broken.append(f"{check['total_violations']} violaciones del checker")
+        if check.get("invalid"):
+            unusable.append(f"{check['invalid']} registros de historia que el checker no entiende")
+    durability = run.get("durability_check") or {}
+    if durability.get("lost"):
+        broken.append(f"{durability['lost']} escrituras confirmadas perdidas")
+    if (run.get("e3_check") or {}).get("ok") is False:
+        broken.append("lecturas que mezclan vector y metadatos de versiones distintas (E3)")
+    if (run.get("deadline_check") or {}).get("ok") is False:
+        late = run["deadline_check"].get("violations")
+        review.append(f"{late} búsquedas fuera de plazo (G8): mirar si se cumplía su condición")
+
+    journal = _jsonl([p for p in [run_dir / "faults.jsonl"] if p.exists()])
+    applied = [e for e in journal if e.get("event") == "fault_applied"]
+    recovered = [e for e in journal if e.get("event") == "fault_recovered"]
+    if s.faults:
+        if run.get("fault_status") != "recovered":
+            unusable.append(f"el fallo no se aplicó y recuperó: {run.get('fault_status')}")
+        if not s.probes_reads:
+            review.append("sin sonda de lecturas: el checker no juzgó RYW durante el fallo")
+        elif not (run.get("reads_in_fault") or {}).get("checked"):
+            unusable.append("algún nivel de lectura se quedó sin respuestas durante el fallo")
+    histories = _jsonl((run_dir / "client").glob("history-*.jsonl"))
+    if run.get("started_at") and (run_dir / "logs").is_dir():
+        until = (applied[0].get("ts") if applied else run.get("finished_at")) or run["started_at"]
+        operating = min(
+            (
+                str(h["t_inv_wall"])
+                for h in histories
+                if h.get("t_inv_wall") and not str(h.get("client_id")).endswith("-loader")
+            ),
+            default=until,
+        )
+        phases = {
+            "durante la carga inicial de datos": (run["started_at"], operating),
+            "durante las operaciones, " + ("antes del fallo" if applied else "sin ningún fallo"): (
+                operating,
+                until,
+            ),
+        }
+        for when, (low, high) in phases.items():
+            events = count_events(run_dir / "logs", low, high)["events"]
+            if events.get("raft.election_started"):
+                n = events["raft.election_started"]
+                review.append(f"{n} elecciones {when}: mirar el anfitrión")
+    start = min((e["mono"] for e in applied), default=None)
+    end = max((e["mono"] for e in recovered), default=None)
+    blind = blind_moments(histories, start, end)
+    if blind:
+        review.append(
+            f"{blind} segundos con cobertura 0 por casi todos los gateways a la vez, lejos del "
+            "fallo: mirar el anfitrión"
+        )
+    return {"unusable": unusable, "broken": broken, "review": review}
+
+
+# ───────────────────────────── one run ─────────────────────────────
+
+
+def _probe_minority(s: Scenario, run_dir: Path, env: Mapping[str, str], done: Any) -> None:
+    """Reads through the gateways of the minority while the partition holds, one at a time each."""
+    journal = run_dir / "faults.jsonl"
+    while not (journal.exists() and '"fault_applied"' in journal.read_text(encoding="utf-8")):
+        if done.wait(0.2):
+            return
+    held = float(s.args.get("fault-duration", 5.0))
+    probes = []
+    for node in s.minority_probe:
+        command = [sys.executable, "-m", "experiments.partition_probe"]
+        command += ["--run-dir", str(run_dir), "--run-id", s.run_id]
+        command += ["--gateway", GATEWAYS[node], "--duration", str(max(1.0, held - 2.0))]
+        out = (run_dir / f"partition_probe-{node}.json").open("wb")
+        probes.append((subprocess.Popen(command, cwd=ROOT, env=dict(env), stdout=out), out))
+    for process, out in probes:
+        process.wait(timeout=held + 60.0)
+        out.close()
+
+
+def run_scenario(s: Scenario, prediction: Mapping[str, str] | None) -> dict[str, Any]:
+    """Run one entry on a fresh cluster. Returns its run.json, already with the verdict."""
+    run_dir, log = RUNS / s.run_id, RUNS / f"{s.run_id}.out"
+    RUNS.mkdir(exist_ok=True)
+    if (run_dir / "run.json").exists():  # an earlier try: it may explain why this one is needed
+        run_dir.rename(RUNS / f"{s.run_id}.{time.strftime('%Y%m%d-%H%M%S')}")
+    log.write_bytes(b"")
+    say(f"{s.name}: {s.texts['title']}")
+    cluster = Cluster(s.run_id, s.config, log)
+    try:
+        clusters = fresh_cluster(s, cluster, run_dir)
+        command = [sys.executable, "-m", f"experiments.{s.tool}", "--run-id", s.run_id, *s.argv()]
+        host, done = HostWatch(), threading.Event()
+        probe = None
+        if s.minority_probe:
+            probe = threading.Thread(target=_probe_minority, args=(s, run_dir, cluster.env, done))
+            probe.start()
+        try:
+            _sh(command, cluster.env, log, RUN_TIMEOUT_S)
+        finally:
+            done.set()
+            if probe is not None:
+                probe.join()
+        host_record = host.finish()
+    finally:
+        cluster.down()
+    path = run_dir / "run.json"
+    if not path.exists():
+        raise ExpError(f"{s.name}: {s.tool} left no run.json: see {log}")
+    run: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    shutil.copy2(cluster.config, run_dir / "config.native.yaml")
+    run["host"] = host_record
+    if s.tool == "runner_native":
+        logs = sorted((run_dir / "logs").glob("storage-*.jsonl"))
+        run["ready_too_early"] = ready_too_early(_jsonl(logs))
+    run["campaign"] = {
+        "scenario": s.name,
+        "prediction": dict(prediction) if prediction else None,
+        "clusters_tried": clusters,
+        "dockerfile": cluster.env["DVS_DOCKERFILE"],
+        "command": ["python", *command[1:]],
+        **verdict(s, run_dir, run),
+    }
+    _write_json(path, run)
+    (run_dir / "record.md").write_text(render(s, run_dir, run), encoding="utf-8")
+    report(s, run)
+    return run
+
+
+def report(s: Scenario, run: Mapping[str, Any]) -> None:
+    result = run["campaign"]
+    for key, title in (
+        ("unusable", "NOT usable as evidence"),
+        ("broken", "GUARANTEE BROKEN"),
+        ("review", "to review"),
+    ):
+        for text in result[key]:
+            say(f"{s.name}: {title}: {text}")
+    if not result["unusable"] and not result["broken"]:
+        say(f"{s.name}: usable, no guarantee broken; the prediction is judged by hand")
+
+
+def archive(s: Scenario) -> Path:
+    """Evidence and record to results/f3/<entry>/. The manual fields start as pending."""
+    run_dir = RUNS / s.run_id
+    dest = archive_run(run_dir, RESULTS, s.name)
+    shutil.copy2(run_dir / "record.md", dest / "record.md")
+    say(f"{s.name}: archived in {dest.as_posix()}")
+    return dest
+
+
+# ───────────────────────────── commands ─────────────────────────────
+
+
+def preflight(
+    scenarios: Sequence[Scenario], *, rehearsal: bool, replace: bool
+) -> dict[str, dict[str, str] | None]:
+    """Everything that can be refused before the first cluster. The commit of each prediction."""
+    if shutil.which("docker") is None:
+        raise ExpError("docker is not installed or not in PATH")
+    info = ["docker", "info", "--format", "{{.ServerVersion}}"]
+    if subprocess.run(info, capture_output=True, timeout=60).returncode != 0:
+        raise ExpError("docker does not answer: start it (or join the docker group)")
+    if rehearsal:
+        return {s.name: None for s in scenarios}
+    if _git("status", "--porcelain", "--untracked-files=no"):
+        raise ExpError("the tree has uncommitted changes: commit first, run.json names the code")
+    kept = [s.name for s in scenarios if (RESULTS / s.name / "run.json").exists()]
+    if kept and not replace:
+        raise ExpError(f"already archived: {', '.join(kept)}. Use --replace to run them again")
+    return {s.name: prediction_commit(s.name) for s in scenarios}
+
+
+def _good(run: Mapping[str, Any]) -> bool:
+    return not run["campaign"]["unusable"] and not run["campaign"]["broken"]
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    scenarios = select(load_catalog(), args.scenarios)
+    predictions = preflight(scenarios, rehearsal=args.rehearsal, replace=args.replace)
+    return _run_all(scenarios, predictions, rehearsal=args.rehearsal)[0]
+
+
+def _run_all(
+    scenarios: Sequence[Scenario],
+    predictions: Mapping[str, dict[str, str] | None],
+    *,
+    rehearsal: bool,
+) -> tuple[int, dict[str, Any]]:
+    outcomes: dict[str, Any] = {}
+    usable = []
+    for s in scenarios:
+        try:
+            run = run_scenario(s, predictions[s.name])
+        except Exception as exc:  # whatever it is, the rest of a campaign goes on
+            say(f"{s.name}: FAILED: {type(exc).__name__}: {exc}")
+            outcomes[s.name] = {"failed": f"{type(exc).__name__}: {exc}"}
+            continue
+        outcomes[s.name] = {k: run["campaign"][k] for k in ("unusable", "broken", "review")}
+        outcomes[s.name]["good"] = _good(run)
+        if not run["campaign"]["unusable"]:
+            usable.append(s)
+    # every run is done: only now may tracked files change
+    if rehearsal:
+        say("rehearsal: nothing archived; the runs and their record.md are in runs/")
+    else:
+        for s in usable:
+            archive(s)
+    bad = [name for name, outcome in outcomes.items() if not outcome.get("good")]
+    say(f"done: {len(outcomes) - len(bad)} of {len(outcomes)} good" + (f"; {bad}" if bad else ""))
+    return (1 if bad else 0), outcomes
+
+
+def warm_up(seconds: float) -> dict[str, Any]:
+    """Load the machine before measuring: it stalls in its first minutes. Never archived."""
+    say(f"warm-up: {seconds:g} s of searches")
+    log = RUNS / f"{WARMUP_ID}.out"
+    RUNS.mkdir(exist_ok=True)
+    log.write_bytes(b"")
+    cluster, host = Cluster(WARMUP_ID, {}, log), HostWatch()
+    tool = [sys.executable, "-m", "experiments.rj04_calibration"]
+    search = ["search", "--vectors", "5000", "--clients", "8", "--duration", f"{seconds:g}"]
+    try:
+        cluster.up()
+        for command in ([*tool, "load", "--vectors", "5000"], [*tool, *search]):
+            if _sh(command, cluster.env, log, RUN_TIMEOUT_S) != 0:
+                raise ExpError(f"the warm-up failed: see {log}")
+    finally:
+        cluster.down()
+    return host.finish()
+
+
+def cmd_campaign(args: argparse.Namespace) -> int:
+    catalog = load_catalog()
+    scenarios = select(catalog, args.scenarios) if args.scenarios else list(catalog.values())
+    scenarios = [s for s in scenarios if s.campaign or args.scenarios]
+    if not scenarios:
+        raise ExpError("the catalog has no scenario for the campaign yet")
+    predictions = preflight(scenarios, rehearsal=args.rehearsal, replace=args.replace)
+    summary: dict[str, Any] = {"started_at": _utc_now(), "git_commit": _git_commit()}
+    summary["warm_up"] = warm_up(args.warmup) if args.warmup > 0 else None
+    code, summary["scenarios"] = _run_all(scenarios, predictions, rehearsal=args.rehearsal)
+    summary["finished_at"] = _utc_now()
+    where = RUNS if args.rehearsal else RESULTS
+    where.mkdir(parents=True, exist_ok=True)
+    stamp = summary["started_at"][:19].replace(":", "").replace("-", "")
+    _write_json(where / f"campaign-{stamp}.json", summary)
+    pending = unfinished_records(RESULTS) if RESULTS.exists() else {}
+    if pending:
+        say(f"records to finish by hand: {', '.join(pending)}")
+    return code
+
+
+def cmd_list(_: argparse.Namespace) -> int:
+    for s in load_catalog().values():
+        done = "archived" if (RESULTS / s.name / "run.json").exists() else ""
+        print(f"{s.name:28} {','.join(s.course):12} {s.texts['line']:3} {done:9}", s.texts["title"])
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    sub = p.add_subparsers(dest="command", required=True)
+    sub.add_parser("list", help="the entries of the catalog").set_defaults(run=cmd_list)
+    one = sub.add_parser("run", help="run some entries, by name or course ID")
+    one.add_argument("scenarios", nargs="+")
+    one.set_defaults(run=cmd_run)
+    every = sub.add_parser("campaign", help="warm-up, then every entry (or the named ones)")
+    every.add_argument("scenarios", nargs="*")
+    every.add_argument("--warmup", type=float, default=180.0, help="seconds of load; 0: none")
+    every.set_defaults(run=cmd_campaign)
+    for command in (one, every):
+        command.add_argument("--rehearsal", action="store_true", help="try it, archive nothing")
+        command.add_argument("--replace", action="store_true", help="replace archived evidence")
+    args = p.parse_args(argv)
+    try:
+        return int(args.run(args))
+    except (CatalogError, ExpError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        print(f"exp_native: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

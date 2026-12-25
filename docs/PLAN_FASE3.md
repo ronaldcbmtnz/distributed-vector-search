@@ -120,6 +120,22 @@ campaña se genera a partir de los `record.md` hacia
   (`/sys/firmware/acpi/interrupts/sci` antes y después) y los avisos del kernel de la ventana
   (`journalctl -k`). Hecho cuando: un escenario de prueba (F0 corto) se ejecuta desde cero con una
   orden y deja su registro con los campos automáticos rellenos.
+  - Preparado (2026-12-24), con tests sobre un Docker simulado; formato en
+    [`interfaces_internas.md` §16](interfaces_internas.md):
+    - catálogo con una entrada por ejecución; `SCENARIO` admite el nombre o el ID del curso;
+    - `make exp-native` se niega a ejecutar sin la predicción commiteada, y el registro cita el commit
+      que la fijó;
+    - papeles `leader:most` e `idle:N` en el inyector, para F1, F4, F15, P1 y P8;
+    - una ejecución que no prueba nada no se archiva; `--probe-reads` va encendido en los fallos, y se
+      cuentan las réplicas listas antes de tiempo;
+    - `config` por entrada (apagar el *hedge* en F17) y `minority_probe` por varios gateways (F6a).
+
+    Ensayado (`--rehearsal`, sin valor de evidencia) en un clúster real de Docker Desktop: `F0-prueba`; el
+    nodo que más lidera junto con el gateway de un nodo libre; y una partición 2|3 con la sonda de la
+    minoría por dos gateways. Los tres dejaron su registro con los campos automáticos rellenos.
+
+    Falta: `make exp-native SCENARIO=F0-prueba` en Linux, donde se ven las interrupciones ACPI y los avisos
+    del kernel. El resumen de la campaña hacia `01` (B5) se hace cuando haya registros.
 - [ ] **J3-02** — Workloads y opciones que faltan en el runner nativo:
   - **W3**, *hot shard*: ids que caen todos en un shard;
   - **W4**, mezclas 95/5 y 30/70 de búsquedas y escrituras;

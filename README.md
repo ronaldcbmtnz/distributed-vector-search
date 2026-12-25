@@ -382,11 +382,28 @@ Sustituye `<replica_id>` por uno que haya devuelto `info`; consulta también
 resiliencia son distintas de los tests unitarios y no deben describirse como realizadas si no se
 ejecutaron en el clúster real.
 
+### Campaña de la Fase 3
+
+`experiments/scenarios_f3.yaml` es el catálogo: qué se ejecuta, qué se afirma y qué se predice. Una
+orden ejecuta un escenario sobre un clúster nuevo, comprueba que la ejecución vale como evidencia y la
+archiva en `experiments/results/f3/` con su registro. Se niega a empezar si la predicción no está
+commiteada.
+
+```sh
+make exp-native                       # lista los escenarios
+make exp-native SCENARIO=F0-prueba    # uno; con SCENARIO=F0, todos los de ese ID
+make campaign-f3                      # calentamiento y todos
+```
+
+En Windows, sin `make`: `python -m experiments.exp_native run F0-prueba`. Detalles en
+[`docs/interfaces_internas.md` §16](docs/interfaces_internas.md).
+
 ### Fallos de la Fase 2 (proyecto `dvs-f2`)
 
 `experiments/faults_native.py` actúa solo sobre los contenedores `n1`..`n5` del proyecto `dvs-f2`
 y escribe cada paso en `faults.jsonl`. Un fallo se escribe `TIPO:OBJETIVO[;clave=valor]`, y el
-objetivo puede ser un nodo o un rol que se resuelve al aplicarlo (`leader:s0`, `follower:s0`):
+objetivo puede ser un nodo o un rol que se resuelve al aplicarlo (`leader:s0`, `follower:s0`,
+`leader:most`, el nodo que más lidera, o `idle:1`, uno que no lidera nada):
 
 | Tipo | Ejemplo | Efecto |
 |---|---|---|

@@ -13,7 +13,9 @@ A fault is written `KIND:TARGET[;key=value]...`:
 | `native-delay` | node or `all` (`ms`, `shards`, `ops`, `mode`) | InjectDelay → ClearFaults |
 
 A node is `n1`..`n5`, or a role resolved when the fault starts: `leader:s0` (the leader of shard
-0) or `follower:s0` (its first ready follower). Lists inside a parameter use `+` (`shards=0+1`).
+0), `follower:s0` (its first ready follower), `leader:most` (the node that leads the most shards)
+or `idle:1`, `idle:2` (the first, the second ready node that leads nothing). Lists inside a
+parameter use `+` (`shards=0+1`).
 
 `netem` slows what leaves the node. `scope=all` (the default) delays everything, the replies of
 its gateway to the clients too; `scope=cluster` delays only what goes to the rest of the cluster
@@ -48,6 +50,7 @@ import argparse
 import contextlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -83,6 +86,7 @@ NETEM_SCOPES = ("all", "cluster")
 GATEWAY_PORT = 8080  # inside the container (agreement A1): scope=cluster spares its replies
 CHAIN = "DVS-PARTITION"
 GATEWAYS = {node: f"http://127.0.0.1:{8080 + i}" for i, node in enumerate(NODES, start=1)}
+IDLE_ROLE = re.compile(r"idle:[1-9]")  # the Nth node that leads nothing
 
 Runner = Callable[[Sequence[str], float], str]
 Probe = Callable[[str, Mapping[str, str]], tuple[int, Any] | None]
@@ -217,12 +221,27 @@ class NativeFaultController:
         raise FaultError("no gateway answered /v1/admin/status")
 
     def resolve_node(self, target: str, status: dict[str, Any] | None = None) -> str:
-        """`n3`, or `leader:sN` / `follower:sN` resolved from the current admin status."""
+        """`n3`, or a role (`leader:sN`, `follower:sN`, `leader:most`, `idle:N`) resolved from the
+        current admin status."""
         if target in NODES:
             return target
+        if target == "leader:most" or IDLE_ROLE.fullmatch(target):
+            ranked = nodes_by_leadership((status or self.admin_status()).get("replicas", []))
+            if target == "leader:most":
+                if not ranked or ranked[0][1] == 0:
+                    raise FaultError("no shard has a ready leader right now")
+                return ranked[0][0]
+            idle = sorted(node for node, led in ranked if led == 0)
+            wanted = int(target.partition(":")[2])
+            if len(idle) < wanted:
+                raise FaultError(f"{target}: only {len(idle)} ready nodes lead nothing right now")
+            return idle[wanted - 1]
         role, sep, shard_text = target.partition(":s")
         if role not in ("leader", "follower") or not sep or not shard_text.isdigit():
-            raise FaultError(f"bad node {target!r}: expected n1..n5, leader:sN or follower:sN")
+            raise FaultError(
+                f"bad node {target!r}: expected n1..n5, leader:sN, follower:sN, leader:most or "
+                "idle:N"
+            )
         shard = int(shard_text)
         replicas = (status or self.admin_status()).get("replicas", [])
         chosen = sorted(
@@ -602,6 +621,21 @@ _HEAL_SCRIPT = (
     f"iptables -F {CHAIN} 2>/dev/null; iptables -X {CHAIN}"
 )
 _NETEM_DEL = "tc qdisc del dev eth0 root"
+
+
+def nodes_by_leadership(replicas: Iterable[Mapping[str, Any]]) -> list[tuple[str, int]]:
+    """(node, shards it leads), most first (ties: lowest id), only nodes with every replica ready.
+
+    A node with an unreachable or not ready replica is left out: it is not a healthy target."""
+    led: dict[str, int] = {}
+    unready: set[str] = set()
+    for r in replicas:
+        node = str(r.get("node_id") or str(r.get("replica_id", "")).partition("/")[2])
+        led[node] = led.get(node, 0) + (r.get("role") == "leader")
+        if r.get("ready") is not True:
+            unready.add(node)
+    ready = [(node, count) for node, count in led.items() if node not in unready]
+    return sorted(ready, key=lambda item: (-item[1], item[0]))
 
 
 def _netem_cluster_script(rule: Sequence[str]) -> str:

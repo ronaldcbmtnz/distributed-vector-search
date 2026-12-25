@@ -277,9 +277,11 @@ runs/<id> info|run|heal`. Un fallo se escribe `TIPO:OBJETIVO[;clave=valor]`:
 | `partition` | `n1,n2\|n3,n4,n5` | iptables `DROP` entre los grupos, en los dos sentidos → se quitan las reglas |
 | `native-delay` | nodo o `all` (`ms`, `shards`, `ops`, `mode`) | `Admin.InjectDelay` → `Admin.ClearFaults` |
 
-- **Objetivo por rol:** `leader:s0` (el líder del shard 0) o `follower:s0` (su primer seguidor
-  listo), resuelto en el momento de aplicar el fallo. Las listas dentro de un parámetro usan `+`
-  (`shards=0+1`).
+- **Objetivo por rol:** `leader:s0` (el líder del shard 0), `follower:s0` (su primer seguidor
+  listo), `leader:most` (el nodo que más shards lidera; empate, el de menor id) o `idle:1` e `idle:2`
+  (el primero y el segundo de los nodos que no lideran nada), resuelto en el momento de aplicar el
+  fallo. `leader:most` e `idle:N` solo eligen nodos con todas sus réplicas listas. Las listas dentro de
+  un parámetro usan `+` (`shards=0+1`).
 - **Tolerancia:** varios `--fault` en una orden empiezan a la vez. Más de 2 componentes caídos (un
   nodo, un proceso, o cada nodo fuera del grupo mayor de una partición) se rechazan salvo con
   `--beyond-tolerance`. `netem` y `native-delay` ralentizan, no cuentan como caídos.
@@ -379,3 +381,46 @@ runs/<run_id>/
   respuestas cuya versión no dejó ninguna escritura confirmada), en total, en los shards que perdieron
   su líder y, en una partición, según el lado del gateway. `checked` es `false` si algún nivel se
   quedó sin respuestas donde importa: el checker no pudo juzgar nada allí.
+
+## 16. Fase 3: catálogo, una orden por escenario y registro
+
+**Catálogo:** `experiments/scenarios_f3.yaml`, una entrada por ejecución. Sus campos se explican al
+principio del fichero. Se comprueba entero al cargarlo, los argumentos con el parser de su propia
+herramienta (`experiments/catalog_f3.py`).
+
+```
+make exp-native                          # lista las entradas
+make exp-native SCENARIO=F0-prueba       # una entrada; SCENARIO=F0, todas las de ese ID del curso
+make exp-native SCENARIO=F0-prueba EXP_ARGS=--rehearsal   # ensayo: sin commit previo, no archiva
+make campaign-f3                         # calentamiento y todas (experiments/campaign_f3.sh)
+```
+
+`experiments/exp_native.py` hace siempre lo mismo:
+1. **Se niega a empezar** si hay cambios sin commitear, si la entrada no está commiteada tal como está o
+   si ya hay evidencia archivada con ese nombre (`EXP_ARGS=--replace` la sustituye).
+2. **Clúster nuevo**, con volúmenes vacíos. Si los fallos piden nodos sin liderazgo (`idle:N`) y no los
+   hay, levanta otro, hasta 10. Usa `Dockerfile.offline` si hay un `.venv` de Linux y el `Dockerfile`
+   oficial si no; `DVS_DOCKERFILE` manda sobre las dos.
+3. **Ejecuta la herramienta** (`runner_native` o `cluster_restart`), con la sonda de la minoría si se pide.
+4. **Juzga si la ejecución vale**, sin repetirla nunca por su cuenta.
+5. **Archiva** en `experiments/results/f3/<entrada>/`, con `record.md`. En una campaña, al final.
+
+`run.json` añade:
+- `host`: `acpi_interrupts` y `acpi_interrupts_per_s` (de `/sys/firmware/acpi/interrupts/sci`) y
+  `kernel_warnings` con sus líneas (`journalctl -k -p warning` de la ventana). `null` es desconocido,
+  no cero;
+- `ready_too_early`: réplicas reiniciadas y cuántas se dieron por listas antes de aplicar su propio log;
+- `campaign`: el commit que fijó la predicción, los clústeres que hicieron falta, la orden exacta y el
+  juicio, en tres listas:
+  - `unusable`: no prueba nada (no terminó, el checker no revisó nada, algún nivel de lectura se quedó
+    sin respuestas durante el fallo). No se archiva: se queda en `runs/`;
+  - `broken`: se incumplió una garantía. Se archiva, porque es un resultado;
+  - `review`: hay que mirar el anfitrión (elecciones antes del fallo, cobertura 0 por casi todos los
+    gateways lejos del fallo) o una condición (G8).
+
+El código de salida es 0 solo si todas valen y ninguna incumple una garantía. Que se cumpla la
+predicción lo juzga una persona, en el registro.
+
+**Registro:** `record.md` lleva los 10 campos de la metodología. Los campos 1–7 se escriben solos; los
+8–10 (resultado, conclusión e incertidumbre), a mano. `tests/unit/test_record_f3.py` falla mientras haya
+evidencia archivada con un registro sin terminar.

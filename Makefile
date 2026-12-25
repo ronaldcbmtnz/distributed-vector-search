@@ -16,7 +16,8 @@ COMPOSE_NATIVE ?= docker compose -f deploy/native/docker-compose.yml
 .DEFAULT_GOAL := help
 .PHONY: help venv install test lint format typecheck check clean \
         test-integration test-raft-long test-native perf-native run-ray-local \
-        data stub test-contract up-ray down-ray exp proto run-native-fake run-native-local up-native down-native
+        data stub test-contract up-ray down-ray exp proto run-native-fake run-native-local up-native down-native \
+        exp-native campaign-f3
 
 help: ## Lista los targets
 	@grep -hE '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  %-18s %s\n",$$1,$$2}'
@@ -86,6 +87,12 @@ down-ray: ## Para el clúster Ray
 
 exp: ## Ejecuta un escenario: make exp SCENARIO=e2
 	"$(PY)" -m experiments.runner --scenario $(or $(SCENARIO),e2) $(EXP_ARGS)
+
+exp-native: ## Escenario de la Fase 3 en un clúster nuevo: make exp-native SCENARIO=F0-prueba (sin SCENARIO, los lista)
+	"$(PY)" -m experiments.exp_native $(if $(SCENARIO),run $(SCENARIO) $(EXP_ARGS),list)
+
+campaign-f3: ## Campaña de la Fase 3: calentamiento y todos los escenarios del catálogo
+	experiments/campaign_f3.sh $(EXP_ARGS)
 
 proto: ## Regenera src/dvs/native/proto desde proto/dvs/v1/internal.proto (J-02)
 	"$(PY)" -m tools.gen_proto
