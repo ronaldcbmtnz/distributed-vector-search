@@ -341,9 +341,10 @@ def _check_reads(writes: list[Write], reads: list[Read], report: _Report) -> int
             source = ids.at.get(read.seq)
             if source is not None and source.deletes:
                 report.add("phantom", _read_example(read, "shows a delete's position as a value"))
-            elif source is not None and source.t_inv >= read.t_resp:
+            # the same instant proves no order: some clocks advance in steps of 15 ms (Windows)
+            elif source is not None and source.t_inv > read.t_resp:
                 report.add("phantom", _read_example(read, "shows a write that started after it"))
-            elif source is None and ids.first_unknown_put >= read.t_resp:
+            elif source is None and ids.first_unknown_put > read.t_resp:
                 report.add("phantom", _read_example(read, "no write of this id left this version"))
 
         # 2. does it reflect every write it had to?

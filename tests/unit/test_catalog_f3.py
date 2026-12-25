@@ -40,6 +40,20 @@ def test_the_arguments_become_the_command_line_of_the_runner() -> None:
     assert s.idle_nodes == 1
 
 
+def test_the_loads_of_phase_3_are_combinations_of_options() -> None:
+    entries = catalog(
+        W2={"args": {"scenario": "mix", "write-percent": 20, "client-timeout": 2.5}},
+        W3={"args": {"scenario": "mix", "write-percent": 50, "hot-shard": 0}},
+        W5={"args": {"scenario": "e2", "k": 100, "filter-percent": 90}},
+        F12={
+            "args": {"scenario": "e3", "hot-shard": 0, "clients": 8},
+            "faults": ["node-kill:leader:s0"],
+        },
+    )
+    assert entries["W3"].argv()[-2:] == ["--hot-shard", "0"]  # shard 0 is not "no shard"
+    assert entries["F12"].probes_reads
+
+
 def test_reads_are_probed_during_a_fault_unless_the_entry_says_no() -> None:
     entries = catalog(
         a={"faults": ["node-kill:n1"]},
@@ -62,7 +76,8 @@ def test_reads_are_probed_during_a_fault_unless_the_entry_says_no() -> None:
         ({"args": {"clients": 3, "scenario": "e1"}}, "even client count"),
         ({"args": {"run-id": "other"}}, "cannot go in"),
         ({"faults": ["explode:n1"]}, "bad fault"),
-        ({"args": {"scenario": "e3"}, "faults": ["node-kill:n1"]}, "E3"),
+        ({"args": {"scenario": "mix"}}, "write-percent"),
+        ({"args": {"scenario": "e1", "hot-shard": 0}}, "hot-shard"),
         ({"minority_probe": ["n1"]}, "minority_probe"),
         ({"minority_probe": ["n9"], "faults": ["partition:n1,n2|n3,n4,n5"]}, "minority_probe"),
         ({"tool": "cluster_restart", "faults": ["node-kill:n1"]}, "takes no `faults`"),

@@ -76,8 +76,8 @@ def real_run(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return d
 
 
-def render(run_dir: Path, **campaign: Any) -> str:
-    run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+def render(run_dir: Path, load: dict[str, Any] | None = None, **campaign: Any) -> str:
+    run = json.loads((run_dir / "run.json").read_text(encoding="utf-8")) | (load or {})
     run["ready_too_early"] = {"replicas_restarted": 8, "ready_too_early": 0}
     run["host"] = {"acpi_interrupts_per_s": 3.5, "kernel_warnings": 0}
     run["campaign"] = {
@@ -116,6 +116,23 @@ def test_the_record_says_what_a_reader_must_not_miss(real_run: Path) -> None:
     assert "No vale como evidencia" in text
     assert "Se levantaron 3 clústeres" in text
     assert "**Garantía incumplida**: 2 violaciones" in text
+
+
+def test_the_record_names_the_load_of_phase_3(real_run: Path) -> None:
+    before = render(real_run)
+    assert "3 reintentos del SDK y 10 s de plazo" in before  # what the clients of phase 2 waited
+    assert "Shard caliente" not in before and "en conflicto" not in before
+    load = {"client_timeout_s": 2.5, "write_percent": 50, "writes": 2000, "hot_shard": 0}
+    filtered = {"filter": {"price": {"$lt": 900.0}}, "filter_passes": 4480}
+    text = render(real_run, {**load, **filtered, "write_conflicts": 0})
+    for expected in (
+        "2,5 s de plazo por intento",
+        "Mezcla: 2000 búsquedas y 2000 escrituras (50 %).",
+        "todas las escrituras de la carga van a s0.",
+        '`{"price": {"$lt": 900.0}}`; lo cumplen 4480 vectores.',
+        "| Escrituras en conflicto (mismo id, a la vez) | 0 |",
+    ):
+        assert expected in text, expected
 
 
 def test_the_replication_lag_is_the_furthest_ready_replica() -> None:

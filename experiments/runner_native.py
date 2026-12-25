@@ -4,7 +4,8 @@
         --fault proc-kill:leader:s0/storage --fault-after 2 --fault-duration 10
 
 Same scenarios (e1 mixed, e2 search, e3 consistency), dataset and report as the phase 1 runner
-(experiments/runner.py, unchanged), plus what the phase 2 evidence needs:
+(experiments/runner.py), plus the workloads of phase 3: `mix` (any share of writes), a hot shard
+and filtered searches. And what the evidence needs:
 - the SDK spreads requests over the 5 gateways with failover (retries on);
 - faults come from the phase 2 injector (experiments/faults_native.py), one or two at once
   (more only with --beyond-tolerance, to show the limit of the guarantee);
@@ -41,6 +42,7 @@ import numpy as np
 from dvs.client import DVSClient
 from dvs.client.errors import ClientError
 from dvs.core.hashing import shard_for
+from dvs.core.model import Limits
 from experiments.analysis import (
     analyze_run,
     build_report,
@@ -49,7 +51,7 @@ from experiments.analysis import (
     load_histories,
     write_latencies,
 )
-from experiments.data_gen import DatasetParams, generate_and_write
+from experiments.data_gen import DatasetParams, compute_exact_topk, generate_and_write
 from experiments.e3_checker import check_observations
 from experiments.faults_native import (
     GATEWAYS,
@@ -69,9 +71,13 @@ from experiments.runner import (
     _write_json,
 )
 from experiments.workloads import (
+    CLIENT_TIMEOUT_S,
+    ids_in_shard,
     run_e3_workload,
     run_mixed_workload,
+    run_ratio_workload,
     run_search_workload,
+    writes_for,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -266,6 +272,25 @@ def reads_in_fault(
     }
 
 
+def write_conflicts(histories: Iterable[dict[str, Any]]) -> int:
+    """Confirmed writes that started while another confirmed write of the same id was in flight.
+
+    Only for them does the leader decide the order (F12): with none, a run says nothing about it.
+    """
+    in_flight: dict[tuple[Any, Any], list[tuple[float, float]]] = {}
+    for h in histories:
+        if h.get("op") in WRITE_OPS and h.get("outcome") == "ok":
+            key = (h.get("collection"), h.get("id"))
+            in_flight.setdefault(key, []).append((h["t_inv_mono"], h["t_resp_mono"]))
+    conflicts = 0
+    for spans in in_flight.values():
+        busy_until = -math.inf
+        for start, end in sorted(spans):
+            conflicts += start < busy_until
+            busy_until = max(busy_until, end)
+    return conflicts
+
+
 def _parse_ts(text: str) -> datetime | None:
     try:
         return datetime.fromisoformat(text.replace("Z", "+00:00"))
@@ -366,6 +391,24 @@ def load_with_retries(
             pending = failed
             time.sleep(0.5 * (attempt + 1))
     return {"loaded": loaded, "retried_items": retried}
+
+
+def filtered_truth(data_dir: Path, percent: int, k: int) -> tuple[dict[str, Any], np.ndarray, int]:
+    """A filter that about `percent` % of the vectors pass (their price is uniform in 0..1000), the
+    exact answers of the queries under it and how many vectors pass.
+
+    The answers come from the generated data and not from the filter code of the system, so a wrong
+    filter lowers the recall.
+    """
+    lines = (data_dir / "metadata.jsonl").read_text(encoding="utf-8").splitlines()
+    below = 10.0 * percent
+    passing = np.flatnonzero(np.asarray([json.loads(line)["price"] for line in lines]) < below)
+    if len(passing) < k:
+        raise ValueError(f"only {len(passing)} vectors pass the filter: fewer than k = {k}")
+    vectors = np.load(data_dir / "vectors.npy", mmap_mode="r", allow_pickle=False)
+    queries = np.load(data_dir / "queries.npy", mmap_mode="r", allow_pickle=False)
+    truth, _ = compute_exact_topk(vectors[passing], queries, passing, "L2", k)
+    return {"price": {"$lt": below}}, truth, len(passing)
 
 
 def probe_ids(run_id: str, num_shards: int, collection: str) -> list[str]:
@@ -565,6 +608,17 @@ def native_report(run: dict[str, Any]) -> str:
         f"- Gateways: {', '.join(run.get('gateways', []))} (SDK failover, "
         f"{run.get('max_retries')} retries)."
     )
+    if run.get("client_timeout_s") is not None:
+        lines.append(f"- Timeout of the load clients: {run['client_timeout_s']:g} s per attempt.")
+    if run.get("hot_shard") is not None:
+        lines.append(
+            f"- Hot shard: every write of the load goes to a few ids of s{run['hot_shard']}."
+        )
+    if run.get("filter"):
+        lines.append(
+            f"- Filter of the searches: `{json.dumps(run['filter'])}`, which "
+            f"{run.get('filter_passes')} of the {run.get('vectors')} vectors pass."
+        )
     faults = run.get("faults") or []
     lines.append(
         f"- Faults: {', '.join(faults) if faults else 'none'}; status `{run.get('fault_status')}`."
@@ -622,6 +676,11 @@ def native_report(run: dict[str, Any]) -> str:
         bad = {k: v for k, v in check["violations"].items() if v}
         if bad:
             lines.append(f"- Violations by kind: {bad}.")
+    if run.get("write_conflicts") is not None:
+        lines.append(
+            "- Conflicting writes (confirmed, and started while another confirmed write of the "
+            f"same id was in flight): {run['write_conflicts']}."
+        )
     reads = run.get("final_reads")
     if reads:
         lines.append(f"- Final strong reads: {reads}.")
@@ -661,8 +720,20 @@ def _validate(args: argparse.Namespace) -> list[Any]:
         raise ValueError("clients/queries/k must be positive and vectors must be at least k")
     if args.scenario in {"e1", "e3"} and (args.clients < 2 or args.clients % 2):
         raise ValueError(f"{args.scenario.upper()} requires an even client count of at least 2")
-    if args.scenario == "e3" and args.fault:
-        raise ValueError("E3 is a consistency workload; use it without fault injection")
+    if args.k > Limits().k_max:
+        raise ValueError(f"the system answers at most k = {Limits().k_max}")
+    if (args.scenario == "mix") != (args.write_percent is not None):
+        raise ValueError("--write-percent goes with --scenario mix, which needs it")
+    if args.write_percent is not None and not 1 <= args.write_percent <= 99:
+        raise ValueError("--write-percent must be 1..99 (e2 is the workload without writes)")
+    if args.hot_shard is not None and (args.scenario not in {"mix", "e3"} or args.hot_shard < 0):
+        raise ValueError("--hot-shard is a shard number, for --scenario mix or e3")
+    if args.filter_percent is not None and (
+        args.scenario == "e3" or not 1 <= args.filter_percent <= 100
+    ):
+        raise ValueError("--filter-percent must be 1..100, for a workload with searches")
+    if not (math.isfinite(args.client_timeout) and 0 < args.client_timeout <= 600):
+        raise ValueError("--client-timeout must be 0..600 s")
     if not 1 <= args.batch_size <= 1000:
         raise ValueError("batch size must be between 1 and 1000")
     faults = [parse_fault(text) for text in args.fault or []]
@@ -710,6 +781,10 @@ def run_native(args: argparse.Namespace) -> Path:
         "k": args.k,
         "clients": args.clients,
         "batch_size": args.batch_size,
+        "client_timeout_s": args.client_timeout,
+        "write_percent": args.write_percent,
+        "hot_shard": args.hot_shard,
+        "filter_percent": args.filter_percent,
         "git_commit": _git_commit(),
         "started_at": _utc_now(),
         "started_mono": started,
@@ -719,6 +794,8 @@ def run_native(args: argparse.Namespace) -> Path:
         "probe_reads": args.probe_reads,
         "server_run_id": server_run_id,
     }
+    if args.scenario == "mix":
+        run["writes"] = writes_for(args.queries, args.write_percent)
     _write_json(run_dir / "run.json", run)
     rows: list[dict[str, Any]] = []
     recall: float | None = None
@@ -750,6 +827,12 @@ def run_native(args: argparse.Namespace) -> Path:
         ) as loader:
             health = loader.health()
             _write_json(run_dir / "health_before.json", health)
+            num_shards = int(health.get("shards") or 1)
+            hot_ids = (
+                None
+                if args.hot_shard is None
+                else ids_in_shard(f"{args.run_id}-hot", args.hot_shard, num_shards, args.collection)
+            )
             status_before = admin_status(gateway_urls, args.admin_api_key)
             _write_json(run_dir / "status_before.json", status_before or {})
             load = load_with_retries(
@@ -762,6 +845,10 @@ def run_native(args: argparse.Namespace) -> Path:
 
         queries = np.load(data_dir / "queries.npy", mmap_mode="r", allow_pickle=False)
         gt_ids = np.load(data_dir / "gt_ids.npy", mmap_mode="r", allow_pickle=False)
+        search_filter: dict[str, Any] | None = None
+        if args.filter_percent is not None:
+            search_filter, gt_ids, passes = filtered_truth(data_dir, args.filter_percent, args.k)
+            run["filter"], run["filter_passes"] = search_filter, passes
         workload_started, workload_done = threading.Event(), threading.Event()
         fault_errors: list[Exception] = []
         fault_info: dict[str, Any] = {}
@@ -797,7 +884,6 @@ def run_native(args: argparse.Namespace) -> Path:
                 fault_errors.append(exc)
 
         fault_thread = probe_thread = reads_thread = None
-        num_shards = int(health.get("shards") or 1)
         if controller is not None:
             fault_thread = threading.Thread(target=inject_during_load, name="dvs-native-faults")
             fault_thread.start()
@@ -836,13 +922,22 @@ def run_native(args: argparse.Namespace) -> Path:
             "history_dir": client_dir,
             "workload_started": workload_started,
             "max_retries": args.max_retries,
+            "timeout": args.client_timeout,
+        }
+        searching = {
+            "queries": queries,
+            "gt_ids": gt_ids,
+            "k": args.k,
+            "extra_filter": search_filter,
         }
         try:
             if args.scenario == "e2":
-                rows = run_search_workload(queries=queries, gt_ids=gt_ids, k=args.k, **common)
+                rows = run_search_workload(**searching, **common)
             elif args.scenario == "e1":
-                rows = run_mixed_workload(
-                    queries=queries, gt_ids=gt_ids, operations=args.queries, k=args.k, **common
+                rows = run_mixed_workload(operations=args.queries, **searching, **common)
+            elif args.scenario == "mix":
+                rows = run_ratio_workload(
+                    write_percent=args.write_percent, hot_ids=hot_ids, **searching, **common
                 )
             else:
                 metadata = [
@@ -856,6 +951,7 @@ def run_native(args: argparse.Namespace) -> Path:
                     metadata=metadata,
                     operations=args.queries,
                     observations_path=client_dir / "e3_observations.jsonl",
+                    item_ids=hot_ids,
                     **common,
                 )
                 e3_check = check_observations(
@@ -906,6 +1002,8 @@ def run_native(args: argparse.Namespace) -> Path:
             [client_dir], observations=[observations] if observations.exists() else []
         )
         histories = load_histories(client_dir)
+        if args.scenario == "e3" or hot_ids:  # the loads that write the same ids again and again
+            run["write_conflicts"] = write_conflicts(histories)
         status_after = admin_status(gateway_urls, args.admin_api_key)
         _write_json(run_dir / "status_after.json", status_after or {})
         if status_after:
@@ -969,7 +1067,13 @@ def _parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="Faults use the syntax of experiments/faults_native.py (KIND:TARGET[;k=v]).",
     )
-    parser.add_argument("--scenario", choices=("e1", "e2", "e3"), default="e2")
+    parser.add_argument(
+        "--scenario",
+        choices=("e1", "e2", "e3", "mix"),
+        default="e2",
+        help="e1: searches and as many upserts, by separate clients; e2: searches; e3: writes and "
+        "reads of the same 16 ids; mix: searches and --write-percent of upserts",
+    )
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--gateways", default=",".join(GATEWAYS.values()))
     parser.add_argument("--api-key", default=os.getenv("EXP_API_KEY", "dev-key-rw"))
@@ -983,6 +1087,27 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--k", type=int, default=int(os.getenv("DATA_K", "10")))
     parser.add_argument("--clients", type=int, default=16)
     parser.add_argument("--batch-size", type=int, default=500)
+    parser.add_argument(
+        "--write-percent",
+        type=int,
+        help="mix: percentage of the operations that write, besides one search per query",
+    )
+    parser.add_argument(
+        "--hot-shard",
+        type=int,
+        help="mix and e3: every write goes to 16 ids that live in this shard",
+    )
+    parser.add_argument(
+        "--filter-percent",
+        type=int,
+        help="the searches carry a filter that about this percentage of the vectors pass",
+    )
+    parser.add_argument(
+        "--client-timeout",
+        type=float,
+        default=CLIENT_TIMEOUT_S,
+        help="s that a client of the load waits for each attempt (not the loader, nor the probes)",
+    )
     parser.add_argument("--max-retries", type=int, default=3, help="SDK retries (failover)")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "runs")
     parser.add_argument("--fault", action="append", help="KIND:TARGET[;k=v]; repeat for two")

@@ -216,6 +216,8 @@ def verdict(s: Scenario, run_dir: Path, run: Mapping[str, Any]) -> dict[str, lis
         broken.append(f"{durability['lost']} escrituras confirmadas perdidas")
     if (run.get("e3_check") or {}).get("ok") is False:
         broken.append("lecturas que mezclan vector y metadatos de versiones distintas (E3)")
+    if "F12" in s.course and not run.get("write_conflicts"):
+        unusable.append("ninguna escritura coincidió con otra del mismo id: no prueba F12")
     if (run.get("deadline_check") or {}).get("ok") is False:
         late = run["deadline_check"].get("violations")
         review.append(f"{late} búsquedas fuera de plazo (G8): mirar si se cumplía su condición")

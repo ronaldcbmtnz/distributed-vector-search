@@ -133,6 +133,11 @@ def _runner_table(run_dir: Path, run: Mapping[str, Any]) -> list[str]:
             for node, stats in n["by_gateway"].items()
         ),
         f"| Escritura, p50 / p95 / p99 | {three(n['write'])} |",
+        *(
+            [f"| Escrituras en conflicto (mismo id, a la vez) | {run['write_conflicts']} |"]
+            if run.get("write_conflicts") is not None
+            else []
+        ),
         f"| Búsquedas fuera de plazo (G8) | {num(deadline.get('violations'))} |",
         f"| Retraso de replicación, el mayor visto | {num(n['max_lag'])} entradas |",
         f"| Failover, el shard más lento (s) | {num(n['failover_s'], 2)} |",
@@ -176,9 +181,22 @@ def _configuration(s: Scenario, run_dir: Path, run: Mapping[str, Any]) -> str:
     if shards:
         items.append(f"Clúster: 5 nodos, S = {shards}, RF = {len(replicas) // shards}.")
     if "clients" in run:
+        timeout = f"{run.get('client_timeout_s', 10.0):g}".replace(".", ",")
         items.append(
             f"Carga: {run['clients']} clientes, k = {run.get('k')}, "
-            f"{run.get('max_retries')} reintentos del SDK."
+            f"{run.get('max_retries')} reintentos del SDK y {timeout} s de plazo por intento."
+        )
+    if run.get("write_percent") is not None:
+        items.append(
+            f"Mezcla: {run.get('queries')} búsquedas y {run.get('writes')} escrituras "
+            f"({run['write_percent']} %)."
+        )
+    if run.get("hot_shard") is not None:
+        items.append(f"Shard caliente: todas las escrituras de la carga van a s{run['hot_shard']}.")
+    if run.get("filter"):
+        items.append(
+            f"Filtro de las búsquedas: `{json.dumps(run['filter'])}`; lo cumplen "
+            f"{run.get('filter_passes')} vectores."
         )
     items += [
         "`config.native.yaml`: "

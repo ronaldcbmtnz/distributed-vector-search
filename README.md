@@ -433,6 +433,10 @@ $env:DVS_RUN_ID = "f2-e1-leader"   # el mismo que al levantar el clúster: sus l
 python -m experiments.runner_native --scenario e1 --run-id f2-e1-leader --fault proc-kill:leader:s0/storage --fault node-kill:follower:s0 --fault-after 2 --fault-duration 8
 ```
 
+La Fase 3 añade cargas que se combinan entre sí y con los fallos: `--scenario mix --write-percent 20`
+(cualquier proporción de escrituras), `--hot-shard 0`, `--filter-percent 90` y `--client-timeout 2`.
+Detalles en [`docs/interfaces_internas.md` §16](docs/interfaces_internas.md).
+
 Además del informe de F1, `report.md` da el failover por shard (una sonda de escritura por shard),
 el tiempo hasta que los nodos recuperados vuelven a estar listos, las elecciones, renuncias y
 truncados de los logs, la lectura `strong` final de cada id escrito y el checker de historias.

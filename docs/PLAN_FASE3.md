@@ -59,7 +59,7 @@ final de esta fase** (que cambia si entra J3-08, §5) y cita la evidencia de la 
 | F8/F9 respuesta perdida, duplicado | Tests de J-12 (`test_gateway_failover.py`), checker (`duplicate_applied`) | **Experimento** en el Compose |
 | F10 descubrimiento obsoleto | RJ-08 (pista `not_leader`), RJ-09 (sondeo); en la pausa, 4 escrituras esperaron 2,5 s al líder congelado en caché y dieron 504 | Escenario propio |
 | F11 lectura de réplica atrasada, P5 | RJ-08 (traza `stale` → líder); RJ-14 (los tres niveles con el fallo activo: 0 violaciones) | Ventana medida con `eventual` frente a RYW y `strong` |
-| F12 escrituras concurrentes conflictivas | E3 de la Fase 1 y contra la Fase 2 (`f2-e3`: 0 mezclas en 2000 lecturas) | W3 (*hot shard*); E3 con la caída del líder en medio |
+| F12 escrituras concurrentes conflictivas | Ninguna: en E3 (`f1-e3`, `f2-e3`) cada id tenía un solo escritor, así que prueba lecturas durante escrituras (G3), no conflictos ([`01`](fase3_verificacion/01_campana_fallos_carga.md)) | W3 (*hot shard*); E3, ya arreglado, sin fallos y con la caída del líder en medio |
 | F16/F17 sobrecarga y amplificación | RJ-04 (8 clientes: 74 % parciales, 0 fuera de plazo; 7,2 *hedges* por búsqueda) | Trabajo útil (`full_per_second`) con y sin *hedge* |
 | F20/F21 operación no autorizada, replay | Tests de contrato y de la API | Escenario contra F2 |
 | P1 dos fallos por clase | RJ-05 (8 ejecuciones, código entregado), RJ-09, escenario de la revisión ×3 | Catálogo con predicción, sobre el código final de la Fase 3 |
@@ -136,7 +136,7 @@ campaña se genera a partir de los `record.md` hacia
 
     Falta: `make exp-native SCENARIO=F0-prueba` en Linux, donde se ven las interrupciones ACPI y los avisos
     del kernel. El resumen de la campaña hacia `01` (B5) se hace cuando haya registros.
-- [ ] **J3-02** — Workloads y opciones que faltan en el runner nativo:
+- [x] **J3-02** — Workloads y opciones que faltan en el runner nativo:
   - **W3**, *hot shard*: ids que caen todos en un shard;
   - **W4**, mezclas 95/5 y 30/70 de búsquedas y escrituras;
   - **W5**, *fan-out*: k alto y filtros poco selectivos;
@@ -145,6 +145,25 @@ campaña se genera a partir de los `record.md` hacia
     la pausa, así que no se vio el lado de las búsquedas.
 
   Hecho cuando: cada uno tiene un test contra el stub (dep: J3-01).
+  - Hecho (2026-12-25), con sus tests en `tests/unit/test_workloads.py`; opciones en
+    [`interfaces_internas.md` §16](interfaces_internas.md):
+    - `--scenario mix --write-percent P`, para W4 y también para **W2** (80/20), que estaba definido y no
+      existía: E1 es 50/50. Todos los clientes toman la siguiente operación de una lista común, de modo que
+      la proporción es la misma en todo momento;
+    - `--hot-shard N`, para la mezcla (W3) y para E3;
+    - `--filter-percent P` con `--k` hasta 100 (W5); el recall se mide contra los vectores que pasan el
+      filtro;
+    - `--client-timeout S`, solo para los clientes de la carga;
+    - **F12 con la caída del líder:** el runner ya acepta E3 con fallos.
+  - Arreglado de paso:
+    - E3 no producía conflictos: cada id tenía siempre el mismo escritor. Ahora los hay y se cuentan
+      ([`01`](fase3_verificacion/01_campana_fallos_carga.md), F12). La evidencia archivada no se toca;
+    - el checker de historias tomaba por violación (`phantom`) un empate exacto de reloj entre una
+      lectura y la escritura que vio. Solo pasa con relojes de saltos gruesos, como el de Windows.
+  - Ensayado (sin valor de evidencia) en un clúster real de Docker Desktop: W3, con las 500 escrituras en
+    s0 y 96 conflictos; W5; E3 con la caída del líder de s0, con 530 conflictos, 21 de ellos durante el fallo,
+    y 0 mezclas; y la mezcla 95/5 con n1 congelado y clientes de 2 s. En los cuatro, 0 violaciones y 0
+    escrituras perdidas.
 - [ ] **R3-01** ★ — Escribir en el catálogo la afirmación y la predicción de los escenarios de la
   línea R (§4), **antes** de ejecutarlos (dep: J3-01).
   - Hecho: las predicciones, con su criterio de refutación, versionadas en
@@ -170,7 +189,7 @@ así cada resultado lleva su predicción escrita antes.
 | 4 | **F3** nodo lento (`netem` 200 ms, `scope=cluster`); **F4** pérdida del 5 % y del 20 %, en un seguidor y en el nodo que más lidera (el 5 % en un nodo ya está: `f2-f4-loss5`) | J | E2 y E1 | El *hedge* contiene el p99; G8; 0 elecciones espurias |
 | 5 | **F5** partición 2\|3, **F7** heal, **P4** líder zombi | R | E1 + sonda por la minoría | La minoría no confirma; truncado tras el heal; 0 elecciones al volver |
 | 6 | **F8** respuesta perdida (`proc-kill` de un gateway con escrituras en vuelo); **F9** entrega duplicada (mismo `request_id` repetido por dos gateways a la vez) | J | SDK escritores | Mismo token, ninguna aplicación doble (checker) |
-| 7 | Carga concurrente: W2 + **W3** (*hot shard*) + **F12** (E3 contra F2, ya hecho sin fallos en `f2-e3`; aquí, además, con la caída del líder del shard en medio) | J | E3, W3 | Sin mezclas vector/metadatos; última escritura del líder |
+| 7 | Carga concurrente: W2 + **W3** (*hot shard*) + **F12** (E3 con escritores que coinciden en el mismo id, sin fallos y con la caída del líder del shard en medio) | J | E3, W3 | Sin mezclas vector/metadatos; última escritura del líder |
 | 8 | **F16** sobrecarga sostenida + **F17** amplificación | R + J | E2 por encima de la capacidad | Respuestas dentro del plazo y marcadas; 429 de la admisión; trabajo útil con y sin *hedge* (`full_per_second`) |
 
 ### 4.2 Resto del vocabulario del curso

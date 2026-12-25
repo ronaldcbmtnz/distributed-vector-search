@@ -1,10 +1,12 @@
-"""Deterministic client workloads used by the F1 experiment harness."""
+"""Deterministic client workloads used by the experiment runners of phases 1 to 3."""
 
 from __future__ import annotations
 
+import itertools
 import json
 import threading
 import time
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
@@ -13,6 +15,32 @@ import numpy as np
 
 from dvs.client import DVSClient
 from dvs.client.errors import APIError, ClientError
+from dvs.core.hashing import shard_for
+
+CLIENT_TIMEOUT_S = 10.0  # per attempt; `--client-timeout` of runner_native changes it
+SHARED_IDS = 16  # the ids that E3 and a hot shard write again and again
+SHARED_IDS_SEED = 16
+
+
+def draw_shared_ids(count: int, operations: int) -> list[int]:
+    """Which shared id each operation uses, the same in every run.
+
+    Drawn, not in turns: with 16 ids in turns and 1, 2, 4, 8 or 16 writers, every id always gets
+    the same writer, and no write ever meets another one on its id.
+    """
+    draw = np.random.default_rng(SHARED_IDS_SEED).integers(count, size=operations)
+    return [int(index) for index in draw]
+
+
+def ids_in_shard(
+    prefix: str, shard: int, num_shards: int, collection: str, count: int = SHARED_IDS
+) -> list[str]:
+    """The first `count` ids `prefix-0000`, `prefix-0001`... that live in `shard`."""
+    if not 0 <= shard < num_shards:
+        raise ValueError(f"shard {shard} does not exist: the cluster has {num_shards}")
+    names = (f"{prefix}-{index:04d}" for index in itertools.count())
+    mine = (name for name in names if shard_for(collection, name, num_shards) == shard)
+    return list(itertools.islice(mine, count))
 
 
 def load_vectors(
@@ -66,6 +94,104 @@ def _failure_status(exc: Exception) -> str:
     return f"error:{type(exc).__name__}"
 
 
+def _search(
+    client: DVSClient,
+    operation_index: int,
+    query_index: int,
+    *,
+    collection: str,
+    queries: np.ndarray,
+    gt_ids: np.ndarray,
+    k: int,
+    run_id: str,
+    extra_filter: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """One search of the loaded dataset, and its recall. `gt_ids` must match `extra_filter`."""
+    t_inv = time.monotonic()
+    partial = None
+    coverage = None
+    recall: float | None = 0.0
+    try:
+        result = client.search(
+            collection,
+            queries[query_index].tolist(),
+            k=k,
+            consistency="eventual",
+            allow_partial=True,
+            filter={"experiment_run_id": run_id, **(extra_filter or {})},
+        )
+        partial_value = result.get("partial")
+        partial = partial_value if isinstance(partial_value, bool) else None
+        coverage_value = result.get("coverage")
+        if isinstance(coverage_value, (int, float)) and not isinstance(coverage_value, bool):
+            coverage = float(coverage_value)
+        hits = result.get("results", [])
+        if not isinstance(hits, list):
+            raise RuntimeError("search response results is not a list")
+        returned = {str(item["id"]) for item in hits if isinstance(item, dict) and "id" in item}
+        expected = {f"{run_id}-{int(item)}" for item in gt_ids[query_index]}
+        recall = len(returned & expected) / min(k, len(expected))
+        status = "partial" if partial else "ok"
+    except (ClientError, RuntimeError, ValueError, TypeError) as exc:
+        status = _failure_status(exc)
+    t_resp = time.monotonic()
+    return {
+        "operation_index": operation_index,
+        "op": "search",
+        "t_inv": t_inv,
+        "t_resp": t_resp,
+        "latency_ms": (t_resp - t_inv) * 1000.0,
+        "status": status,
+        "partial": partial,
+        "coverage": coverage,
+        "recall": recall,
+    }
+
+
+def _upsert(
+    client: DVSClient,
+    operation_index: int,
+    item_id: str,
+    version: int,
+    *,
+    collection: str,
+    queries: np.ndarray,
+    run_id: str,
+) -> dict[str, Any]:
+    """One upsert that the searches never return: its metadata name another run."""
+    t_inv = time.monotonic()
+    status = "ok"
+    try:
+        vector = queries[(version - 1) % len(queries)].copy()
+        vector[0] = float(version)
+        client.upsert(
+            collection,
+            item_id,
+            vector.tolist(),
+            {
+                "cat": "c0",
+                "price": 0.0,
+                "tags": ["t0"],
+                "ver": version,
+                "experiment_run_id": f"{run_id}-writes",
+            },
+        )
+    except (ClientError, ValueError, TypeError) as exc:
+        status = _failure_status(exc)
+    t_resp = time.monotonic()
+    return {
+        "operation_index": operation_index,
+        "op": "upsert",
+        "t_inv": t_inv,
+        "t_resp": t_resp,
+        "latency_ms": (t_resp - t_inv) * 1000.0,
+        "status": status,
+        "partial": False,
+        "coverage": None,
+        "recall": None,
+    }
+
+
 def _search_rows(
     client_index: int,
     query_indices: list[int],
@@ -80,62 +206,32 @@ def _search_rows(
     history_path: Path,
     workload_started: threading.Event,
     max_retries: int = 0,
+    timeout: float = CLIENT_TIMEOUT_S,
+    extra_filter: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     rows = []
     with DVSClient(
         base_url=base_url,
         api_key=api_key,
-        timeout=10.0,
+        timeout=timeout,
         max_retries=max_retries,
         history_path=str(history_path),
         client_id=f"{run_id}-search-{client_index:02d}",
     ) as client:
         for operation_index, query_index in enumerate(query_indices):
             workload_started.set()
-            t_inv = time.monotonic()
-            partial = None
-            coverage = None
-            recall: float | None = 0.0
-            try:
-                result = client.search(
-                    collection,
-                    queries[query_index].tolist(),
-                    k=k,
-                    consistency="eventual",
-                    allow_partial=True,
-                    filter={"experiment_run_id": run_id},
-                )
-                partial_value = result.get("partial")
-                partial = partial_value if isinstance(partial_value, bool) else None
-                coverage_value = result.get("coverage")
-                if isinstance(coverage_value, (int, float)) and not isinstance(
-                    coverage_value, bool
-                ):
-                    coverage = float(coverage_value)
-                hits = result.get("results", [])
-                if not isinstance(hits, list):
-                    raise RuntimeError("search response results is not a list")
-                returned = {
-                    str(item["id"]) for item in hits if isinstance(item, dict) and "id" in item
-                }
-                expected = {f"{run_id}-{int(item)}" for item in gt_ids[query_index]}
-                recall = len(returned & expected) / min(k, len(expected))
-                status = "partial" if partial else "ok"
-            except (ClientError, RuntimeError, ValueError, TypeError) as exc:
-                status = _failure_status(exc)
-            t_resp = time.monotonic()
             rows.append(
-                {
-                    "operation_index": operation_index,
-                    "op": "search",
-                    "t_inv": t_inv,
-                    "t_resp": t_resp,
-                    "latency_ms": (t_resp - t_inv) * 1000.0,
-                    "status": status,
-                    "partial": partial,
-                    "coverage": coverage,
-                    "recall": recall,
-                }
+                _search(
+                    client,
+                    operation_index,
+                    query_index,
+                    collection=collection,
+                    queries=queries,
+                    gt_ids=gt_ids,
+                    k=k,
+                    run_id=run_id,
+                    extra_filter=extra_filter,
+                )
             )
     return rows
 
@@ -153,6 +249,8 @@ def run_search_workload(
     history_dir: Path,
     workload_started: threading.Event,
     max_retries: int = 0,
+    timeout: float = CLIENT_TIMEOUT_S,
+    extra_filter: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     query_count = len(queries)
     rows: list[dict[str, Any]] = []
@@ -176,6 +274,8 @@ def run_search_workload(
                         history_path=history_dir / f"history-c{client_index:02d}.jsonl",
                         workload_started=workload_started,
                         max_retries=max_retries,
+                        timeout=timeout,
+                        extra_filter=extra_filter,
                     )
                 )
         for future in as_completed(futures):
@@ -197,16 +297,26 @@ def run_e3_workload(
     observations_path: Path,
     workload_started: threading.Event,
     max_retries: int = 0,
+    timeout: float = CLIENT_TIMEOUT_S,
+    item_ids: Sequence[str] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Run concurrent GET/upsert operations over the same deterministic set of IDs."""
+    """Concurrent GET and upsert operations over the same few ids (`item_ids`, or 16 of any shard).
+
+    The writers must meet on the same id: F12 is about conflicting writes. Until phase 3 the ids
+    went in turns and, with 8 clients, each one always had the same writer.
+    """
     if clients < 2 or clients % 2:
         raise ValueError(
             "E3 requires an even client count of at least 2 (half readers, half writers)"
         )
-    shared_count = min(16, len(vectors))
+    shared_count = min(SHARED_IDS, len(vectors))
     if shared_count < 1 or operations < 1:
         raise ValueError("E3 requires at least one vector and one operation")
-    item_ids = [f"{run_id}-e3-{index:04d}" for index in range(shared_count)]
+    if item_ids is None:
+        item_ids = [f"{run_id}-e3-{index:04d}" for index in range(shared_count)]
+    if len(item_ids) != shared_count:
+        raise ValueError(f"E3 needs {shared_count} shared ids")
+    draw = draw_shared_ids(shared_count, operations)
     versions = [0] * shared_count
     locks = [threading.Lock() for _ in range(shared_count)]
     writer_count = clients // 2
@@ -217,7 +327,7 @@ def run_e3_workload(
     with DVSClient(
         base_url=base_url,
         api_key=api_key,
-        timeout=10.0,
+        timeout=CLIENT_TIMEOUT_S,
         max_retries=max_retries,
         history_path=str(history_dir / "history-e3-setup.jsonl"),
         client_id=f"{run_id}-e3-setup",
@@ -237,13 +347,13 @@ def run_e3_workload(
         with DVSClient(
             base_url=base_url,
             api_key=api_key,
-            timeout=10.0,
+            timeout=timeout,
             max_retries=max_retries,
             history_path=str(history_path),
             client_id=f"{run_id}-e3-{role}{worker_index:02d}",
         ) as client:
             for operation_index in range(worker_index, operations, writer_count):
-                item_index = operation_index % shared_count
+                item_index = draw[operation_index]
                 item_id = item_ids[item_index]
                 workload_started.set()
                 t_inv = time.monotonic()
@@ -335,6 +445,8 @@ def run_mixed_workload(
     history_dir: Path,
     workload_started: threading.Event,
     max_retries: int = 0,
+    timeout: float = CLIENT_TIMEOUT_S,
+    extra_filter: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Run concurrent dataset searches and independent upserts for E1 crash experiments."""
     if clients < 2 or clients % 2:
@@ -347,45 +459,23 @@ def run_mixed_workload(
         with DVSClient(
             base_url=base_url,
             api_key=api_key,
-            timeout=10.0,
+            timeout=timeout,
             max_retries=max_retries,
             history_path=str(history_dir / f"history-e1-writer{worker_index:02d}.jsonl"),
             client_id=f"{run_id}-e1-writer{worker_index:02d}",
         ) as client:
             for operation_index in range(worker_index, operations, writer_count):
                 workload_started.set()
-                t_inv = time.monotonic()
-                status = "ok"
-                try:
-                    vector = queries[operation_index % len(queries)].copy()
-                    vector[0] = float(operation_index + 1)
-                    client.upsert(
-                        collection,
-                        f"{run_id}-write-{operation_index:08d}",
-                        vector.tolist(),
-                        {
-                            "cat": "c0",
-                            "price": 0.0,
-                            "tags": ["t0"],
-                            "ver": operation_index + 1,
-                            "experiment_run_id": f"{run_id}-writes",
-                        },
-                    )
-                except (ClientError, ValueError, TypeError) as exc:
-                    status = _failure_status(exc)
-                t_resp = time.monotonic()
                 local_rows.append(
-                    {
-                        "operation_index": operation_index,
-                        "op": "upsert",
-                        "t_inv": t_inv,
-                        "t_resp": t_resp,
-                        "latency_ms": (t_resp - t_inv) * 1000.0,
-                        "status": status,
-                        "partial": False,
-                        "coverage": None,
-                        "recall": None,
-                    }
+                    _upsert(
+                        client,
+                        operation_index,
+                        f"{run_id}-write-{operation_index:08d}",
+                        operation_index + 1,
+                        collection=collection,
+                        queries=queries,
+                        run_id=run_id,
+                    )
                 )
         return local_rows
 
@@ -409,6 +499,8 @@ def run_mixed_workload(
                         history_path=history_dir / f"history-e1-search{worker_index:02d}.jsonl",
                         workload_started=workload_started,
                         max_retries=max_retries,
+                        timeout=timeout,
+                        extra_filter=extra_filter,
                     )
                 )
         for worker_index in range(writer_count):
@@ -416,3 +508,84 @@ def run_mixed_workload(
         for future in as_completed(futures):
             rows.extend(future.result())
     return rows
+
+
+def writes_for(searches: int, write_percent: int) -> int:
+    """How many writes go with `searches` so that they are `write_percent` % of the operations."""
+    return max(1, round(searches * write_percent / (100 - write_percent)))
+
+
+def run_ratio_workload(
+    *,
+    base_url: str,
+    api_key: str,
+    collection: str,
+    queries: np.ndarray,
+    gt_ids: np.ndarray,
+    clients: int,
+    k: int,
+    run_id: str,
+    history_dir: Path,
+    workload_started: threading.Event,
+    write_percent: int,
+    hot_ids: Sequence[str] | None = None,
+    max_retries: int = 0,
+    timeout: float = CLIENT_TIMEOUT_S,
+    extra_filter: Mapping[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """One search per query and `write_percent` % of upserts, at every moment of the run (W2-W4).
+
+    There is one sequence of operations, with the writes evenly spread, and each client takes the
+    next one when it is free. So the ratio does not drift as with separate readers and writers,
+    where one group ends first, and a client stuck on a frozen gateway holds back one operation and
+    not its whole share.
+
+    Each write has its own id, or one of `hot_ids`, drawn: those meet on the same id.
+    """
+    searches, writes = len(queries), writes_for(len(queries), write_percent)
+    total = searches + writes
+    draw = draw_shared_ids(len(hot_ids), writes) if hot_ids else []
+    turns = itertools.count()  # next() is atomic: no two clients get the same operation
+
+    def worker(client_index: int) -> list[dict[str, Any]]:
+        local_rows: list[dict[str, Any]] = []
+        with DVSClient(
+            base_url=base_url,
+            api_key=api_key,
+            timeout=timeout,
+            max_retries=max_retries,
+            history_path=str(history_dir / f"history-mix-{client_index:02d}.jsonl"),
+            client_id=f"{run_id}-mix-{client_index:02d}",
+        ) as client:
+            while (index := next(turns)) < total:
+                workload_started.set()
+                write = index * writes // total  # the writes before this operation
+                if (index + 1) * writes // total > write:
+                    item_id = hot_ids[draw[write]] if hot_ids else f"{run_id}-write-{write:08d}"
+                    row = _upsert(
+                        client,
+                        index,
+                        item_id,
+                        write + 1,
+                        collection=collection,
+                        queries=queries,
+                        run_id=run_id,
+                    )
+                else:
+                    row = _search(
+                        client,
+                        index,
+                        index - write,
+                        collection=collection,
+                        queries=queries,
+                        gt_ids=gt_ids,
+                        k=k,
+                        run_id=run_id,
+                        extra_filter=extra_filter,
+                    )
+                local_rows.append(row)
+        return local_rows
+
+    with ThreadPoolExecutor(max_workers=clients) as pool:
+        futures = [pool.submit(worker, index) for index in range(clients)]
+        return [row for future in as_completed(futures) for row in future.result()]

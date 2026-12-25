@@ -5,21 +5,17 @@ from __future__ import annotations
 
 import argparse
 import json
-import socket
 import threading
 import time
 from collections import defaultdict
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
-import uvicorn
 
 from dvs.core.hashing import shard_for
 from experiments import runner_native as rn
 from experiments.history_checker import check_histories
-from tools.stub_server.app import create_stub_app
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -146,7 +142,15 @@ def args(**overrides: Any) -> argparse.Namespace:
     [
         ({"run_id": "bad id!"}, "run id"),
         ({"scenario": "e1", "clients": 3}, "even"),
-        ({"scenario": "e3", "fault": ["node-kill:n1"]}, "without fault"),
+        ({"k": 101}, "at most k = 100"),
+        ({"scenario": "mix"}, "needs it"),
+        ({"scenario": "e1", "write_percent": 20}, "goes with --scenario mix"),
+        ({"scenario": "mix", "write_percent": 100}, "1..99"),
+        ({"scenario": "e1", "hot_shard": 0}, "for --scenario mix or e3"),
+        ({"scenario": "e3", "hot_shard": -1}, "a shard number"),
+        ({"scenario": "e3", "filter_percent": 90}, "with searches"),
+        ({"filter_percent": 0}, "1..100"),
+        ({"client_timeout": 0.0}, "client-timeout"),
         ({"fault": ["explode:n1"]}, "bad fault"),
         ({"fault": ["node-kill:n1"], "fault_duration": 0}, "duration"),
         ({"fault": ["node-kill:n1"], "output_dir": Path("/elsewhere")}, "under runs"),
@@ -165,7 +169,11 @@ def test_the_default_run_uses_the_five_gateways_with_retries() -> None:
     assert parsed.gateways.split(",") == [f"http://127.0.0.1:808{i}" for i in range(1, 6)]
     assert parsed.max_retries == 3 and parsed.final_reads is True
     assert parsed.probe_reads is False  # the runs of phase 2 do not change
+    assert parsed.client_timeout == 10.0
+    assert parsed.write_percent is parsed.hot_shard is parsed.filter_percent is None
     assert rn._validate(args(fault=["proc-kill:leader:s0/storage", "node-kill:n4"]))
+    # F12 with the fall of the leader of the shard where the writes meet
+    assert rn._validate(args(scenario="e3", hot_shard=0, fault=["node-kill:leader:s0"]))
 
 
 def test_the_native_report_section() -> None:
@@ -256,25 +264,6 @@ def test_the_loader_gives_up_after_its_retries(
 SHARDS = 8
 ITEMS = rn.probe_ids("t", SHARDS, "demo")  # ITEMS[s] lives in shard s
 PARTITION = [{"kind": "partition", "target": "n1,n2|n3,n4,n5"}]
-
-
-@pytest.fixture
-def stub_port() -> Iterator[int]:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = int(s.getsockname()[1])
-    server = uvicorn.Server(
-        uvicorn.Config(create_stub_app(), host="127.0.0.1", port=port, log_level="warning")
-    )
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    deadline = time.monotonic() + 10
-    while not server.started:
-        assert time.monotonic() < deadline, "stub server did not start"
-        time.sleep(0.02)
-    yield port
-    server.should_exit = True
-    thread.join(timeout=10)
 
 
 def probe(gateways: str, out: Path, seconds: float) -> dict[str, list[dict[str, Any]]]:

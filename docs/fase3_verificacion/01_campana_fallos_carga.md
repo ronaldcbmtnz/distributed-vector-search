@@ -5,14 +5,17 @@
 
 ## Workloads reutilizables
 
-| ID | Workload | Descripción |
-|---|---|---|
-| W1 | Sanity secuencial | upsert → get → search → delete → search |
-| W2 | Concurrentes independientes | N clientes, ids disjuntos, 80 % búsquedas / 20 % escrituras |
-| W3 | Hot key / hot shard | Escrituras y búsquedas concentradas en pocos ids de un mismo shard |
-| W4 | Read-heavy / write-heavy | 95/5 y 30/70 |
-| W5 | Fan-out | Búsquedas con k alto y filtros poco selectivos (todas las consultas tocan todos los shards) |
-| W6 | Carga masiva | Lote de 100 000 vectores (mide el throughput de escritura) |
+La última columna son los `args` de una entrada del catálogo
+([`interfaces_internas.md` §16](../interfaces_internas.md)).
+
+| ID | Workload | Descripción | Cómo se pide |
+|---|---|---|---|
+| W1 | Sanity secuencial | upsert → get → search → delete → search | Tests de contrato (`tests/contract/`) |
+| W2 | Concurrentes independientes | N clientes, ids disjuntos, 80 % búsquedas / 20 % escrituras | `{scenario: mix, write-percent: 20}` |
+| W3 | Hot key / hot shard | Las escrituras, concentradas en 16 ids de un mismo shard. Una búsqueda siempre toca todos los shards; las lecturas por id de ese shard son las de E3 | `{scenario: mix, write-percent: 50, hot-shard: 0}` y `{scenario: e3, hot-shard: 0}` |
+| W4 | Read-heavy / write-heavy | 95/5 y 30/70 | `{scenario: mix, write-percent: 5}` y `{…, write-percent: 70}` |
+| W5 | Fan-out | Búsquedas con k alto y filtros poco selectivos (todas las consultas tocan todos los shards) | `{scenario: e2, k: 100, filter-percent: 90}` |
+| W6 | Carga masiva | Lote de 100 000 vectores (mide el throughput de escritura) | `{vectors: 100000}` en cualquiera |
 
 ## Campaña mínima común (metodología)
 
@@ -34,12 +37,23 @@
 | F6 | Sí | Partición en la que ningún lado es especial. Con 5 nodos no hay dos mitades iguales: el equivalente es `n1,n2\|n3\|n4,n5`, donde nadie tiene mayoría (F6b); `n1\|n2\|n3,n4,n5` es el caso intermedio (F6a) |
 | F10 | Sí | Descubrimiento obsoleto: gateway con caché de líder vieja → `not_leader` + pista |
 | F11 | Sí | Lectura de réplica atrasada: `eventual` frente a `read_your_writes` frente a `strong` |
-| F12 | Sí | Escrituras concurrentes conflictivas sobre el mismo id: el orden del líder decide |
+| F12 | Sí | Escrituras concurrentes conflictivas sobre el mismo id: el orden del líder decide. E3 no las producía antes de la Fase 3 (abajo) |
 | F13/F14 | **No** | No hay 2PC: ninguna operación toca más de un shard (D01) |
 | F18 | **No** (salvo extensión) | Membresía estática; no hay churn por diseño (D11) |
 | F19 | **No** | No hay escrituras desconectadas: la minoría no escribe (no hay CRDT) |
 | F20 | Sí | Operación no autorizada: API key inválida o colección sin permiso |
 | F21 | Sí | Replay de una mutación autenticada → dedup |
+
+### F12 — qué probaba E3 y qué no
+
+En las fases 1 y 2, E3 recorría sus 16 ids por turnos. Con 4 escritores, a cada id le tocaba siempre el
+mismo, así que dos escrituras del mismo id nunca coincidían: en `f1-e3` y en `f2-e3` hay 2000
+escrituras cada una y **0 conflictos**. Lo que sí prueban, y es lo que dice el informe entregado, es que
+una lectura durante una escritura no mezcla vector y metadatos (G3).
+
+Desde la Fase 3 cada operación sortea su id con una semilla fija, y varios escritores coinciden en el
+mismo. `run.json` cuenta los conflictos (`write_conflicts`): escrituras confirmadas que empezaron con otra
+confirmada del mismo id todavía en vuelo. Una ejecución de F12 con 0 no vale como evidencia.
 
 ## Campaña específica del proyecto (P19)
 

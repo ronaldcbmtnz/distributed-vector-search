@@ -64,6 +64,11 @@ def build_report(
         workload = f"{run['queries']} searches over {run['vectors']} vectors"
     elif run["scenario"] == "e1":
         workload = f"{run['queries']} searches + {run['queries']} upserts"
+    elif run["scenario"] == "mix":
+        workload = (
+            f"{run['queries']} searches + {run['writes']} upserts "
+            f"({run['write_percent']}% writes), taken in turn by every client"
+        )
     else:
         workload = (
             f"{run['clients'] // 2} writers + {run['clients'] // 2} readers over shared IDs; "

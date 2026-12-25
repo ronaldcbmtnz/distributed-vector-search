@@ -240,6 +240,15 @@ def test_reading_a_write_that_started_after_the_read_ended_is_a_phantom(tmp_path
     only(check(h, tmp_path), "phantom")
 
 
+def test_a_write_and_a_read_in_the_same_tick_of_the_clock_prove_nothing(tmp_path: Path) -> None:
+    h = History()
+    h.write("a", 3, 2, 2)  # with steps of 15 ms, a write and the read that saw it
+    h.read("a", 3, 2, 2, consistency="eventual")
+    h.write("b", None, 5, 6, outcome="timeout")  # it may have been applied, in that same tick
+    h.read("b", 7, 4, 5, consistency="eventual")
+    assert check(h, tmp_path)["ok"] is True
+
+
 def test_a_delete_position_shown_as_a_value_is_a_phantom(tmp_path: Path) -> None:
     h = History()
     h.write("a", 4, 0, 1, op="delete")

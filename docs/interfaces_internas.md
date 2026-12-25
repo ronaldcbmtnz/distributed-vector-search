@@ -405,7 +405,23 @@ make campaign-f3                         # calentamiento y todas (experiments/ca
 4. **Juzga si la ejecución vale**, sin repetirla nunca por su cuenta.
 5. **Archiva** en `experiments/results/f3/<entrada>/`, con `record.md`. En una campaña, al final.
 
-`run.json` añade:
+**Cargas** de `runner_native`, que van en `args` y se combinan entre sí y con los fallos:
+
+| Opción | Efecto |
+|---|---|
+| `scenario: e1` | `queries` búsquedas y otras tantas escrituras, con clientes separados |
+| `scenario: e2` | `queries` búsquedas |
+| `scenario: e3` | `queries` escrituras y otras tantas lecturas por id sobre los mismos 16 ids |
+| `scenario: mix` + `write-percent: P` | `queries` búsquedas y las escrituras que hagan falta para que sean el P % (1–99). Cada cliente toma la siguiente operación de una lista común |
+| `hot-shard: N` | En `mix` y `e3`: todas las escrituras de la carga van a 16 ids que viven en el shard N |
+| `filter-percent: P` | Las búsquedas llevan un filtro por `price` que cumple cerca del P % de los vectores |
+| `client-timeout: S` | Plazo de los clientes de la carga por intento (10 s si no se dice). No cambia el del cargador, las sondas ni las lecturas finales. Con 2 s o menos, el plazo de escritura del gateway, el cliente puede abandonar una escritura antes de recibir su respuesta |
+
+`run.json` guarda `client_timeout_s`, `write_percent`, `hot_shard` y `filter_percent` (`null` si no se
+piden) y, cuando tocan, `writes`, `filter`, `filter_passes` y `write_conflicts`: escrituras confirmadas que
+empezaron con otra confirmada del mismo id en vuelo (en `e3` y con `hot-shard`).
+
+`run.json` añade, además:
 - `host`: `acpi_interrupts` y `acpi_interrupts_per_s` (de `/sys/firmware/acpi/interrupts/sci`) y
   `kernel_warnings` con sus líneas (`journalctl -k -p warning` de la ventana). `null` es desconocido,
   no cero;
@@ -413,7 +429,7 @@ make campaign-f3                         # calentamiento y todas (experiments/ca
 - `campaign`: el commit que fijó la predicción, los clústeres que hicieron falta, la orden exacta y el
   juicio, en tres listas:
   - `unusable`: no prueba nada (no terminó, el checker no revisó nada, algún nivel de lectura se quedó
-    sin respuestas durante el fallo). No se archiva: se queda en `runs/`;
+    sin respuestas durante el fallo, o es F12 y no hubo ningún conflicto). No se archiva: se queda en `runs/`;
   - `broken`: se incumplió una garantía. Se archiva, porque es un resultado;
   - `review`: hay que mirar el anfitrión (elecciones antes del fallo, cobertura 0 por casi todos los
     gateways lejos del fallo) o una condición (G8).

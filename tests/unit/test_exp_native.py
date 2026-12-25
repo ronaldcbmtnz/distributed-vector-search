@@ -318,6 +318,14 @@ def test_each_problem_goes_to_its_place(
     assert message in found[kind][0]
 
 
+def test_a_run_without_conflicting_writes_does_not_prove_f12(tmp_path: Path) -> None:
+    s = catalog(x={"course": ["F12"], "args": {"scenario": "e3", "clients": 8}})["x"]
+    run_dir = make_run(tmp_path)
+    assert x.verdict(s, run_dir, {**GOOD, "write_conflicts": 40})["unusable"] == []
+    for run in ({**GOOD, "write_conflicts": 0}, GOOD):
+        assert "no prueba F12" in x.verdict(s, run_dir, run)["unusable"][0]
+
+
 def test_elections_count_against_the_host_only_before_the_fault(tmp_path: Path) -> None:
     s = catalog(x={"faults": ["node-kill:n1"]})["x"]
     during = ["2026-12-24T09:59:00Z", "2026-12-24T10:00:21Z"]  # the start, and the failover

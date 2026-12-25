@@ -14,6 +14,8 @@
 #   title, workload, claim, prediction, refuted_if
 #   tool            runner_native (por defecto) o cluster_restart
 #   args            opciones de la herramienta, sin los guiones: {scenario: e1, queries: 2000}
+#                   Cargas: e1, e2, e3 y mix (con write-percent); se combinan con hot-shard,
+#                   filter-percent y client-timeout (docs/interfaces_internas.md §16)
 #   faults          fallos con la sintaxis de experiments/faults_native.py. Papeles: leader:s0,
 #                   follower:s0, leader:most (el que más lidera) e idle:1, idle:2 (no lideran nada)
 #   config          cambios sobre deploy/native/config.native.yaml: {timeouts_ms.attempt: 299}
