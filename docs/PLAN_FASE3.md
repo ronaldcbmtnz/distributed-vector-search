@@ -171,6 +171,10 @@ campaña se genera a partir de los `record.md` hacia
     Revisadas con la evidencia final de la Fase 2 (tiempos de failover contra lo medido, voto dividido,
     fallo gris, F6 y P9). Falta: pasarlas al catálogo cuando exista.
 - [ ] **J3-03** ★ — Lo mismo para los de la línea J (dep: J3-01).
+  - Hecho (2026-12-26): F4, F8, F9, F12, W2 y W3, en `experiments/scenarios_f3.yaml`. F9 se envía de dos
+    formas: las dos copias a la vez, y la segunda 3 s después con el líder caído en medio, para comprobar
+    que la deduplicación va en el log y no solo en la memoria del líder. Falta: F10, F20/F21, P2 y P3; y F0, F3 y
+    F16 cuando se decida J3-08.
 
 ## 4. Campaña
 
@@ -188,7 +192,7 @@ así cada resultado lleva su predicción escrita antes.
 | 3 | **F2** crash + restart con 100 000 vectores | R | E1 grande | Vuelve solo, se pone al día y queda listo; se mide el tiempo |
 | 4 | **F3** nodo lento (`netem` 200 ms, `scope=cluster`); **F4** pérdida del 5 % y del 20 %, en un seguidor y en el nodo que más lidera (el 5 % en un nodo ya está: `f2-f4-loss5`) | J | E2 y E1 | El *hedge* contiene el p99; G8; 0 elecciones espurias |
 | 5 | **F5** partición 2\|3, **F7** heal, **P4** líder zombi | R | E1 + sonda por la minoría | La minoría no confirma; truncado tras el heal; 0 elecciones al volver |
-| 6 | **F8** respuesta perdida (`proc-kill` de un gateway con escrituras en vuelo); **F9** entrega duplicada (mismo `request_id` repetido por dos gateways a la vez) | J | SDK escritores | Mismo token, ninguna aplicación doble (checker) |
+| 6 | **F8** respuesta perdida (`proc-kill` de un gateway con escrituras en vuelo); **F9** entrega duplicada (mismo `request_id` repetido por dos gateways a la vez, y otra vez tras caer el líder) | J | SDK escritores | Mismo token, ninguna aplicación doble (checker) |
 | 7 | Carga concurrente: W2 + **W3** (*hot shard*) + **F12** (E3 con escritores que coinciden en el mismo id, sin fallos y con la caída del líder del shard en medio) | J | E3, W3 | Sin mezclas vector/metadatos; última escritura del líder |
 | 8 | **F16** sobrecarga sostenida + **F17** amplificación | R + J | E2 por encima de la capacidad | Respuestas dentro del plazo y marcadas; 429 de la admisión; trabajo útil con y sin *hedge* (`full_per_second`) |
 
@@ -213,6 +217,9 @@ así cada resultado lleva su predicción escrita antes.
     violaciones y todas las redirecciones de los logs explicadas por una lectura.
 - [ ] **J3-05** — **F20/F21** contra F2: clave inválida, colección sin permiso y replay de una
   mutación autenticada (dedup).
+  - El replay ya tiene carga (2026-12-26): `{scenario: duplicate, resend-after: D}` repite cada escritura
+    `D` ms después con el mismo `request_id`. La hace un cliente legítimo: falta decidir si F21 pide
+    también repetirla con otra clave o sin ella.
 - [ ] **RJ3-01** — F13/F14, F18 y F19: la justificación de por qué no aplican, en `01`.
 
 ### 4.3 Campaña específica de P19

@@ -414,14 +414,16 @@ make campaign-f3                         # calentamiento y todas (experiments/ca
 | `scenario: e3` | `queries` escrituras y otras tantas lecturas por id sobre los mismos 16 ids |
 | `scenario: mix` + `write-percent: P` | `queries` búsquedas y las escrituras que hagan falta para que sean el P % (1–99). Cada cliente toma la siguiente operación de una lista común |
 | `scenario: read-back` + `read-after: D1,D2…` | Escribe un id y lo lee `D` ms después de confirmarse, `queries` veces por cada nivel de consistencia y retraso (F11). `clients`: 3, o un múltiplo de 3 hasta el número de shards. Sin fallos |
+| `scenario: duplicate` + `resend-after: D` | `queries` escrituras, cada una entregada dos veces con el mismo `request_id` por dos gateways, la segunda `D` ms después de la primera (F9, F21). Con 0 salen a la vez. Cada uno de los `clients` escritores son dos clientes del SDK |
 | `scenario: load` + `clients: 1` | La carga masiva es la carga de trabajo: `vectors` vectores en lotes de `batch-size`, sin nada cargado antes. Un fallo cae en mitad de ella, `fault-after` segundos después de empezar (P6) |
-| `hot-shard: N` | En `mix` y `e3`: todas las escrituras de la carga van a 16 ids que viven en el shard N |
+| `hot-shard: N` | En `mix`, `e3` y `duplicate`: todas las escrituras de la carga van a 16 ids que viven en el shard N |
 | `filter-percent: P` | Las búsquedas llevan un filtro por `price` que cumple cerca del P % de los vectores |
 | `client-timeout: S` | Plazo de los clientes de la carga por intento (10 s si no se dice). No cambia el del cargador, las sondas ni las lecturas finales. Con 2 s o menos, el plazo de escritura del gateway, el cliente puede abandonar una escritura antes de recibir su respuesta |
 
-`run.json` guarda `client_timeout_s`, `write_percent`, `hot_shard`, `filter_percent` y `read_after_ms`
-(`null` si no se piden) y, cuando tocan, `writes`, `filter`, `filter_passes` y `write_conflicts`: escrituras confirmadas que
-empezaron con otra confirmada del mismo id en vuelo (en `e3` y con `hot-shard`).
+`run.json` guarda `client_timeout_s`, `write_percent`, `hot_shard`, `filter_percent`, `read_after_ms` y
+`resend_after_ms` (`null` si no se piden) y, cuando tocan, `writes`, `filter`, `filter_passes` y
+`write_conflicts`: escrituras confirmadas que empezaron con otra confirmada del mismo id en vuelo (en `e3` y
+en `mix` con `hot-shard`).
 
 `read-back` mide cuánto tarda un cliente en ver su propia escritura, y evita lo que cerraría antes esa
 ventana. Un seguidor se entera de que una escritura está confirmada con el siguiente mensaje de su líder,
@@ -434,6 +436,20 @@ los latidos. Deja en `run.json`, `read_back`:
 - `unexplained_redirects`: redirecciones de los logs de los gateways que ninguna lectura explica.
 
 `redirected` y `unexplained_redirects` son `null` si no hay logs de los gateways.
+
+`duplicate` deja en `run.json`, `duplicates`:
+- `writes`; `both_confirmed` y `one_confirmed`, con las dos copias confirmadas o solo una; y
+  `same_answer`, las que recibieron en las dos el mismo token y el mismo `created`;
+- según los clientes, `overlapped` (las dos copias en vuelo a la vez, por gateways distintos) y
+  `after_newer` (la segunda salió con una versión más nueva del id ya confirmada: aplicarla otra vez la
+  desharía);
+- según los logs del storage (`null` sin ellos), `from_table` (un líder contestó el duplicado con el
+  resultado guardado, `write.dedup_hit`) y `by_new_leader` (y no era el que confirmó la escritura). Un
+  duplicado que llega con la primera copia sin confirmar espera su mismo resultado y no deja línea;
+- `extra_positions`: posiciones de los logs que ninguna escritura confirmada explica. Las pueden explicar
+  `new_leaders` (cada líder nuevo añade su no-op) y `unanswered` (escrituras de cualquier cliente que
+  nadie vio confirmadas). Si sobran más, un duplicado entró en el log: la máquina de estados tampoco lo
+  aplica dos veces, pero hay que mirarlo.
 
 `load` deja en `run.json`, `load`: `loaded`, `seconds`, `vectors_per_second`, `batches` (los enviados,
 reenvíos incluidos), `split_batches` (con unos elementos confirmados y otros no: un lote no es atómico),
@@ -454,10 +470,12 @@ paraba la ejecución. `raft_events` cuenta además `raft.append_rejected`.
 - `campaign`: el commit que fijó la predicción, los clústeres que hicieron falta, la orden exacta y el
   juicio, en tres listas:
   - `unusable`: no prueba nada (no terminó, el checker no revisó nada, algún nivel de lectura se quedó
-    sin respuestas durante el fallo o, en `read-back`, con algún retraso, o es F12 y no hubo ningún
-    conflicto). No se archiva: se queda en `runs/`;
+    sin respuestas durante el fallo o, en `read-back`, con algún retraso, es F12 y no hubo ningún
+    conflicto, o en `duplicate` no se dio el caso que se busca: dos copias en vuelo a la vez o, con un
+    fallo y retraso, un duplicado contestado por otro líder). No se archiva: se queda en `runs/`;
   - `broken`: se incumplió una garantía. En `read-back`, también que una lectura con token o `strong` no vea
-    su propia escritura. Se archiva, porque es un resultado;
+    su propia escritura; en `duplicate`, que las dos copias reciban respuestas distintas. Se archiva,
+    porque es un resultado;
   - `review`: hay que mirar el anfitrión (elecciones antes del fallo, cobertura 0 por casi todos los
     gateways lejos del fallo) o una condición (G8).
 

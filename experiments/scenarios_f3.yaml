@@ -14,8 +14,9 @@
 #   title, workload, claim, prediction, refuted_if
 #   tool            runner_native (por defecto) o cluster_restart
 #   args            opciones de la herramienta, sin los guiones: {scenario: e1, queries: 2000}
-#                   Cargas: e1, e2, e3 y mix (con write-percent); se combinan con hot-shard,
-#                   filter-percent y client-timeout (docs/interfaces_internas.md §16)
+#                   Cargas: e1, e2, e3, mix (con write-percent), read-back, load y duplicate (con
+#                   resend-after); hot-shard, filter-percent y client-timeout las matizan
+#                   (docs/interfaces_internas.md §16)
 #   faults          fallos con la sintaxis de experiments/faults_native.py. Papeles: leader:s0,
 #                   follower:s0, leader:most (el que más lidera) e idle:1, idle:2 (no lideran nada)
 #   config          cambios sobre deploy/native/config.native.yaml: {timeouts_ms.attempt: 299}
@@ -83,6 +84,73 @@ scenarios:
       fault-after: 2
       fault-duration: 10
     faults: ["proc-kill:n2/gateway", "proc-kill:n4/gateway"]
+
+  F9-a-la-vez:
+    course: [F9]
+    line: J
+    author: Josué
+    title: Entrega duplicada, las dos copias de cada escritura a la vez por dos gateways
+    workload: >-
+      4 000 upserts, cada uno con su id, sobre 5 000 vectores (d = 128). Cada uno se envía dos veces a la
+      vez, con el mismo `request_id`, por dos gateways distintos. 8 escritores: 16 peticiones en vuelo.
+      Sin fallos.
+    claim: >-
+      Dos copias de una escritura que llegan juntas al líder se aplican una sola vez: la segunda espera
+      el resultado de la primera o recibe el que ya está guardado, y las dos llevan el mismo token.
+    prediction: >-
+      Las 4 000 escrituras con sus dos copias confirmadas y la misma respuesta, y al menos 3 800 con las
+      dos en vuelo a la vez. 0 posiciones de más en los logs, 0 elecciones, 0 errores, 0 violaciones y 0
+      perdidas. Casi todos los duplicados esperan a la copia que está en vuelo, que es el caso difícil y
+      no deja línea en el log. Como mucho 400 (el 10 %) llegan con la primera ya confirmada y salen de
+      la tabla (`write.dedup_hit`); puede ser ninguno (en ensayos sin archivar, en otra máquina, 0 de
+      600 sin carga y 201 de 4 000 con ella saturada). p99 de escritura por debajo de 100 ms.
+    refuted_if: >-
+      las dos copias de una escritura reciben respuestas distintas, hay `duplicate_applied` u otra
+      violación, una posición de más sin elecciones, una elección, una escritura perdida o sin
+      confirmar, o el p99 llega a 200 ms.
+    args: {scenario: duplicate, resend-after: 0, vectors: 5000, queries: 4000, clients: 8}
+
+  F9-cae-lider:
+    course: [F9]
+    line: J
+    author: Josué
+    title: Entrega duplicada 3 s después, con el líder caído en medio
+    workload: >-
+      16 000 upserts de 8 escritores sobre 16 ids que viven en s0, con 5 000 vectores (d = 128). Cada uno
+      se vuelve a enviar 3 s después, con el mismo `request_id` y por otro gateway. A los 4 s, `docker
+      kill` del nodo que lidera s0, durante 10 s. Son 16 000 para que la carga cubra el fallo entero
+      aunque vaya a 800 escrituras/s.
+    claim: >-
+      Lo que ya se aplicó no lo recuerda solo el líder: va en el log. El líder nuevo reconoce un
+      duplicado de una escritura que confirmó el anterior, devuelve su mismo resultado y no deshace las
+      versiones más nuevas del mismo id.
+    prediction: >-
+      Ninguna escritura con dos respuestas distintas. El líder nuevo contesta con el resultado guardado
+      entre 200 y 2 000 duplicados de escrituras que confirmó el caído: las de los 3 s antes de la
+      caída, o sea unas 3 veces el ritmo por segundo (en un ensayo sin archivar, en otra máquina, 52 a
+      18 escrituras/s). Con menos de 50 la ejecución no prueba la afirmación: se dice en el registro y
+      se repite.
+      En más del 95 % de los duplicados ya había una versión más nueva del id, y sigue ahí. s0 vuelve a
+      confirmar en 0,9–1,8 s, salvo voto dividido, y hay una ronda de elección por cada shard que
+      lideraba el nodo. Por esa ventana sin líder, entre 20 y 240 escrituras acaban con una sola copia
+      confirmada; sin voto dividido, todas tienen al menos una. Las posiciones de más no pasan de los
+      líderes nuevos más las escrituras que nadie vio confirmadas. 0 violaciones y 0 perdidas. La carga
+      sigue cuando el nodo vuelve.
+    refuted_if: >-
+      las dos copias de una escritura reciben respuestas distintas, hay `duplicate_applied`, una versión
+      vieja que tapa a una nueva u otra violación, se pierde una confirmada, sobran posiciones que ni
+      los líderes nuevos ni las escrituras sin respuesta explican, s0 tarda más de 2,5 s sin voto
+      dividido o más de 4,5 s con él, o hay una elección en un shard que el nodo no lideraba.
+    args:
+      scenario: duplicate
+      resend-after: 3000
+      hot-shard: 0
+      vectors: 5000
+      queries: 16000
+      clients: 8
+      fault-after: 4
+      fault-duration: 10
+    faults: ["node-kill:leader:s0"]
 
   W3-hot-shard:
     course: [W3]

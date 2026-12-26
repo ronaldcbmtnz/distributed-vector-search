@@ -5,8 +5,9 @@
 
 Same scenarios (e1 mixed, e2 search, e3 consistency), dataset and report as the phase 1 runner
 (experiments/runner.py), plus the workloads of phase 3: `mix` (any share of writes), a hot shard,
-filtered searches, `read-back` (write an id and read it a while later) and `load` (the bulk load is
-the workload, so that a fault can fall in the middle of it). And what the evidence needs:
+filtered searches, `read-back` (write an id and read it a while later), `duplicate` (every write is
+delivered twice, through two gateways) and `load` (the bulk load is the workload, so that a fault
+can fall in the middle of it). And what the evidence needs:
 - the SDK spreads requests over the 5 gateways with failover (retries on);
 - faults come from the phase 2 injector (experiments/faults_native.py), one or two at once
   (more only with --beyond-tolerance, to show the limit of the guarantee);
@@ -23,10 +24,13 @@ the workload, so that a fault can fall in the middle of it). And what the eviden
 from __future__ import annotations
 
 import argparse
+import bisect
 import contextlib
+import itertools
 import json
 import math
 import os
+import re
 import shutil
 import sys
 import threading
@@ -76,6 +80,7 @@ from experiments.workloads import (
     READ_LEVELS,
     ids_in_shard,
     read_back_ids,
+    run_duplicate_workload,
     run_e3_workload,
     run_mixed_workload,
     run_ratio_workload,
@@ -396,6 +401,123 @@ def _parse_ts(text: str) -> datetime | None:
         return datetime.fromisoformat(text.replace("Z", "+00:00"))
     except (TypeError, ValueError):
         return None
+
+
+def who_answered(log_dir: Path) -> tuple[dict[str, str], dict[str, set[str]]] | None:
+    """From the storage logs, by `request_id`: the node that confirmed each write, and the nodes
+    that answered a duplicate of it from their table (`write.dedup_hit`). None without logs.
+
+    A duplicate that arrives with the write still in flight waits for its result with it, and
+    leaves no line."""
+    paths = sorted(log_dir.glob("storage-*.jsonl"))
+    confirmed: dict[str, str] = {}
+    from_table: dict[str, set[str]] = {}
+    for path in paths:
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if '"write.committed"' not in line and '"write.dedup_hit"' not in line:
+                continue
+            with contextlib.suppress(json.JSONDecodeError):  # the last line may be cut
+                event = json.loads(line)
+                request, node = str(event.get("request_id")), str(event.get("node_id"))
+                if event.get("event") == "write.committed":
+                    confirmed[request] = node
+                elif event.get("event") == "write.dedup_hit":
+                    from_table.setdefault(request, set()).add(node)
+    return (confirmed, from_table) if paths else None
+
+
+def extra_positions(
+    histories: Iterable[dict[str, Any]], before: dict[str, Any] | None, after: dict[str, Any] | None
+) -> int | None:
+    """Positions of the shards' logs used since `before` that no confirmed write explains: a
+    duplicate with an entry of its own, a write whose client got no answer, or the no-op of a new
+    leader. Without new leaders and with every write answered, only the first is left."""
+
+    def applied(status: dict[str, Any] | None) -> dict[int, int]:
+        top: dict[int, int] = {}
+        for r in ((status or {}).get("body") or {}).get("replicas") or []:
+            if "applied_seq" in r:
+                top[int(r["shard"])] = max(top.get(int(r["shard"]), 0), int(r["applied_seq"]))
+        return top
+
+    old, new = applied(before), applied(after)
+    if not old or old.keys() != new.keys():
+        return None
+    confirmed = {
+        (h["token"]["shard"], h["token"]["seq"])
+        for h in histories
+        if h.get("op") in WRITE_OPS and h.get("outcome") == "ok" and h.get("token")
+    }
+    return sum(new.values()) - sum(old.values()) - len(confirmed)
+
+
+def unanswered(histories: Iterable[dict[str, Any]]) -> int:
+    """Writes of any client that nobody saw confirmed: they may have been applied, or not."""
+    outcomes: dict[tuple[Any, Any], bool] = {}
+    for h in histories:
+        if h.get("op") in WRITE_OPS and h.get("request_id"):
+            key = (h.get("id"), h["request_id"])
+            outcomes[key] = outcomes.get(key, False) or h.get("outcome") == "ok"
+    return sum(not ok for ok in outcomes.values())
+
+
+_COPY = re.compile(r"-copy-\d+-([ab])")
+
+
+def duplicates(
+    histories: Iterable[dict[str, Any]],
+    answered: tuple[dict[str, str], dict[str, set[str]]] | None,
+) -> dict[str, Any]:
+    """What became of the two copies of each write of the `duplicate` load (F9, F21).
+
+    `same_answer`: both were confirmed with the same token and the same `created`. The rest say
+    whether the run tried the hard cases. As the clients saw it: `overlapped`, both copies in
+    flight at once through different gateways; `after_newer`, the second one left when a newer
+    version of the id was already confirmed, which a second application would undo. From the
+    storage logs (`answered`, None without them): `from_table`, a leader answered the duplicate
+    with the stored result; `by_new_leader`, that leader was not the one that confirmed the write.
+    """
+    copies: dict[str, dict[str, dict[str, Any]]] = {}
+    versions: dict[Any, list[tuple[float, int]]] = {}
+    for h in histories:
+        copy = _COPY.search(str(h.get("client_id")))
+        if copy is None or h.get("op") not in WRITE_OPS:
+            continue
+        copies.setdefault(str(h["request_id"]), {})[copy[1]] = h
+        if h["outcome"] == "ok":
+            versions.setdefault(h["id"], []).append((h["t_resp_mono"], h["token"]["seq"]))
+    newest: dict[Any, tuple[list[float], list[int]]] = {}  # id -> when, highest version until then
+    for item, seen in versions.items():
+        seen.sort()
+        highest = itertools.accumulate((seq for _, seq in seen), max)
+        newest[item] = ([t for t, _ in seen], list(highest))
+    counts = Counter[str]()
+    for request, pair in copies.items():
+        sent = sorted(pair.values(), key=lambda h: float(h["t_inv_mono"]))
+        confirmed = [h for h in sent if h["outcome"] == "ok"]
+        counts["one_confirmed"] += len(confirmed) == 1
+        if len(confirmed) < 2:
+            continue
+        first, second = confirmed
+        counts["both_confirmed"] += 1
+        counts["same_answer"] += first["result_summary"] == second["result_summary"]
+        counts["overlapped"] += (
+            second["t_inv_mono"] < first["t_resp_mono"] and first["gateway"] != second["gateway"]
+        )
+        when, highest_seq = newest[first["id"]]
+        before = bisect.bisect_left(when, second["t_inv_mono"])
+        counts["after_newer"] += before > 0 and highest_seq[before - 1] > first["token"]["seq"]
+        if answered is not None:
+            by, table = answered[0].get(request), answered[1].get(request, set())
+            counts["from_table"] += bool(table)
+            counts["by_new_leader"] += by is not None and bool(table - {by})
+    names = ("both_confirmed", "one_confirmed", "same_answer", "overlapped", "after_newer")
+    logged = ("from_table", "by_new_leader")
+    return {
+        "writes": len(copies),
+        **{name: counts[name] for name in names},
+        **{name: None if answered is None else counts[name] for name in logged},
+    }
 
 
 def count_events(log_dir: Path, start: str, end: str) -> dict[str, Any]:
@@ -855,6 +977,25 @@ def native_report(run: dict[str, Any]) -> str:
     reads = run.get("final_reads")
     if reads:
         lines.append(f"- Final strong reads: {reads}.")
+    twice = run.get("duplicates")
+    if twice:
+        lines += [
+            "",
+            "### Writes delivered twice (F9)",
+            "",
+            "Each write was sent through two gateways with one `request_id`, the second copy "
+            f"{run['resend_after_ms']} ms after the first. Log positions that no confirmed write "
+            f"explains: {twice['extra_positions']}, with {twice['new_leaders']} new leaders (one "
+            f"no-op each) and {twice['unanswered']} writes that nobody saw confirmed.",
+            "",
+            "| Writes | Both copies confirmed | Same answer | Only one confirmed "
+            "| In flight at once "
+            "| Second one after a newer version | Answered from the table | By another leader |",
+            "|---:|---:|---:|---:|---:|---:|---:|---:|",
+            f"| {twice['writes']} | {twice['both_confirmed']} | {twice['same_answer']} | "
+            f"{twice['one_confirmed']} | {twice['overlapped']} | {twice['after_newer']} | "
+            f"{twice['from_table']} | {twice['by_new_leader']} |",
+        ]
     back = run.get("read_back")
     if back:
         lines += [
@@ -916,13 +1057,18 @@ def _validate(args: argparse.Namespace) -> list[Any]:
         raise ValueError("--write-percent goes with --scenario mix, which needs it")
     if args.write_percent is not None and not 1 <= args.write_percent <= 99:
         raise ValueError("--write-percent must be 1..99 (e2 is the workload without writes)")
-    if args.hot_shard is not None and (args.scenario not in {"mix", "e3"} or args.hot_shard < 0):
-        raise ValueError("--hot-shard is a shard number, for --scenario mix or e3")
+    if args.hot_shard is not None and (
+        args.scenario not in {"mix", "e3", "duplicate"} or args.hot_shard < 0
+    ):
+        raise ValueError("--hot-shard is a shard number, for --scenario mix, e3 or duplicate")
+    if (args.scenario == "duplicate") != (args.resend_after is not None):
+        raise ValueError("--resend-after goes with --scenario duplicate, which needs it")
+    if args.resend_after is not None and not 0 <= args.resend_after <= 10_000:
+        raise ValueError("--resend-after must be 0..10000 ms")
     if args.scenario == "load" and args.clients != 1:
         raise ValueError("load is one client, the loader: --clients 1")
-    if args.filter_percent is not None and (
-        args.scenario in {"e3", "read-back", "load"} or not 1 <= args.filter_percent <= 100
-    ):
+    searches = args.scenario in {"e1", "e2", "mix"}
+    if args.filter_percent is not None and not (searches and 1 <= args.filter_percent <= 100):
         raise ValueError("--filter-percent must be 1..100, for a workload with searches")
     if (args.scenario == "read-back") != (args.read_after is not None):
         raise ValueError("--read-after goes with --scenario read-back, which needs it")
@@ -988,6 +1134,7 @@ def run_native(args: argparse.Namespace) -> Path:
         "hot_shard": args.hot_shard,
         "filter_percent": args.filter_percent,
         "read_after_ms": args.read_after,
+        "resend_after_ms": args.resend_after,
         "git_commit": _git_commit(),
         "started_at": _utc_now(),
         "started_mono": started,
@@ -999,6 +1146,8 @@ def run_native(args: argparse.Namespace) -> Path:
     }
     if args.scenario == "mix":
         run["writes"] = writes_for(args.queries, args.write_percent)
+    if args.scenario == "duplicate":
+        run["writes"] = args.queries
     _write_json(run_dir / "run.json", run)
     rows: list[dict[str, Any]] = []
     recall: float | None = None
@@ -1175,6 +1324,14 @@ def run_native(args: argparse.Namespace) -> Path:
                     num_shards=num_shards,
                     **common,
                 )
+            elif args.scenario == "duplicate":
+                rows = run_duplicate_workload(
+                    queries=queries,
+                    writes=args.queries,
+                    resend_after_ms=args.resend_after,
+                    hot_ids=hot_ids,
+                    **common,
+                )
             else:
                 metadata = [
                     json.loads(line)
@@ -1238,13 +1395,16 @@ def run_native(args: argparse.Namespace) -> Path:
             [client_dir], observations=[observations] if observations.exists() else []
         )
         histories = load_histories(client_dir)
-        if args.scenario == "e3" or hot_ids:  # the loads that write the same ids again and again
+        # the loads whose writers meet on the same ids; the two copies of a write are not a conflict
+        if args.scenario == "e3" or (hot_ids and args.scenario == "mix"):
             run["write_conflicts"] = write_conflicts(histories)
         status_after = admin_status(gateway_urls, args.admin_api_key)
         _write_json(run_dir / "status_after.json", status_after or {})
         if status_after:
             run["durability_check"] = durability_check(histories, status_after["body"])
             run["elections_from_status"] = elections_from_status(status_before, status_after)
+        if args.scenario == "duplicate":
+            unexplained = extra_positions(histories, status_before, status_after)
         if faults:
             journal = [
                 json.loads(line)
@@ -1295,6 +1455,15 @@ def run_native(args: argparse.Namespace) -> Path:
         if back_ids and run["status"] == "completed":
             redirects = stale_redirects(logs_dir, run["started_at"], run["finished_at"])
             run["read_back"] = read_back(load_histories(client_dir), back_ids, redirects)
+        if args.scenario == "duplicate" and run["status"] == "completed":
+            histories, answered = load_histories(client_dir), who_answered(logs_dir)
+            elected = run["raft_events"]["events"]["raft.leader_elected"]
+            run["duplicates"] = {
+                **duplicates(histories, answered),
+                "extra_positions": unexplained,
+                "new_leaders": None if answered is None else elected,
+                "unanswered": unanswered(histories),
+            }
         _write_json(run_dir / "run.json", run)
         report = build_report(run, rows, recall, e3_check) + native_report(run)
         (run_dir / "report.md").write_text(report, encoding="utf-8")
@@ -1315,11 +1484,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--scenario",
-        choices=("e1", "e2", "e3", "mix", "read-back", "load"),
+        choices=("e1", "e2", "e3", "mix", "read-back", "duplicate", "load"),
         default="e2",
         help="e1: searches and as many upserts, by separate clients; e2: searches; e3: writes and "
         "reads of the same 16 ids; mix: searches and --write-percent of upserts; read-back: write "
         "an id and read it --read-after ms later, --queries times per consistency level and delay; "
+        "duplicate: --queries writes, each delivered twice through two gateways; "
         "load: the bulk load of --vectors is the workload, so the fault falls during it",
     )
     parser.add_argument("--run-id", required=True)
@@ -1343,7 +1513,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--hot-shard",
         type=int,
-        help="mix and e3: every write goes to 16 ids that live in this shard",
+        help="mix, e3 and duplicate: every write goes to 16 ids that live in this shard",
     )
     parser.add_argument(
         "--filter-percent",
@@ -1355,6 +1525,12 @@ def _parser() -> argparse.ArgumentParser:
         type=_delays,
         metavar="MS,MS...",
         help="read-back: ms from the confirmation of a write to the read of its id",
+    )
+    parser.add_argument(
+        "--resend-after",
+        type=int,
+        metavar="MS",
+        help="duplicate: ms from the first copy of a write to the second one (0: both at once)",
     )
     parser.add_argument(
         "--client-timeout",

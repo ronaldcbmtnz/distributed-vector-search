@@ -195,6 +195,27 @@ def _read_back_table(back: Mapping[str, Any]) -> list[str]:
     ]
 
 
+def _duplicates_table(twice: Mapping[str, Any]) -> list[str]:
+    """What became of the two copies of each write (F9, F21)."""
+    return [
+        "| Escrituras entregadas dos veces | Número |",
+        "|---|---|",
+        f"| Total | {twice['writes']} |",
+        f"| Confirmadas las dos copias / solo una | {twice['both_confirmed']} / "
+        f"{twice['one_confirmed']} |",
+        f"| Con la misma respuesta (token y `created`) | {twice['same_answer']} |",
+        f"| Las dos copias en vuelo a la vez, por gateways distintos | {twice['overlapped']} |",
+        "| La segunda copia salió con una versión más nueva ya confirmada | "
+        f"{twice['after_newer']} |",
+        f"| Duplicado contestado con el resultado guardado | {num(twice['from_table'])} |",
+        f"| ... por un líder distinto del que confirmó | {num(twice['by_new_leader'])} |",
+        "| Posiciones del log que ninguna escritura confirmada explica | "
+        f"{num(twice['extra_positions'])} |",
+        "| Líderes nuevos (un no-op cada uno) / escrituras que nadie vio confirmadas | "
+        f"{num(twice['new_leaders'])} / {twice['unanswered']} |",
+    ]
+
+
 def _restart_table(run: Mapping[str, Any]) -> list[str]:
     replicas = run.get("replicas") or {}
     restarted, early = replicas.get("replicas_restarted"), replicas.get("ready_too_early")
@@ -245,6 +266,11 @@ def _configuration(s: Scenario, run_dir: Path, run: Mapping[str, Any]) -> str:
         items.append(
             f"Escribir un id y leerlo después: {run.get('queries')} veces por nivel y retraso "
             f"({delays} ms). Cada cliente tiene un shard para él solo."
+        )
+    if run.get("resend_after_ms") is not None:
+        items.append(
+            f"Entrega duplicada: {run.get('writes')} escrituras, cada una enviada dos veces con el "
+            f"mismo `request_id` por dos gateways, la segunda {run['resend_after_ms']} ms después."
         )
     if run.get("filter"):
         items.append(
@@ -319,6 +345,8 @@ def _evidence(run_dir: Path, run: Mapping[str, Any]) -> str:
         items += [f"{title}: {text}" for text in campaign.get(key) or []]
     if run.get("read_back"):
         table += ["", *_read_back_table(run["read_back"])]
+    if run.get("duplicates"):
+        table += ["", *_duplicates_table(run["duplicates"])]
     return _bullets(items) + "\n\n" + "\n".join(table)
 
 

@@ -71,6 +71,11 @@ def build_report(
         )
     elif run["scenario"] == "load":
         workload = f"bulk load of {run['vectors']} vectors in batches of {run['batch_size']}"
+    elif run["scenario"] == "duplicate":
+        workload = (
+            f"{run['queries']} upserts, each delivered twice through two gateways, "
+            f"{run['resend_after_ms']} ms apart"
+        )
     elif run["scenario"] == "read-back":
         workload = (
             f"{run['queries']} times per consistency level and delay: write an id and read it "

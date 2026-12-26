@@ -9,6 +9,7 @@ import time
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+from queue import SimpleQueue
 from typing import Any
 
 import numpy as np
@@ -160,6 +161,7 @@ def _upsert(
     collection: str,
     queries: np.ndarray,
     run_id: str,
+    request_id: str | None = None,  # None: the SDK makes one up
 ) -> dict[str, Any]:
     """One upsert that the searches never return: its metadata name another run."""
     t_inv = time.monotonic()
@@ -178,6 +180,7 @@ def _upsert(
                 "ver": version,
                 "experiment_run_id": f"{run_id}-writes",
             },
+            request_id=request_id,
         )
     except (ClientError, ValueError, TypeError) as exc:
         status = _failure_status(exc)
@@ -709,4 +712,99 @@ def run_read_back_workload(
 
     with ThreadPoolExecutor(max_workers=clients) as pool:
         futures = [pool.submit(worker, shard) for shard in range(clients)]
+        return [row for future in as_completed(futures) for row in future.result()]
+
+
+def run_duplicate_workload(
+    *,
+    base_url: str,
+    api_key: str,
+    collection: str,
+    queries: np.ndarray,
+    writes: int,
+    resend_after_ms: int,
+    clients: int,
+    run_id: str,
+    history_dir: Path,
+    workload_started: threading.Event,
+    hot_ids: Sequence[str] | None = None,
+    max_retries: int = 0,
+    timeout: float = CLIENT_TIMEOUT_S,
+) -> list[dict[str, Any]]:
+    """Deliver every write twice, with the same `request_id`, through two gateways (F9, F21).
+
+    With `resend_after_ms` = 0 both copies leave at the same time, and a writer does not start the
+    next write until both are answered: the second copy meets the first one still in flight. With
+    more, the second copy leaves that long after the first one, whatever became of it, while the
+    writer goes on: by then another leader may be in charge, or the id may hold a newer version.
+
+    Each of the `clients` writers is two SDK clients, `-a` and `-b`. Both take the gateways in turn
+    and `-b` starts one further, so that the copies of a write go through different gateways while
+    no gateway fails.
+
+    Each write has its own id, or one of `hot_ids`, drawn.
+    """
+    urls = base_url.split(",")
+    if len(urls) < 2:
+        raise ValueError("sending a write through two gateways needs at least two")
+    draw = draw_shared_ids(len(hot_ids), writes) if hot_ids else []
+    turns = itertools.count()  # next() is atomic: no two writers get the same write
+    together = resend_after_ms == 0
+
+    def deliver(
+        writer: int, copy: int, sent: SimpleQueue[tuple[int, float] | None], both: threading.Barrier
+    ) -> list[dict[str, Any]]:
+        first = (writer + copy) % len(urls)
+        name = f"{writer:02d}-{'ab'[copy]}"
+        rows: list[dict[str, Any]] = []
+
+        def upsert(write: int) -> None:
+            if together:
+                both.wait()
+            rows.append(
+                _upsert(
+                    client,
+                    2 * write + copy,
+                    hot_ids[draw[write]] if hot_ids else f"{run_id}-write-{write:08d}",
+                    write + 1,
+                    collection=collection,
+                    queries=queries,
+                    run_id=run_id,
+                    request_id=f"{run_id}-twice-{write:08d}",
+                )
+            )
+
+        with DVSClient(
+            base_url=",".join(urls[first:] + urls[:first]),
+            api_key=api_key,
+            timeout=timeout,
+            max_retries=max_retries,
+            history_path=str(history_dir / f"history-copy-{name}.jsonl"),
+            client_id=f"{run_id}-copy-{name}",
+        ) as client:
+            try:
+                if copy == 0:
+                    while (write := next(turns)) < writes:
+                        workload_started.set()
+                        sent.put((write, time.monotonic()))
+                        upsert(write)
+                else:
+                    while (item := sent.get()) is not None:
+                        write, sent_at = item
+                        wait = sent_at + resend_after_ms / 1000.0 - time.monotonic()
+                        time.sleep(max(0.0, wait))
+                        upsert(write)
+            except BaseException:  # the other copy must not wait for this one
+                both.abort()
+                raise
+            finally:
+                sent.put(None)
+        return rows
+
+    with ThreadPoolExecutor(max_workers=2 * clients) as pool:
+        futures = []
+        for writer in range(clients):
+            sent: SimpleQueue[tuple[int, float] | None] = SimpleQueue()
+            both = threading.Barrier(2)
+            futures += [pool.submit(deliver, writer, copy, sent, both) for copy in (0, 1)]
         return [row for future in as_completed(futures) for row in future.result()]

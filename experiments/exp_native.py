@@ -230,6 +230,23 @@ def verdict(s: Scenario, run_dir: Path, run: Mapping[str, Any]) -> dict[str, lis
         elif back["unexplained_redirects"]:
             n = back["unexplained_redirects"]
             review.append(f"{n} redirecciones al líder que ninguna lectura de la carga explica")
+    twice = run.get("duplicates")
+    if twice:
+        other = twice["both_confirmed"] - twice["same_answer"]
+        if other:
+            broken.append(f"{other} escrituras respondieron cosas distintas a sus dos copias")
+        if run.get("resend_after_ms") == 0 and not twice["overlapped"]:
+            unusable.append("ninguna escritura tuvo sus dos copias en vuelo a la vez")
+        if run.get("resend_after_ms") and s.faults and not twice["by_new_leader"]:
+            unusable.append("ningún duplicado llegó a un líder distinto del que confirmó")
+        explained = (twice["new_leaders"] or 0) + twice["unanswered"]
+        if twice["extra_positions"] is None:
+            review.append("sin estado de los shards: no se sabe si un duplicado entró en el log")
+        elif twice["extra_positions"] > explained:
+            review.append(
+                f"{twice['extra_positions'] - explained} posiciones del log sin explicar: un "
+                "duplicado pudo entrar en él, aunque solo se aplique una vez"
+            )
     if (run.get("deadline_check") or {}).get("ok") is False:
         late = run["deadline_check"].get("violations")
         review.append(f"{late} búsquedas fuera de plazo (G8): mirar si se cumplía su condición")
