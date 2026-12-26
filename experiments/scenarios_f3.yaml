@@ -46,3 +46,120 @@ scenarios:
       hay un error, un parcial, una elección durante las operaciones, una violación o una escritura
       perdida, el recall baja de 1 o el p99 de búsqueda llega a 200 ms.
     args: {scenario: e1, vectors: 5000, queries: 400, clients: 4}
+
+  F8-dos-gateways:
+    course: [F8]
+    line: J
+    author: Josué
+    title: Respuesta perdida, dos gateways mueren con escrituras en vuelo
+    workload: >-
+      Casi solo escrituras, para que haya muchas en vuelo: 9 900 upserts, cada uno con su id, y 100
+      búsquedas de 16 clientes del SDK repartidos entre los 5 gateways, con 3 reintentos, sobre 5 000
+      vectores (d = 128). A los 2 s, `kill -9` de los gateways de n2 y n4; el supervisor los relanza.
+    claim: >-
+      Una escritura confirmada por el líder cuya respuesta se pierde con su gateway no se aplica dos
+      veces: el SDK la reenvía por otro gateway con el mismo `request_id` y el líder le devuelve el
+      resultado guardado, con el mismo token.
+    prediction: >-
+      Todas las escrituras acaban confirmadas y ningún shard tarda más de 0,5 s en volver a confirmar
+      (en `f2-rj05-a-two-gateways`, 0,16 s). 0 elecciones, 0 parciales y 0 violaciones. Entre 1 y 12
+      `write.dedup_hit` en los logs del storage, todos en los 0,2 s siguientes al fallo y con el `seq`
+      del token que guardó el cliente (en la Fase 2, con 4 escritores, fueron 2). En cada shard, la
+      última posición aplicada es el número de escrituras confirmadas más 1, el no-op de su líder: una
+      aplicación doble sumaría otra. `connection_lost` será bastante mayor que los `dedup_hit`, porque
+      también cuenta los intentos contra un gateway que ya estaba muerto. Con 0 `dedup_hit` (estimado:
+      menos de 1 de cada 5 ejecuciones), la ejecución no prueba la afirmación: se dice en el registro y
+      se repite.
+    refuted_if: >-
+      una escritura se aplica dos veces (posiciones de más en un shard sin que haya habido elecciones, o
+      `duplicate_applied`), un `dedup_hit` devuelve otro `seq`, una escritura queda sin confirmar, hay
+      una elección, o algún shard tarda más de 0,8 s en volver a confirmar.
+    args:
+      scenario: mix
+      write-percent: 99
+      vectors: 5000
+      queries: 100
+      clients: 16
+      fault-after: 2
+      fault-duration: 10
+    faults: ["proc-kill:n2/gateway", "proc-kill:n4/gateway"]
+
+  W3-hot-shard:
+    course: [W3]
+    line: J
+    author: Josué
+    title: Shard caliente, todas las escrituras de la mezcla 80/20 van a s0
+    workload: >-
+      Mezcla 80/20 con 5 000 vectores (d = 128): 2 000 búsquedas y 500 escrituras de 8 clientes. Las 500
+      escrituras van a 16 ids que viven en s0. Sin fallos.
+    claim: >-
+      Concentrar las escrituras en un shard no rompe nada: su líder las ordena todas, y las búsquedas,
+      que leen los 8 shards, siguen completas.
+    prediction: >-
+      Las 500 escrituras confirmadas, todas en s0. 0 errores, 0 parciales, recall = 1, 0 elecciones, 0
+      violaciones y 0 perdidas. A este ritmo (unas 30 escrituras/s) s0 no es un cuello de botella: en
+      `f2-e3` el clúster confirmó 500/s. p99 de búsqueda de 100–150 ms y de escritura de 80–130 ms, como
+      en la Fase 2 con 8 clientes buscando y sin fallo activo (114–133 y 85–108 ms). Pocos conflictos,
+      entre 5 y 40, porque apenas hay una escritura en vuelo a la vez: los conflictos los prueba F12.
+    refuted_if: >-
+      hay un error, un parcial, una elección, una violación, una escritura perdida o fuera de s0, el
+      recall baja de 1, o el p99 de las búsquedas o el de las escrituras llega a 200 ms.
+    args: {scenario: mix, write-percent: 20, hot-shard: 0, vectors: 5000, queries: 2000, clients: 8}
+
+  F12-sin-fallos:
+    course: [F12]
+    line: J
+    author: Josué
+    title: Escrituras concurrentes sobre los mismos ids, sin fallos
+    workload: >-
+      E3 con 5 000 vectores cargados (d = 128): 2 000 escrituras de 4 clientes y 2 000 lecturas
+      `eventual` por id de otros 4, sobre los mismos 16 ids. Cada operación sortea su id.
+    claim: >-
+      Cuando dos escrituras del mismo id coinciden, el líder de su shard decide el orden: ninguna
+      lectura mezcla el vector de una con los metadatos de otra, y al final queda la última que ordenó
+      el líder.
+    prediction: >-
+      Entre 220 y 380 conflictos (`write_conflicts`): con 4 escritores en bucle cerrado y 16 ids, cerca
+      de 1 de cada 7 escrituras empieza con otra del mismo id en vuelo (con los tiempos reales de
+      `f2-e3` y los ids que se sortean ahora salen 267; simulado, 296–338). En `f2-e3` hubo 0. Las 2 000
+      escrituras confirmadas, 0 lecturas mezcladas, 0 violaciones, 0 perdidas y 0 elecciones. p99 de
+      escritura por debajo de 30 ms (en `f2-e3`, 12 ms).
+    refuted_if: >-
+      una lectura mezcla dos escrituras, la lectura final `strong` de un id no enseña su última
+      escritura confirmada, hay otra violación, un error o una elección, o los conflictos salen de
+      150–500.
+    args: {scenario: e3, vectors: 5000, queries: 2000, clients: 8}
+
+  F12-cae-lider:
+    course: [F12]
+    line: J
+    author: Josué
+    title: Escrituras concurrentes sobre los mismos ids mientras cae el líder de su shard
+    workload: >-
+      E3 con 5 000 vectores cargados (d = 128): 10 000 escrituras de 4 clientes y 10 000 lecturas
+      `eventual` por id de otros 4, sobre 16 ids que viven en s0. A los 2 s, `docker kill` del nodo que
+      lidera s0, durante 10 s. Son 10 000 y no 2 000 para que la carga cubra el fallo entero: en
+      `f2-e3`, las 2 000 escrituras duraron 4 s.
+    claim: >-
+      El orden que decidió el líder sobrevive a su caída: el líder nuevo continúa el mismo log, ninguna
+      escritura confirmada se pierde y ninguna lectura mezcla dos escrituras.
+    prediction: >-
+      s0 vuelve a confirmar en 0,9–1,8 s, salvo voto dividido. Una ronda de elección por cada shard que
+      lideraba el nodo y ninguna en los demás. Entre 1 000 y 2 000 conflictos, antes y después de la
+      caída. Entre 15 y 60 escrituras de la carga acaban con resultado desconocido, todas en la ventana
+      sin líder: los 4 escritores van a s0 y agotan sus reintentos en unas décimas de segundo. 0
+      lecturas mezcladas, 0 violaciones y 0 confirmadas perdidas. La carga sigue cuando el nodo vuelve.
+    refuted_if: >-
+      una lectura mezcla dos escrituras, la lectura final `strong` de un id no enseña su última
+      escritura confirmada (o una posterior de resultado desconocido), se pierde una confirmada, hay
+      otra violación, s0 tarda más de 2,5 s sin voto dividido o más de 4,5 s con él, o hay una elección
+      en un shard que el nodo no lideraba.
+    args:
+      scenario: e3
+      hot-shard: 0
+      vectors: 5000
+      queries: 10000
+      clients: 8
+      fault-after: 2
+      fault-duration: 10
+    faults: ["node-kill:leader:s0"]
