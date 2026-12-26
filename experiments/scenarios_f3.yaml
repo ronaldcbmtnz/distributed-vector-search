@@ -106,6 +106,28 @@ scenarios:
       recall baja de 1, o el p99 de las búsquedas o el de las escrituras llega a 200 ms.
     args: {scenario: mix, write-percent: 20, hot-shard: 0, vectors: 5000, queries: 2000, clients: 8}
 
+  W2-mezcla-80-20:
+    course: [W2]
+    line: J
+    author: Josué
+    title: Mezcla 80/20 con las escrituras repartidas, el control de W3
+    workload: >-
+      La misma carga que W3-hot-shard (2 000 búsquedas y 500 escrituras de 8 clientes, 5 000 vectores),
+      pero cada escritura lleva su propio id y caen en los 8 shards. Sin fallos.
+    claim: >-
+      Con una mezcla normal de lecturas y escrituras el sistema responde completo y no pierde nada.
+      Comparada con W3, dice cuánto cuesta que todas las escrituras vayan a un solo shard.
+    prediction: >-
+      Las 500 escrituras confirmadas, entre 56 y 77 por shard (lo fija el hash de los ids) y 0
+      conflictos. 0 errores, 0 parciales, recall = 1, 0 elecciones, 0 violaciones y 0 perdidas. p99 de
+      búsqueda de 100–150 ms y de escritura de 80–130 ms, lo mismo que W3: a unas 30 escrituras/s un
+      solo líder da abasto, y la mediana de escritura de las dos difiere en menos de un 30 %.
+    refuted_if: >-
+      hay un error, un parcial, una elección, una violación o una escritura perdida, el recall baja de
+      1, el p99 de las búsquedas o el de las escrituras llega a 200 ms, o la mediana de escritura de W3
+      pasa de 1,5 veces la de W2.
+    args: {scenario: mix, write-percent: 20, vectors: 5000, queries: 2000, clients: 8}
+
   F12-sin-fallos:
     course: [F12]
     line: J
@@ -163,3 +185,78 @@ scenarios:
       fault-after: 2
       fault-duration: 10
     faults: ["node-kill:leader:s0"]
+
+  F4-5-lider:
+    course: [F4]
+    line: J
+    author: Josué
+    title: Pérdida del 5 % en el nodo que más lidera
+    workload: >-
+      E1 con 5 000 vectores (d = 128): 2 000 búsquedas y 2 000 escrituras de 8 clientes (4 leen y 4
+      escriben). A los 2 s y durante 10 s, el nodo que más shards lidera pierde el 5 % de los paquetes
+      que manda a los demás. No se tocan las respuestas de su gateway a los clientes (`scope=cluster`).
+    claim: >-
+      Una red que pierde pocos paquetes solo añade latencia: TCP los reenvía, el *hedge* tapa las
+      búsquedas lentas y ningún líder sano pierde su puesto.
+    prediction: >-
+      0 elecciones, 0 parciales y todas las escrituras confirmadas, 0 violaciones y 0 confirmadas
+      perdidas. p99 durante el fallo de 90–160 ms en las búsquedas y de 75–150 ms en las escrituras (en
+      `f2-f4-loss5`, con n2 líder de 2 shards, 101 ms). Ninguna búsqueda pasa de 400 ms.
+    refuted_if: >-
+      hay una elección, una violación, una escritura perdida o sin confirmar, más de 5 búsquedas
+      parciales, alguna de más de 400 ms, o un p99 de 250 ms o más durante el fallo.
+    args: {scenario: e1, vectors: 5000, queries: 2000, clients: 8, fault-after: 2, fault-duration: 10}
+    faults: ["netem:leader:most;loss_pct=5;scope=cluster"]
+
+  F4-20-seguidor:
+    course: [F4]
+    line: J
+    author: Josué
+    title: Pérdida del 20 % en un nodo que no lidera nada
+    workload: >-
+      E1 con 5 000 vectores (d = 128): 2 000 búsquedas y 2 000 escrituras de 8 clientes (4 leen y 4
+      escriben). A los 2 s y durante 10 s, un nodo que no lidera ningún shard pierde el 20 % de los
+      paquetes que manda a los demás. No se tocan las respuestas de su gateway a los clientes
+      (`scope=cluster`).
+    claim: >-
+      Un seguidor con mala red no frena el consenso: los otros cuatro nodos forman mayoría sin él. Solo
+      lo nota quien entra por su gateway.
+    prediction: >-
+      0 elecciones, 0 violaciones y 0 confirmadas perdidas. Las escrituras que entran por los otros
+      gateways no lo notan; las que entran por el suyo, sí: cerca de 1 de cada 17 pierde una llamada que
+      TCP tarda 200 ms o más en reenviar. p99 de todas las escrituras de 100–260 ms y de las búsquedas
+      de 140–260 ms. Entre 0 y 10 búsquedas parciales, todas por su gateway: pueden perder el primer
+      intento y también el *hedge*. Ninguna pasa de 400 ms. Como mucho 3 escrituras con resultado
+      desconocido.
+    refuted_if: >-
+      hay una elección, una violación o una escritura perdida, alguna búsqueda pasa de 400 ms, más del 3
+      % de las búsquedas del fallo son parciales, más de 3 escrituras quedan sin confirmar, o el p99 de
+      las que entran por los otros gateways llega a 200 ms.
+    args: {scenario: e1, vectors: 5000, queries: 2000, clients: 8, fault-after: 2, fault-duration: 10}
+    faults: ["netem:idle:1;loss_pct=20;scope=cluster"]
+
+  F4-20-lider:
+    course: [F4]
+    line: J
+    author: Josué
+    title: Pérdida del 20 % en el nodo que más lidera
+    workload: >-
+      E1 con 5 000 vectores (d = 128): 2 000 búsquedas y 2 000 escrituras de 8 clientes (4 leen y 4
+      escriben). A los 2 s y durante 10 s, el nodo que más shards lidera pierde el 20 % de los paquetes
+      que manda a los demás. No se tocan las respuestas de su gateway a los clientes (`scope=cluster`).
+    claim: >-
+      Ni con uno de cada cinco paquetes perdidos se cambia a un líder que sigue vivo: basta con que le
+      oigan dos seguidores, y el pre-voto frena al que deja de oírle. El coste es latencia, no
+      disponibilidad.
+    prediction: >-
+      0 elecciones. Puede haber `raft.pre_vote_started` (entre 0 y 10), todos rechazados, porque los
+      demás seguidores siguen oyendo al líder. 0 violaciones y 0 confirmadas perdidas. p99 de escritura
+      de 200–350 ms, con alguna de más de 600 ms: es la respuesta del líder la que se pierde, y para
+      ella no hay *hedge*. p99 de búsqueda de 140–260 ms y entre 0 y 10 parciales, todas por su gateway.
+      Ninguna búsqueda pasa de 400 ms. Como mucho 3 escrituras con resultado desconocido.
+    refuted_if: >-
+      hay una elección, una violación o una escritura perdida, alguna búsqueda pasa de 400 ms, más del 3
+      % de las búsquedas del fallo son parciales, más de 3 escrituras quedan sin confirmar, o su p99
+      llega a 700 ms.
+    args: {scenario: e1, vectors: 5000, queries: 2000, clients: 8, fault-after: 2, fault-duration: 10}
+    faults: ["netem:leader:most;loss_pct=20;scope=cluster"]
