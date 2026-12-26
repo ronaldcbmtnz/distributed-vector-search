@@ -4,8 +4,9 @@
         --fault proc-kill:leader:s0/storage --fault-after 2 --fault-duration 10
 
 Same scenarios (e1 mixed, e2 search, e3 consistency), dataset and report as the phase 1 runner
-(experiments/runner.py), plus the workloads of phase 3: `mix` (any share of writes), a hot shard
-and filtered searches. And what the evidence needs:
+(experiments/runner.py), plus the workloads of phase 3: `mix` (any share of writes), a hot shard,
+filtered searches and `read-back` (write an id and read it a while later). And what the evidence
+needs:
 - the SDK spreads requests over the 5 gateways with failover (retries on);
 - faults come from the phase 2 injector (experiments/faults_native.py), one or two at once
   (more only with --beyond-tolerance, to show the limit of the guarantee);
@@ -31,7 +32,7 @@ import sys
 import threading
 import time
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -72,10 +73,13 @@ from experiments.runner import (
 )
 from experiments.workloads import (
     CLIENT_TIMEOUT_S,
+    READ_LEVELS,
     ids_in_shard,
+    read_back_ids,
     run_e3_workload,
     run_mixed_workload,
     run_ratio_workload,
+    run_read_back_workload,
     run_search_workload,
     writes_for,
 )
@@ -92,7 +96,6 @@ COUNTED_EVENTS = (
     "replica.not_ready",
 )
 NODE_FAULTS = ("node-kill", "node-pause", "proc-kill", "proc-pause", "partition")
-READ_LEVELS = ("eventual", "read_your_writes", "strong")
 
 
 # ───────────────────────────── cluster facts ─────────────────────────────
@@ -289,6 +292,102 @@ def write_conflicts(histories: Iterable[dict[str, Any]]) -> int:
             conflicts += start < busy_until
             busy_until = max(busy_until, end)
     return conflicts
+
+
+def read_back(
+    histories: Iterable[dict[str, Any]],
+    ids: Mapping[int, Mapping[int, str]],
+    redirects: Mapping[int, Sequence[int]] | None,
+) -> dict[str, Any]:
+    """What the clients of the `read-back` load saw of their own writes, per level and delay (F11).
+
+    `ids`: shard -> delay -> id. A read belongs to the last confirmed write of its id, and it is
+    `missed` if it shows an older version, or none. `waited_ms` is the median time that really went
+    by between the confirmation, as the client saw it, and the read.
+
+    `redirects`: shard -> the position of the replica in every "I am behind" that a gateway logged,
+    after which it asked the leader; None without gateway logs. The log does not name the read: it
+    is the first one whose token that replica did not reach. With one client per shard there is no
+    other candidate; if that read already has its redirect, the new one counts as `unexplained`.
+    """
+    delay_of = {(s, item): d for s, mine in ids.items() for d, item in mine.items()}
+    shard_of = {item: s for s, item in delay_of}
+    written: dict[str, dict[str, Any]] = {}
+    reads: dict[tuple[str, int], list[dict[str, Any]]] = {
+        (level, delay): []
+        for level in READ_LEVELS
+        for delay in sorted({d for mine in ids.values() for d in mine})
+    }
+    tokens: dict[int, list[dict[str, Any]]] = {s: [] for s in ids}
+    for h in sorted(histories, key=lambda h: float(h["t_inv_mono"])):
+        shard = shard_of.get(str(h.get("id")))
+        if shard is None or "-back-" not in str(h.get("client_id")):
+            continue  # the final reads also ask for these ids
+        if h["op"] in WRITE_OPS:
+            written.pop(h["id"], None)
+            if h["outcome"] == "ok":
+                written[h["id"]] = h
+        elif h["op"] == "get" and h["id"] in written:
+            write = written[h["id"]]
+            found = h["outcome"] == "ok"
+            answered = found or h.get("error_code") == "not_found"
+            seen = (h.get("result_summary") or {}).get("seq") if found else -1
+            read = {
+                "answered": answered,
+                "missed": answered and seen < write["token"]["seq"],
+                "waited_ms": 1000.0 * (h["t_inv_mono"] - write["t_resp_mono"]),
+                "token": write["token"]["seq"],
+                "redirected": False,
+            }
+            reads[(h["consistency"], delay_of[(shard, h["id"])])].append(read)
+            if h["consistency"] == "read_your_writes":
+                tokens[shard].append(read)
+    unexplained = 0
+    for shard, positions in (redirects or {}).items():
+        for position in positions:
+            read = next((r for r in tokens.get(shard, []) if r["token"] > position), None)
+            if read is None or read["redirected"]:
+                unexplained += 1
+            else:
+                read["redirected"] = True
+    return {
+        "cells": [
+            {
+                "level": level,
+                "delay_ms": delay,
+                "reads": sum(r["answered"] for r in found),
+                "missed": sum(r["missed"] for r in found),
+                "redirected": None if redirects is None else sum(r["redirected"] for r in found),
+                "failed": sum(not r["answered"] for r in found),
+                "waited_ms": round(float(np.median([r["waited_ms"] for r in found])), 1)
+                if found
+                else None,
+            }
+            for (level, delay), found in reads.items()
+        ],
+        "unexplained_redirects": None if redirects is None else unexplained,
+    }
+
+
+def stale_redirects(log_dir: Path, start: str, end: str) -> dict[int, list[int]] | None:
+    """Shard -> `applied_seq` of the replica in each redirect of a read by id, in the gateway logs
+    between `start` and `end` (UTC ISO: a cluster may keep the logs of earlier runs). None without
+    logs."""
+    paths = sorted(log_dir.glob("gateway-*.jsonl"))
+    low, high = _parse_ts(start), _parse_ts(end)
+    found: dict[int, list[int]] = {}
+    for path in paths:
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if '"search.stale_redirect"' not in line:
+                continue
+            with contextlib.suppress(json.JSONDecodeError):  # the last line may be cut
+                event = json.loads(line)
+                ts = _parse_ts(str(event.get("ts", "")))
+                if low and high and ts and not low <= ts <= high:
+                    continue
+                if "query_id" not in event:  # a search has one, a read by id does not
+                    found.setdefault(int(event["shard"]), []).append(int(event["applied_seq"]))
+    return found if paths else None
 
 
 def _parse_ts(text: str) -> datetime | None:
@@ -684,6 +783,25 @@ def native_report(run: dict[str, Any]) -> str:
     reads = run.get("final_reads")
     if reads:
         lines.append(f"- Final strong reads: {reads}.")
+    back = run.get("read_back")
+    if back:
+        lines += [
+            "",
+            "### Reading back an own write (F11)",
+            "",
+            "Each read starts `delay` ms after the client got the confirmation of its write. "
+            "Missed: it showed an older version. Redirected: the replica was behind the token and "
+            "the gateway asked the leader. Redirects that no read explains: "
+            f"{back['unexplained_redirects']}.",
+            "",
+            "| Level | Delay (ms) | Waited, median (ms) | Reads | Missed | Redirected | Failed |",
+            "|---|---:|---:|---:|---:|---:|---:|",
+        ]
+        lines += [
+            f"| `{c['level']}` | {c['delay_ms']} | {c['waited_ms']} | {c['reads']} | "
+            f"{c['missed']} | {c['redirected']} | {c['failed']} |"
+            for c in back["cells"]
+        ]
     probed = run.get("reads_in_fault")
     if probed:
         lines += [
@@ -729,9 +847,19 @@ def _validate(args: argparse.Namespace) -> list[Any]:
     if args.hot_shard is not None and (args.scenario not in {"mix", "e3"} or args.hot_shard < 0):
         raise ValueError("--hot-shard is a shard number, for --scenario mix or e3")
     if args.filter_percent is not None and (
-        args.scenario == "e3" or not 1 <= args.filter_percent <= 100
+        args.scenario in {"e3", "read-back"} or not 1 <= args.filter_percent <= 100
     ):
         raise ValueError("--filter-percent must be 1..100, for a workload with searches")
+    if (args.scenario == "read-back") != (args.read_after is not None):
+        raise ValueError("--read-after goes with --scenario read-back, which needs it")
+    if args.scenario == "read-back":
+        if args.clients % len(READ_LEVELS):
+            raise ValueError("read-back needs a multiple of 3 clients: each level has its own")
+        if args.fault:
+            raise ValueError(
+                "read-back measures shards without other writes, and with a fault there is a "
+                "write probe in every shard; --probe-reads reads during a fault"
+            )
     if not (math.isfinite(args.client_timeout) and 0 < args.client_timeout <= 600):
         raise ValueError("--client-timeout must be 0..600 s")
     if not 1 <= args.batch_size <= 1000:
@@ -785,6 +913,7 @@ def run_native(args: argparse.Namespace) -> Path:
         "write_percent": args.write_percent,
         "hot_shard": args.hot_shard,
         "filter_percent": args.filter_percent,
+        "read_after_ms": args.read_after,
         "git_commit": _git_commit(),
         "started_at": _utc_now(),
         "started_mono": started,
@@ -800,6 +929,7 @@ def run_native(args: argparse.Namespace) -> Path:
     rows: list[dict[str, Any]] = []
     recall: float | None = None
     e3_check: dict[str, Any] | None = None
+    back_ids: dict[int, dict[int, str]] = {}  # read-back: shard -> delay -> id
     try:
         controller = NativeFaultController(run_dir) if faults else None
         if controller is not None:  # refuse overlaps or too many failures before loading
@@ -833,6 +963,13 @@ def run_native(args: argparse.Namespace) -> Path:
                 if args.hot_shard is None
                 else ids_in_shard(f"{args.run_id}-hot", args.hot_shard, num_shards, args.collection)
             )
+            if args.scenario == "read-back":
+                if args.clients > num_shards:
+                    raise ValueError(f"read-back needs a shard per client: there are {num_shards}")
+                back_ids = {
+                    s: read_back_ids(args.run_id, s, num_shards, args.collection, args.read_after)
+                    for s in range(args.clients)
+                }
             status_before = admin_status(gateway_urls, args.admin_api_key)
             _write_json(run_dir / "status_before.json", status_before or {})
             load = load_with_retries(
@@ -938,6 +1075,14 @@ def run_native(args: argparse.Namespace) -> Path:
             elif args.scenario == "mix":
                 rows = run_ratio_workload(
                     write_percent=args.write_percent, hot_ids=hot_ids, **searching, **common
+                )
+            elif args.scenario == "read-back":
+                rows = run_read_back_workload(
+                    queries=queries,
+                    reads=args.queries,
+                    delays_ms=args.read_after,
+                    num_shards=num_shards,
+                    **common,
                 )
             else:
                 metadata = [
@@ -1056,9 +1201,19 @@ def run_native(args: argparse.Namespace) -> Path:
                 copied += 1
         run["server_logs"] = {"source": str(source), "copied": copied}
         run["raft_events"] = count_events(logs_dir, run["started_at"], run["finished_at"])
+        if back_ids and run["status"] == "completed":
+            redirects = stale_redirects(logs_dir, run["started_at"], run["finished_at"])
+            run["read_back"] = read_back(load_histories(client_dir), back_ids, redirects)
         _write_json(run_dir / "run.json", run)
         report = build_report(run, rows, recall, e3_check) + native_report(run)
         (run_dir / "report.md").write_text(report, encoding="utf-8")
+
+
+def _delays(text: str) -> list[int]:
+    delays = [int(part) for part in text.split(",")]
+    if len(set(delays)) != len(delays) or not all(0 <= d <= 10_000 for d in delays):
+        raise argparse.ArgumentTypeError("different delays of 0..10000 ms, separated by commas")
+    return delays
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -1069,10 +1224,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--scenario",
-        choices=("e1", "e2", "e3", "mix"),
+        choices=("e1", "e2", "e3", "mix", "read-back"),
         default="e2",
         help="e1: searches and as many upserts, by separate clients; e2: searches; e3: writes and "
-        "reads of the same 16 ids; mix: searches and --write-percent of upserts",
+        "reads of the same 16 ids; mix: searches and --write-percent of upserts; read-back: write "
+        "an id and read it --read-after ms later, --queries times per consistency level and delay",
     )
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--gateways", default=",".join(GATEWAYS.values()))
@@ -1101,6 +1257,12 @@ def _parser() -> argparse.ArgumentParser:
         "--filter-percent",
         type=int,
         help="the searches carry a filter that about this percentage of the vectors pass",
+    )
+    parser.add_argument(
+        "--read-after",
+        type=_delays,
+        metavar="MS,MS...",
+        help="read-back: ms from the confirmation of a write to the read of its id",
     )
     parser.add_argument(
         "--client-timeout",

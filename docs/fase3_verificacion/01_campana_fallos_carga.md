@@ -17,6 +17,9 @@ La última columna son los `args` de una entrada del catálogo
 | W5 | Fan-out | Búsquedas con k alto y filtros poco selectivos (todas las consultas tocan todos los shards) | `{scenario: e2, k: 100, filter-percent: 90}` |
 | W6 | Carga masiva | Lote de 100 000 vectores (mide el throughput de escritura) | `{vectors: 100000}` en cualquiera |
 
+F11 y P5 tienen una carga propia, sin búsquedas: escribir un id y leerlo `D` ms después en cada nivel de
+consistencia, con `{scenario: read-back, read-after: "0,50,150", clients: 6}`.
+
 ## Campaña mínima común (metodología)
 
 | # | Requisito de la metodología | Escenario(s) | Afirmación bajo prueba | Estado |

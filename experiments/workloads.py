@@ -20,6 +20,9 @@ from dvs.core.hashing import shard_for
 CLIENT_TIMEOUT_S = 10.0  # per attempt; `--client-timeout` of runner_native changes it
 SHARED_IDS = 16  # the ids that E3 and a hot shard write again and again
 SHARED_IDS_SEED = 16
+READ_LEVELS = ("eventual", "read_your_writes", "strong")
+PAUSE_S = 0.1  # the longest pause before a write that is read back: one heartbeat of the leader
+SETTLE_S = 1.0  # for every replica to apply the first write of each of those ids
 
 
 def draw_shared_ids(count: int, operations: int) -> list[int]:
@@ -588,4 +591,122 @@ def run_ratio_workload(
 
     with ThreadPoolExecutor(max_workers=clients) as pool:
         futures = [pool.submit(worker, index) for index in range(clients)]
+        return [row for future in as_completed(futures) for row in future.result()]
+
+
+def read_back_ids(
+    run_id: str, shard: int, num_shards: int, collection: str, delays_ms: Sequence[int]
+) -> dict[int, str]:
+    """Delay (ms) -> the id of `shard` that is always read back after that delay."""
+    ids = ids_in_shard(f"{run_id}-back", shard, num_shards, collection, len(delays_ms))
+    return dict(zip(delays_ms, ids, strict=True))
+
+
+def _get(
+    client: DVSClient, operation_index: int, item_id: str, *, collection: str, consistency: str
+) -> dict[str, Any]:
+    t_inv = time.monotonic()
+    status = "ok"
+    try:
+        client.get(collection, item_id, consistency=consistency)
+    except ClientError as exc:
+        status = _failure_status(exc)
+    t_resp = time.monotonic()
+    return {
+        "operation_index": operation_index,
+        "op": "get",
+        "t_inv": t_inv,
+        "t_resp": t_resp,
+        "latency_ms": (t_resp - t_inv) * 1000.0,
+        "status": status,
+        "partial": False,
+        "coverage": None,
+        "recall": None,
+    }
+
+
+def run_read_back_workload(
+    *,
+    base_url: str,
+    api_key: str,
+    collection: str,
+    queries: np.ndarray,
+    reads: int,
+    delays_ms: Sequence[int],
+    clients: int,
+    num_shards: int,
+    run_id: str,
+    history_dir: Path,
+    workload_started: threading.Event,
+    max_retries: int = 0,
+    timeout: float = CLIENT_TIMEOUT_S,
+) -> list[dict[str, Any]]:
+    """Write an id and read it back `d` ms after the confirmation, `reads` times per consistency
+    level and delay (F11): how long can a client not see its own write?
+
+    What would change the measured window is kept out of it:
+    - Client i has shard i for itself and one level. A follower learns that a write is confirmed
+      with the next message of its leader, so another write in the shard, or a `strong` read (it
+      asks the followers too), would close the window early.
+    - A random pause before each write. Without it, rounds of the same length would keep step with
+      the heartbeats and always meet them at the same moment.
+    - The delays come shuffled, so that whatever changes during the run touches all of them.
+    - Each client starts at a different gateway.
+    """
+    per_level, uneven = divmod(clients, len(READ_LEVELS))
+    if uneven or not per_level or clients > num_shards:
+        raise ValueError(
+            f"reading back needs one client per level and shard: {len(READ_LEVELS)}, or a "
+            f"multiple of it, up to the {num_shards} shards"
+        )
+    urls = base_url.split(",")
+
+    def worker(shard: int) -> list[dict[str, Any]]:
+        level = READ_LEVELS[shard % len(READ_LEVELS)]
+        ids = read_back_ids(run_id, shard, num_shards, collection, delays_ms)
+        mine = len(range(shard // len(READ_LEVELS), reads, per_level))
+        random = np.random.default_rng([SHARED_IDS_SEED, shard])
+        order = random.permutation(np.repeat(np.asarray(delays_ms), mine))
+        first = shard % len(urls)
+        rows: list[dict[str, Any]] = []
+        with DVSClient(
+            base_url=",".join(urls[first:] + urls[:first]),
+            api_key=api_key,
+            timeout=timeout,
+            max_retries=max_retries,
+            history_path=str(history_dir / f"history-back-{shard:02d}.jsonl"),
+            client_id=f"{run_id}-back-{shard:02d}-{level}",
+        ) as client:
+
+            def write(item_id: str) -> bool:
+                rows.append(
+                    _upsert(
+                        client,
+                        len(rows),
+                        item_id,
+                        len(rows) + 1,
+                        collection=collection,
+                        queries=queries,
+                        run_id=run_id,
+                    )
+                )
+                return bool(rows[-1]["status"] == "ok")
+
+            workload_started.set()
+            for item_id in ids.values():  # so that a late replica has an older version to show
+                write(item_id)
+            time.sleep(SETTLE_S)
+            for delay in order:
+                item_id = ids[int(delay)]
+                time.sleep(random.uniform(0.0, PAUSE_S))
+                if not write(item_id):
+                    continue  # nothing was confirmed: there is nothing to see
+                time.sleep(int(delay) / 1000.0)
+                rows.append(
+                    _get(client, len(rows), item_id, collection=collection, consistency=level)
+                )
+        return rows
+
+    with ThreadPoolExecutor(max_workers=clients) as pool:
+        futures = [pool.submit(worker, shard) for shard in range(clients)]
         return [row for future in as_completed(futures) for row in future.result()]

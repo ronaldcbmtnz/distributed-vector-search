@@ -69,6 +69,11 @@ def build_report(
             f"{run['queries']} searches + {run['writes']} upserts "
             f"({run['write_percent']}% writes), taken in turn by every client"
         )
+    elif run["scenario"] == "read-back":
+        workload = (
+            f"{run['queries']} times per consistency level and delay: write an id and read it "
+            f"{', '.join(map(str, run['read_after_ms']))} ms later"
+        )
     else:
         workload = (
             f"{run['clients'] // 2} writers + {run['clients'] // 2} readers over shared IDs; "

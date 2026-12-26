@@ -76,7 +76,8 @@ def numbers(run_dir: Path, run: Mapping[str, Any]) -> dict[str, Any]:
     path = run_dir / "client" / "latencies.csv"
     rows = read_latencies(path) if path.exists() else []
     searches = [r for r in rows if r["op"] == "search"]
-    writes = [r for r in rows if r["op"] != "search"]
+    gets = [r for r in rows if r["op"] == "get"]
+    writes = [r for r in rows if r["op"] not in {"search", "get"}]
     span = max((r["t_resp"] for r in rows), default=0.0) - min(
         (r["t_inv"] for r in rows), default=0
     )
@@ -96,10 +97,12 @@ def numbers(run_dir: Path, run: Mapping[str, Any]) -> dict[str, Any]:
         "searches_per_second": sum(r["op"] == "search" for r in ok) / span if span > 0 else None,
         "searches": len(searches),
         "writes": len(writes),
+        "gets": len(gets),
         "errors": len(rows) - len(ok),
         "partial": sum(r["partial"] is True for r in searches),
         "search": _latency(r["latency_ms"] for r in searches),
         "write": _latency(r["latency_ms"] for r in writes),
+        "get": _latency(r["latency_ms"] for r in gets),
         "by_gateway": {n: _latency(v) for n, v in sorted(by_gateway.items())},
         "shards": len(shards) or None,
         "replication_factor": len(replicas) // len(shards) if shards else None,
@@ -134,6 +137,14 @@ def _runner_table(run_dir: Path, run: Mapping[str, Any]) -> list[str]:
         ),
         f"| Escritura, p50 / p95 / p99 | {three(n['write'])} |",
         *(
+            [
+                f"| Lecturas por id | {n['gets']} |",
+                f"| Lectura por id, p50 / p95 / p99 | {three(n['get'])} |",
+            ]
+            if n["gets"]
+            else []
+        ),
+        *(
             [f"| Escrituras en conflicto (mismo id, a la vez) | {run['write_conflicts']} |"]
             if run.get("write_conflicts") is not None
             else []
@@ -145,6 +156,25 @@ def _runner_table(run_dir: Path, run: Mapping[str, Any]) -> list[str]:
         f"| Elecciones | {num(run.get('elections_from_status'))} |",
         f"| Violaciones del checker / escrituras perdidas | {num(check.get('total_violations'))} / "
         f"{num(lost)} |",
+    ]
+
+
+def _read_back_table(back: Mapping[str, Any]) -> list[str]:
+    """How often a client did not see its own write, per level and delay (F11)."""
+
+    def of(part: int | None, whole: int) -> str:
+        share = f" ({num(100 * part / whole)} %)" if part is not None and whole else ""
+        return num(part) + share
+
+    return [
+        "| Nivel | Retraso (ms) | Espera real, mediana (ms) | Lecturas | No ven su escritura | "
+        "Redirigidas al líder | Sin respuesta |",
+        "|---|---|---|---|---|---|---|",
+        *(
+            f"| `{c['level']}` | {c['delay_ms']} | {num(c['waited_ms'])} | {c['reads']} | "
+            f"{of(c['missed'], c['reads'])} | {of(c['redirected'], c['reads'])} | {c['failed']} |"
+            for c in back["cells"]
+        ),
     ]
 
 
@@ -193,6 +223,12 @@ def _configuration(s: Scenario, run_dir: Path, run: Mapping[str, Any]) -> str:
         )
     if run.get("hot_shard") is not None:
         items.append(f"Shard caliente: todas las escrituras de la carga van a s{run['hot_shard']}.")
+    if run.get("read_after_ms") is not None:
+        delays = ", ".join(map(str, run["read_after_ms"]))
+        items.append(
+            f"Escribir un id y leerlo después: {run.get('queries')} veces por nivel y retraso "
+            f"({delays} ms). Cada cliente tiene un shard para él solo."
+        )
     if run.get("filter"):
         items.append(
             f"Filtro de las búsquedas: `{json.dumps(run['filter'])}`; lo cumplen "
@@ -264,6 +300,8 @@ def _evidence(run_dir: Path, run: Mapping[str, Any]) -> str:
         )
     for key, title in (("broken", "**Garantía incumplida**"), ("review", "**Revisar**")):
         items += [f"{title}: {text}" for text in campaign.get(key) or []]
+    if run.get("read_back"):
+        table += ["", *_read_back_table(run["read_back"])]
     return _bullets(items) + "\n\n" + "\n".join(table)
 
 

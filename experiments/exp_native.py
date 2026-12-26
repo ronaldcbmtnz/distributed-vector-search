@@ -218,6 +218,18 @@ def verdict(s: Scenario, run_dir: Path, run: Mapping[str, Any]) -> dict[str, lis
         broken.append("lecturas que mezclan vector y metadatos de versiones distintas (E3)")
     if "F12" in s.course and not run.get("write_conflicts"):
         unusable.append("ninguna escritura coincidió con otra del mismo id: no prueba F12")
+    back = run.get("read_back")
+    if back:
+        blind = sum(c["missed"] for c in back["cells"] if c["level"] != "eventual")
+        if blind:
+            broken.append(f"{blind} lecturas con token o `strong` no vieron su propia escritura")
+        if any(not c["reads"] for c in back["cells"]):
+            unusable.append("algún nivel se quedó sin lecturas con algún retraso")
+        if back["unexplained_redirects"] is None:
+            review.append("sin logs de los gateways: no se sabe cuántas lecturas se redirigieron")
+        elif back["unexplained_redirects"]:
+            n = back["unexplained_redirects"]
+            review.append(f"{n} redirecciones al líder que ninguna lectura de la carga explica")
     if (run.get("deadline_check") or {}).get("ok") is False:
         late = run["deadline_check"].get("violations")
         review.append(f"{late} búsquedas fuera de plazo (G8): mirar si se cumplía su condición")

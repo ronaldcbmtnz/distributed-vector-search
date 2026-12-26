@@ -413,13 +413,26 @@ make campaign-f3                         # calentamiento y todas (experiments/ca
 | `scenario: e2` | `queries` búsquedas |
 | `scenario: e3` | `queries` escrituras y otras tantas lecturas por id sobre los mismos 16 ids |
 | `scenario: mix` + `write-percent: P` | `queries` búsquedas y las escrituras que hagan falta para que sean el P % (1–99). Cada cliente toma la siguiente operación de una lista común |
+| `scenario: read-back` + `read-after: D1,D2…` | Escribe un id y lo lee `D` ms después de confirmarse, `queries` veces por cada nivel de consistencia y retraso (F11). `clients`: 3, o un múltiplo de 3 hasta el número de shards. Sin fallos |
 | `hot-shard: N` | En `mix` y `e3`: todas las escrituras de la carga van a 16 ids que viven en el shard N |
 | `filter-percent: P` | Las búsquedas llevan un filtro por `price` que cumple cerca del P % de los vectores |
 | `client-timeout: S` | Plazo de los clientes de la carga por intento (10 s si no se dice). No cambia el del cargador, las sondas ni las lecturas finales. Con 2 s o menos, el plazo de escritura del gateway, el cliente puede abandonar una escritura antes de recibir su respuesta |
 
-`run.json` guarda `client_timeout_s`, `write_percent`, `hot_shard` y `filter_percent` (`null` si no se
-piden) y, cuando tocan, `writes`, `filter`, `filter_passes` y `write_conflicts`: escrituras confirmadas que
+`run.json` guarda `client_timeout_s`, `write_percent`, `hot_shard`, `filter_percent` y `read_after_ms`
+(`null` si no se piden) y, cuando tocan, `writes`, `filter`, `filter_passes` y `write_conflicts`: escrituras confirmadas que
 empezaron con otra confirmada del mismo id en vuelo (en `e3` y con `hot-shard`).
+
+`read-back` mide cuánto tarda un cliente en ver su propia escritura, y evita lo que cerraría antes esa
+ventana. Un seguidor se entera de que una escritura está confirmada con el siguiente mensaje de su líder,
+así que cada cliente tiene un shard para él solo y lee siempre en el mismo nivel (el cliente `i`, en el
+shard `i`). Antes de cada escritura espera un tiempo al azar de hasta un latido, para no ir al compás de
+los latidos. Deja en `run.json`, `read_back`:
+- `cells`, una por nivel y retraso: `reads` (respondidas), `missed` (enseñan una versión anterior),
+  `redirected` (la réplica iba por detrás del token y el gateway preguntó al líder), `failed` (sin
+  respuesta) y `waited_ms`, la mediana de lo que pasó de verdad entre la confirmación y la lectura;
+- `unexplained_redirects`: redirecciones de los logs de los gateways que ninguna lectura explica.
+
+`redirected` y `unexplained_redirects` son `null` si no hay logs de los gateways.
 
 `run.json` añade, además:
 - `host`: `acpi_interrupts` y `acpi_interrupts_per_s` (de `/sys/firmware/acpi/interrupts/sci`) y
@@ -429,8 +442,10 @@ empezaron con otra confirmada del mismo id en vuelo (en `e3` y con `hot-shard`).
 - `campaign`: el commit que fijó la predicción, los clústeres que hicieron falta, la orden exacta y el
   juicio, en tres listas:
   - `unusable`: no prueba nada (no terminó, el checker no revisó nada, algún nivel de lectura se quedó
-    sin respuestas durante el fallo, o es F12 y no hubo ningún conflicto). No se archiva: se queda en `runs/`;
-  - `broken`: se incumplió una garantía. Se archiva, porque es un resultado;
+    sin respuestas durante el fallo o, en `read-back`, con algún retraso, o es F12 y no hubo ningún
+    conflicto). No se archiva: se queda en `runs/`;
+  - `broken`: se incumplió una garantía. En `read-back`, también que una lectura con token o `strong` no vea
+    su propia escritura. Se archiva, porque es un resultado;
   - `review`: hay que mirar el anfitrión (elecciones antes del fallo, cobertura 0 por casi todos los
     gateways lejos del fallo) o una condición (G8).
 

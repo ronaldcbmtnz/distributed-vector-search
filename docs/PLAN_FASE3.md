@@ -206,6 +206,11 @@ así cada resultado lleva su predicción escrita antes.
   búsqueda inmediata con `eventual`, con token (RYW) y con `strong`, y cuántas veces no se ve.
   La parte **con fallos** (lecturas en los tres niveles durante la caída del líder y la partición)
   se hizo en la Fase 2 (RJ-14, `rj14-reads/`); aquí queda medir la ventana sin fallos, con el retraso controlado.
+  - La carga ya existe (2026-12-25): `{scenario: read-back, read-after: "0,50,150", queries: 200, clients: 6}`
+    ([`interfaces_internas.md` §16](interfaces_internas.md)). Lee **por id**, como la predicción de
+    [`05`](fase3_verificacion/05_predicciones_linea_r.md): la respuesta trae la versión y el checker la juzga.
+    Falta la entrada del catálogo y ejecutarla. Ensayada en Docker Desktop, sin valor de evidencia: 0
+    violaciones y todas las redirecciones de los logs explicadas por una lectura.
 - [ ] **J3-05** — **F20/F21** contra F2: clave inválida, colección sin permiso y replay de una
   mutación autenticada (dedup).
 - [ ] **RJ3-01** — F13/F14, F18 y F19: la justificación de por qué no aplican, en `01`.
