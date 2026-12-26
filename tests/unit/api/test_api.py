@@ -77,6 +77,61 @@ async def test_unauthenticated(client: httpx.AsyncClient, headers: dict[str, str
     assert r.status_code == 401 and r.json()["error"]["code"] == "unauthenticated"
 
 
+async def body_read(authorization: str | None) -> tuple[int, bool]:
+    """The status of an upsert sent by hand to the application, and whether it read the body."""
+    app, _ = build()
+    body = json.dumps({"vector": [0, 0, 0, 0], "metadata": {}, "request_id": "r"}).encode()
+    headers = [(b"content-type", b"application/json")]
+    if authorization is not None:
+        headers.append((b"authorization", authorization.encode()))
+    asked, sent = False, []
+
+    async def receive() -> dict[str, Any]:
+        nonlocal asked
+        asked = True
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    async def send(message: Any) -> None:
+        sent.append(message)
+
+    path = f"{URL}/vectors/a"
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "PUT"}
+    scope |= {"scheme": "http", "path": path, "raw_path": path.encode(), "query_string": b""}
+    scope |= {"headers": headers, "client": ("c", 1), "server": ("s", 1), "root_path": ""}
+    await app(scope, receive, send)
+    return sent[0]["status"], asked
+
+
+async def test_without_a_valid_key_the_body_is_never_read() -> None:
+    """Reading it costs the time of everybody else: 40 MB without a key stopped a gateway 6 s."""
+    for wrong in (None, "", "Bearer ", "Bearer nope", "bearer dev-key-rw", "dev-key-rw"):
+        assert await body_read(wrong) == (401, False)
+    # the digest is in the configuration file: knowing it is not knowing the key
+    digest = next(iter(make_config().api_keys))
+    assert await body_read(f"Bearer {digest}") == (401, False)
+    assert await body_read("Bearer dev-key-rw") == (200, True)
+
+
+async def test_the_key_comes_before_the_form_of_the_body(client: httpx.AsyncClient) -> None:
+    for content in (b"{not json", b"[]", b'{"vector": 1}'):
+        for headers, status in (({}, 401), (RW, 400)):
+            r = await client.put(
+                f"{URL}/vectors/a",
+                content=content,
+                headers={**headers, "content-type": "application/json"},
+            )
+            assert r.status_code == status
+
+
+async def test_only_health_and_the_description_of_the_api_are_public(
+    client: httpx.AsyncClient,
+) -> None:
+    for path in ("/v1/health", "/openapi.json", "/docs", "/redoc"):
+        assert (await client.get(path)).status_code == 200
+    for path in ("/v1/metrics", "/v1/admin/status", f"{URL}/vectors/a", "/nothing", "/v1/health/"):
+        assert (await client.get(path)).status_code == 401
+
+
 async def test_permission_denied(client: httpx.AsyncClient) -> None:
     r = await put(client, "a", [1, 2, 3, 4])
     assert r.status_code == 200

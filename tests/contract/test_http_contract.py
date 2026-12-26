@@ -104,6 +104,15 @@ async def test_health_authentication_and_operational_endpoints(client: httpx.Asy
     assert isinstance(status.json().get("replicas"), list)
 
 
+async def test_the_key_is_checked_before_the_body(client: httpx.AsyncClient) -> None:
+    """v1.3: without a valid key nobody makes the gateway read, or judge, what they send."""
+    path, broken = f"{_DEMO}/vectors/no-auth", b"{not json"
+    for headers in ({}, {"Authorization": "Bearer not-a-key"}):
+        answer = await client.put(path, content=broken, headers=headers)
+        _assert_error(answer, 401, "unauthenticated")
+    _assert_error(await client.put(path, content=broken, headers=_RW), 400, "invalid_argument")
+
+
 async def test_upsert_insert_update_get_delete_and_idempotency(
     client: httpx.AsyncClient, vector_ids: Callable[[str], str]
 ) -> None:

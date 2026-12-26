@@ -1,6 +1,7 @@
 """External REST API (contract: docs/fase1_ray/01_contrato_api.md). Backend-agnostic.
 
-Every handler follows the same order:
+Without a valid key, a request is refused before its body is read (`KeyBeforeBody`). Then every
+handler follows the same order:
 authenticate → authorize per collection → rate limit → validate (stateless) → admission gate →
 backend call → map outcome to the contract.
 The backend may be attached after startup (`app.state.backend`); until then /v1/health is 503.
@@ -20,7 +21,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from dvs.api.admission import Gate, RateLimiter
-from dvs.api.auth import Action, Authenticator, Principal
+from dvs.api.auth import Action, Authenticator, KeyBeforeBody, Principal
 from dvs.api.errors import error_body, result_error, status_for
 from dvs.api.schemas import BatchBody, InsertBody, SearchBody, UpdateBody, UpsertBody
 from dvs.config import Config
@@ -61,6 +62,9 @@ def create_app(
     app.state.backend = backend
     app.state.metrics = metrics or Metrics()
     auth = Authenticator(config)
+    # the description of the API has no data: it is the public contract
+    public = ("/v1/health", app.openapi_url, app.docs_url, app.redoc_url)
+    app.add_middleware(KeyBeforeBody, auth=auth, public=public)
     adm = config.admission
     search_gate = Gate("search", adm.search_concurrency)
     write_gate = Gate("write", adm.write_concurrency)

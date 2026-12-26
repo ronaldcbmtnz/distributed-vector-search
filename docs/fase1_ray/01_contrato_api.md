@@ -1,6 +1,6 @@
 # Contrato de comportamiento y API
 
-> ✅ **Congelado: versión 1.2 (aclaración), 2026-12-19** (v1 el 2026-11-28, v1.1 el 2026-11-29; cambios justificados en §6). Es el contrato observable que debe
+> ✅ **Congelado: versión 1.3, 2026-12-26** (v1 el 2026-11-28, v1.1 el 2026-11-29, v1.2 el 2026-12-19; cambios justificados en §6). Es el contrato observable que debe
 > sobrevivir al rediseño: la Fase 2 lo implementa **sin cambios** y los tests de contrato
 > (`tests/contract/`) se ejecutan igual contra las dos versiones. Un cambio posterior solo entra
 > con justificación escrita en este historial y en el registro de decisiones. Es **idéntico**
@@ -49,9 +49,10 @@ pueden leer `/v1/admin/status`.
 
 Orden de las comprobaciones, que determina qué error ve el cliente cuando hay varios problemas:
 
-1. Cuerpo que no es JSON válido o no tiene la forma de la operación (campo obligatorio ausente,
-   tipo incorrecto) → 400. Se detecta al leer la petición, antes de mirar la credencial.
-2. Credencial ausente o inválida → 401.
+1. Credencial ausente o inválida → 401. Se mira antes de leer el cuerpo: sin clave no se puede hacer
+   trabajar al gateway.
+2. Cuerpo que no es JSON válido o no tiene la forma de la operación (campo obligatorio ausente,
+   tipo incorrecto) → 400. Se detecta al leer la petición, antes de mirar la colección y el permiso.
 3. Colección inexistente → 404.
 4. Sin permiso sobre la colección → 403.
 5. Rate limit por clave → 429.
@@ -206,3 +207,4 @@ Una búsqueda en la que no responde **ningún** shard a tiempo devuelve, con `al
 | 2026-11-28 | Límites (§1.1), orden de comprobaciones, campos de `/v1/health` y autenticación de `/v1/metrics` documentados tal como están implementados | Congelado de la versión 1 tras verificarla en el Compose |
 | 2026-11-29 | **v1.1.** (a) El ámbito de la deduplicación es `(colección, id, request_id)`: reutilizar un `request_id` sobre otro id es otra escritura, no un conflicto. (b) G8 fija el margen: 100 ms. (c) Varios tokens del mismo shard: cuenta el mayor; un token de un shard inexistente da 400. (d) `request_id`: cualquier string de hasta 128 bytes, UUID recomendado | (a) v1 prometía 409 para cualquier reutilización, pero la tabla vive en cada shard: el resultado dependía del shard del id (409 en uno, 200 en otro) y el stub, de un solo shard, respondía distinto. Una tabla global exigiría coordinar shards en cada escritura. (b) Sin número, G8 no se podía refutar; ahora la comprueba cada experimento (`deadline_check`). (c) Antes ganaba el último token y se ignoraba el shard inexistente. (d) El texto pedía UUID, pero el sistema acepta cualquier string. Detectado en una revisión externa; cubierto por tests |
 | 2026-12-19 | **v1.2.** Aclaración, sin cambio de API: un 503 en una escritura también puede dejar el resultado desconocido (pudo aplicarse), igual que un 504; el remedio es el mismo, reintentar con el mismo `request_id` | Revisión de la Fase 2: si el proceso del responsable muere con la escritura ya recibida, el gateway ve la conexión cortada y responde 503, y la escritura pudo quedar confirmada en la mayoría (se vio en las ejecuciones de dos fallos). En la Fase 1 pasaba lo mismo si moría el actor primario. El SDK ya la trataba como desconocida; el texto solo nombraba al 504. Tests de contrato sin cambios |
+| 2026-12-26 | **v1.3.** La credencial se comprueba antes de leer el cuerpo: sin una clave válida, un cuerpo mal formado da 401 y no 400. Con una clave válida no cambia nada | El gateway leía y convertía el cuerpo entero en su bucle de eventos antes de mirar la clave: medido, 40 MB enviados sin clave lo dejaban 6 s sin atender a nadie, y 4 MB, 0,6 s. Sigue sin haber un tamaño máximo de cuerpo para quien tiene clave. Detectado al preparar F20; cubierto por tests |

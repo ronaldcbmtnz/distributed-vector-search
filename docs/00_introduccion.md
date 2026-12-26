@@ -530,7 +530,8 @@ lo comprobamos**.
   - **Supuesto declarado:** la red interna es confiable.
   - **Fuera de alcance:** nodos bizantinos y atacantes dentro del host.
 - **Mecanismos:**
-  - API key por cliente.
+  - API key por cliente. Se mira antes de leer el cuerpo de la petición: sin una clave válida no se
+    puede hacer trabajar al gateway (contrato v1.3).
   - Permisos de lectura y escritura **por colección**, aplicados en el servidor. El aislamiento
     nunca se confía a un filtro que manda el cliente.
   - Límites de entrada: `k` máximo, dimensión exacta, tamaño de metadatos y de lote,
