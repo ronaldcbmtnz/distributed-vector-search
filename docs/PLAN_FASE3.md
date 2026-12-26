@@ -276,6 +276,11 @@ Se hacen solo si la medida las justifica, con antes y después del mismo escenar
     adoptarlo, en `experiments/results/f3/j3-08-read-order/record.md`; y la orden de la medida,
     `experiments/j3_08_read_order.sh before|after`, que repite el "antes" (`v2-native`) el mismo día.
     Falta: las dos tandas en Linux y la decisión.
+  - **Efecto con un nodo lento** (2026-12-25): la sospecha del gateway es por réplica y no por nodo.
+    Simulado con el coordinador real y 2 clientes, las búsquedas de 120 ms o más por los gateways
+    sanos pasan del 7 % al 55 % con el reparto; sin fallos, el reparto mejora. Se mide antes de
+    decidir, con `STEP=slow experiments/j3_08_read_order.sh before|after`; la predicción y el
+    criterio, que se suma al anterior, en `experiments/results/f3/j3-08-slow-node/record.md`.
 - [ ] **R3-09** — **Presupuesto de *hedges*** (F17): solo si el escenario 8 muestra que el *hedge*
   reduce el trabajo útil por encima de la capacidad.
 - [ ] **R3-10** — Control de flujo de `AppendEntries` por seguidor tras un rechazo (P6). Es lo

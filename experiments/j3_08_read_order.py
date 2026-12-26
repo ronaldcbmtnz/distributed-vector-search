@@ -7,6 +7,9 @@ Each run is the step `capacity` of RJ-04 (100 000 vectors): the `result-search-c
 rj04_calibration.py and N, the highest rate with 0 % partials (RNF-2), with the commit of the
 measured code and the host (ACPI interrupts and kernel messages of its window), to recognise the
 stalls of the measuring machine (plan phase 3, §0).
+
+With STEP=slow the runs are the searches of f2-rj12-netem-cluster while n2 is slow, seen through
+the 4 healthy gateways and through the gateway of the slow node.
 """
 
 from __future__ import annotations
@@ -17,6 +20,10 @@ import re
 import statistics
 from pathlib import Path
 from typing import Any
+
+import numpy as np
+
+from experiments.rj_analysis import G8_BOUND_MS, Run, event_counts, gateways, search_stats
 
 KERNEL_WARNING = re.compile(
     r"warn|error|fail|stall|hung|lockup|acpi|firmware|thermal|throttl", re.IGNORECASE
@@ -31,14 +38,18 @@ CAPACITY_FIELDS = (
     "over_deadline_g8",
     "elections_by_status",
 )
+ATTEMPT_MS = 120.0  # `attempt` of config.native.yaml: a search this long waited for a slow replica
+MAX_EXTRA_SLOW = 5.0  # points; the criterion of results/f3/j3-08-slow-node/record.md
 
 
 def kind_of(run_dir: Path) -> str:
-    """capacity or warmup, from the run id given by the script."""
-    match = re.fullmatch(r"f3-j308-(?:before|after)-(capacity|warmup)(?:-\d+)?", run_dir.name)
+    """capacity, slow or warmup, from the run id given by the script."""
+    match = re.fullmatch(
+        r"f3-j308-(?:before|after)-(?:(warmup)|(capacity)-\d+|(slow)-c\d+-\d+)", run_dir.name
+    )
     if match is None:
         raise ValueError(f"not a J3-08 run: {run_dir.name}")
-    return match.group(1)
+    return str(match.group(match.lastindex or 0))
 
 
 def host(run_dir: Path) -> dict[str, Any]:
@@ -65,6 +76,56 @@ def host(run_dir: Path) -> dict[str, Any]:
     return out
 
 
+def commit_of(run_dir: Path) -> str | None:
+    commit = run_dir / "commit.txt"
+    return commit.read_text().strip() if commit.exists() else None
+
+
+def _latencies(searches: list[dict[str, Any]]) -> dict[str, Any]:
+    """`slow_pct`: % of the searches that took ATTEMPT_MS or more, as the client saw them."""
+    ms = [1000 * (h["t_resp_mono"] - h["t_inv_mono"]) for h in searches]
+    p50, p99 = np.percentile(ms, (50, 99)).round(1).tolist() if ms else (None, None)
+    stats = search_stats(searches)
+    return {
+        "searches": len(ms),
+        "slow_pct": round(100 * sum(x >= ATTEMPT_MS for x in ms) / len(ms), 1) if ms else None,
+        "p50_ms": p50,
+        "p99_ms": p99,
+        "partial": stats["partial"],
+        "errors": len(ms) - stats["answered"],
+        "over_deadline_g8": sum(x > G8_BOUND_MS for x in ms),
+    }
+
+
+def slow_node(run_dir: Path) -> dict[str, Any]:
+    """The searches that started while the node was slow. `valid`: the fault was applied and
+    removed, and the load outlasted it."""
+    run = Run(run_dir)
+    searches = [h for h in run.histories if h["op"] == "search"]
+    node = next(str(e["target"]) for e in run.journal if e["event"] == "fault_applied")
+    url = f":{8080 + int(node[1:])}"  # its published port (agreement A1)
+    held = [h for h in searches if run.during(h)]
+    outlasted = run.t1 is not None and any(h["t_inv_mono"] >= run.t1 for h in searches)
+    by_gateway = gateways(run)
+    hedges = {n: g["hedges_during"] for n, g in by_gateway["gateways"].items()}
+    out = {
+        "run": run_dir.name,
+        "git_commit": commit_of(run_dir),
+        "clients": run.run["clients"],
+        "valid": run.run.get("fault_status") == "recovered" and outlasted,
+        "slow_node": node,
+        "held_s": by_gateway["held_s"],
+        "elections": event_counts(run, ("raft.election_started",), since=run.t0),
+        "before_fault": _latencies([h for h in searches if h["t_inv_mono"] < (run.t0 or 0.0)]),
+        "healthy": _latencies([h for h in held if not str(h["gateway"]).endswith(url)]),
+        "slow": _latencies([h for h in held if str(h["gateway"]).endswith(url)]),
+        "host": host(run_dir),
+    }
+    out["healthy"]["hedges"] = sum(count for n, count in hedges.items() if n != node)
+    out["slow"]["hedges"] = hedges.get(node, 0)
+    return out
+
+
 def capacity(run_dir: Path) -> dict[str, Any]:
     rows = []
     for path in run_dir.glob("result-search-c*.json"):
@@ -72,10 +133,9 @@ def capacity(run_dir: Path) -> dict[str, Any]:
         rows.append({"clients": data["clients"], **{k: data.get(k) for k in CAPACITY_FIELDS}})
     rows.sort(key=lambda r: r["clients"])
     complete = [r["per_second"] for r in rows if r["partial_pct"] == 0 and r["per_second"]]
-    commit = run_dir / "commit.txt"
     return {
         "run": run_dir.name,
-        "git_commit": commit.read_text().strip() if commit.exists() else None,
+        "git_commit": commit_of(run_dir),
         "rows": rows,
         "n_per_second": max(complete, default=None),  # RNF-2: the highest rate, 0 % partials
         "host": host(run_dir),
@@ -93,13 +153,15 @@ def raft_events(log_dir: Path) -> list[str]:
 
 
 def batch(run_dirs: list[Path]) -> dict[str, Any]:
-    runs, warmup = [], []
+    runs, warmup, slow = [], [], []
     for d in sorted(run_dirs):
         if kind_of(d) == "warmup":
             warmup.append({"run": d.name, "host": host(d)})
+        elif kind_of(d) == "slow":
+            slow.append(slow_node(d))
         else:
             runs.append(capacity(d))
-    return {"warmup": warmup, "runs": runs}
+    return {"warmup": warmup, "runs": runs} | ({"slow_runs": slow} if slow else {})
 
 
 def _num(v: Any) -> str:
@@ -150,20 +212,87 @@ def compare(before: dict[str, Any], after: dict[str, Any]) -> str:
             if rows:
                 cells = [_spread([w[k] for w in rows]) for k in CAPACITY_FIELDS]
                 out.append(f"| {clients} | {label} | " + " | ".join(cells) + " |")
-    out += [
+    out += _host_table([(label, [*d["warmup"], *d["runs"]]) for label, d in versions])
+    return "\n".join(out) + "\n"
+
+
+def _host_table(versions: list[tuple[str, list[dict[str, Any]]]]) -> list[str]:
+    out = [
         "",
         "## Anfitrión",
         "",
         "| Versión | Ejecución | Interrupciones SCI/s | Líneas del kernel | Avisos del kernel |",
         "|---|---|---:|---:|---:|",
     ]
-    for label, data in versions:
-        for r in [*data["warmup"], *data["runs"]]:
+    for label, runs in versions:
+        for r in runs:
             h = r["host"]
             out.append(
                 f"| {label} | `{r['run']}` | {_num(h['sci_per_s'])} | {_num(h['kernel_lines'])} | "
                 f"{len(h.get('kernel_warnings') or [])} |"
             )
+    return out
+
+
+def compare_slow(before: dict[str, Any], after: dict[str, Any]) -> str:
+    """Markdown: the searches while one node was slow, before against after."""
+    versions = (("antes", before["slow_runs"]), ("después", after["slow_runs"]))
+    out = [
+        "# J3-08 — Búsquedas con un nodo lento: antes y después",
+        "",
+        "Generado por `python -m experiments.j3_08_read_order compare`. Solo cuentan las búsquedas",
+        "que empezaron con el nodo lento. Cada celda: media y rango de las ejecuciones válidas.",
+        "",
+    ]
+    for label, runs in versions:
+        commits = sorted({str(r["git_commit"])[:7] for r in runs})
+        out.append(f"- **{label}** (`{'`, `'.join(commits)}`): {len(runs)} ejecuciones")
+        out += [
+            f"  - `{r['run']}` no cuenta: el fallo no se aplicó o no se retiró, o la carga terminó"
+            " antes que él"
+            for r in runs
+            if not r["valid"]
+        ]
+    all_clients = sorted({r["clients"] for _, runs in versions for r in runs})
+    for side, title in (("healthy", "los 4 gateways sanos"), ("slow", "el gateway del nodo lento")):
+        out += [
+            "",
+            f"## Por {title}",
+            "",
+            f"| Clientes | Versión | Ejecuciones | Búsquedas | De {ATTEMPT_MS:g} ms o más (%) |"
+            " p50 (ms) | p99 (ms) | *Hedges* | Parciales | Errores | Fuera de plazo (G8) |",
+            "|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        ]
+        fields = ("searches", "slow_pct", "p50_ms", "p99_ms", "hedges", "partial", "errors")
+        for clients in all_clients:
+            for label, runs in versions:
+                rows = [r[side] for r in runs if r["valid"] and r["clients"] == clients]
+                cells = [_spread([w[k] for w in rows]) for k in (*fields, "over_deadline_g8")]
+                out.append(f"| {clients} | {label} | {len(rows)} | " + " | ".join(cells) + " |")
+    out += ["", "## Criterio", ""]
+    for clients in all_clients:
+        means = [
+            [r["healthy"]["slow_pct"] for r in runs if r["valid"] and r["clients"] == clients]
+            for _, runs in versions
+        ]
+        if not all(means):
+            out.append(f"- Con {clients} clientes: faltan ejecuciones válidas.")
+            continue
+        extra = round(statistics.fmean(means[1]) - statistics.fmean(means[0]), 1)
+        verdict = "se cumple" if extra <= MAX_EXTRA_SLOW else "**no se cumple**"
+        out.append(
+            f"- Con {clients} clientes, por los gateways sanos: {_num(extra)} puntos más de"
+            f" búsquedas de {ATTEMPT_MS:g} ms o más (máximo {MAX_EXTRA_SLOW:g}): {verdict}."
+        )
+    elections = [
+        f"`{r['run']}`: {r['elections']['raft.election_started']}"
+        for _, runs in versions
+        for r in runs
+        if r["elections"]["raft.election_started"]
+    ]
+    out.append(f"- Elecciones desde el fallo: {', '.join(elections) or 'ninguna'}.")
+    batches = zip(versions, (before, after), strict=True)
+    out += _host_table([(label, [*d["warmup"], *runs]) for (label, runs), d in batches])
     return "\n".join(out) + "\n"
 
 
@@ -193,7 +322,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         before = json.loads(args.before.read_text(encoding="utf-8"))
         after = json.loads(args.after.read_text(encoding="utf-8"))
-        args.markdown.write_text(compare(before, after), encoding="utf-8")
+        table = compare_slow if "slow_runs" in before else compare
+        args.markdown.write_text(table(before, after), encoding="utf-8")
         print(args.markdown)
     return 0
 

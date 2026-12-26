@@ -17,6 +17,16 @@
 # Runs stay in <tree>/runs/ until the batch ends; then they are archived to
 # experiments/results/f3/j3-08-read-order/<version>/ with summary.json, and comparison.md is
 # written once both versions are there. About 20 minutes per batch. Needs the docker group.
+#
+# STEP=slow measures the searches while one node is slow instead (F3): the load and the fault of
+# f2-rj12-netem-cluster (200 ms on what n2 sends to the cluster, 10 s), with 2 and 8 clients,
+# SLOW_REPS times each (3). Prediction: experiments/results/f3/j3-08-slow-node/record.md, where its
+# evidence goes too. Both trees must have the load generator of v2-native, so that only src/
+# changes: the commit of J3-08 has it, later ones do not. About 16 minutes per batch:
+#
+#   git worktree add ../dvs-j3-08 1b165fe                             # once: the commit of J3-08
+#   STEP=slow experiments/j3_08_read_order.sh before ../dvs-v2-native
+#   STEP=slow experiments/j3_08_read_order.sh after ../dvs-j3-08
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LABEL="${1:-}"
@@ -26,8 +36,14 @@ case "$LABEL" in
   *) echo "usage: $0 before|after [TREE]  (TREE: the checkout whose code runs)" >&2; exit 2 ;;
 esac
 PY="${PY:-$ROOT/.venv/bin/python}"
-RESULTS="experiments/results/f3/j3-08-read-order"
+STEP="${STEP:-capacity}"
+case "$STEP" in
+  capacity) RESULTS="experiments/results/f3/j3-08-read-order" ;;
+  slow) RESULTS="experiments/results/f3/j3-08-slow-node" ;;
+  *) echo "STEP must be capacity or slow: $STEP" >&2; exit 2 ;;
+esac
 CAPACITY_REPS="${CAPACITY_REPS:-2}"
+SLOW_REPS="${SLOW_REPS:-3}"
 WARMUP_S="${WARMUP_S:-180}"
 SETTLE_S="${SETTLE_S:-10}"  # pause after loading and between capacity points (as RJ-04)
 export DVS_DOCKERFILE="${DVS_DOCKERFILE:-deploy/native/Dockerfile.offline}"
@@ -37,6 +53,13 @@ SCI="${SCI:-/sys/firmware/acpi/interrupts/sci}"
 
 if [ -n "$(git -C "$TREE" status --porcelain --untracked-files=no)" ]; then
   echo "$TREE has uncommitted changes: commit first, so every run names its code" >&2
+  exit 2
+fi
+GENERATOR=(experiments/runner_native.py experiments/workloads.py experiments/faults_native.py
+  experiments/data_gen.py src/dvs/client)
+if [ "$STEP" = slow ] && ! git -C "$TREE" diff --quiet v2-native HEAD -- "${GENERATOR[@]}"; then
+  echo "$TREE does not have the load generator of v2-native: the client would change with the" \
+    "code. Measure a worktree of v2-native (before) or of 1b165fe (after)" >&2
   exit 2
 fi
 [ -r "$SCI" ] || echo "warning: $SCI not readable; the host record will lack interrupts" >&2
@@ -50,7 +73,7 @@ case "$DVS_DOCKERFILE" in  # the offline image copies <tree>/.venv into the imag
 esac
 cd "$TREE" || exit 2
 COMMIT=$(git rev-parse HEAD)
-echo "== J3-08 $LABEL: code $COMMIT in $TREE ($(date +%T))"
+echo "== J3-08 $LABEL, $STEP: code $COMMIT in $TREE ($(date +%T))"
 
 fresh_cluster() {  # $1 run id: empty volumes, config variant and override as rj04_calibration.sh
   local id=$1 compose="docker compose -f deploy/native/docker-compose.yml"
@@ -107,10 +130,31 @@ capacity() {  # $1 run id: step `capacity` of rj04_calibration.sh (1, 2, 4, 8 cl
   RUN_IDS+=("$id")
 }
 
+slow_node() {  # $1 run id, $2 clients, $3 searches (enough to outlast the fault)
+  local id=$1
+  fresh_cluster "$id" || return 1
+  # the runner wants a directory of its own: runs/$id/$id; it takes the logs from runs/$id/logs
+  "$PY" -m experiments.runner_native --run-id "$id" --output-dir "runs/$id" --scenario e2 \
+    --clients "$2" --queries "$3" --fault "netem:n2;delay_ms=200;scope=cluster" \
+    --fault-after 2 --fault-duration 10 >/dev/null \
+    || { echo "$id left out: the run failed" >&2; return 1; }
+  host_end "$id"
+  cp "runs/$id/commit.txt" "runs/$id"/host-*.txt "runs/$id/config/config.native.yaml" \
+    "runs/$id/$id/"
+  RUN_IDS+=("$id")
+}
+
 archive_batch() {  # every run is done: only now are files of this checkout written
   local out="$ROOT/$RESULTS/$LABEL" id dirs=()
   rm -rf "$out"
   for id in "${RUN_IDS[@]}"; do
+    if [ "$STEP" = slow ]; then
+      dirs+=("$TREE/runs/$id/$id")
+      (cd "$ROOT" && PYTHONPATH="$ROOT/src:$ROOT" "$PY" -m experiments.archive \
+        "$TREE/runs/$id/$id" --dest "$out" >/dev/null) || { echo "archive failed" >&2; return 1; }
+      cp "runs/$id/$id"/{commit.txt,config.native.yaml,host-*.txt} "$out/$id/"
+      continue
+    fi
     dirs+=("$TREE/runs/$id")
     mkdir -p "$out/$id"
     cp "runs/$id"/result-*.json "runs/$id/config/config.native.yaml" "runs/$id/commit.txt" \
@@ -126,9 +170,18 @@ archive_batch() {  # every run is done: only now are files of this checkout writ
 RUN_IDS=()
 WARMUP_ID=
 warmup || echo "warm-up failed" >&2
-for i in $(seq 1 "$CAPACITY_REPS"); do
-  capacity "f3-j308-$LABEL-capacity-$i"
-done
+if [ "$STEP" = slow ]; then
+  WANTED=$((2 * SLOW_REPS))
+  for i in $(seq 1 "$SLOW_REPS"); do
+    slow_node "f3-j308-$LABEL-slow-c2-$i" 2 1500
+    slow_node "f3-j308-$LABEL-slow-c8-$i" 8 3000
+  done
+else
+  WANTED=$CAPACITY_REPS
+  for i in $(seq 1 "$CAPACITY_REPS"); do
+    capacity "f3-j308-$LABEL-capacity-$i"
+  done
+fi
 make down-native DOWN_ARGS=-v >/dev/null 2>&1
 if [ ${#RUN_IDS[@]} -eq 0 ]; then
   echo "no run completed: nothing archived, earlier evidence untouched" >&2
@@ -140,4 +193,4 @@ if [ -f "$ROOT/$RESULTS/before/summary.json" ] && [ -f "$ROOT/$RESULTS/after/sum
     "$RESULTS/before/summary.json" "$RESULTS/after/summary.json" \
     --markdown "$RESULTS/comparison.md")
 fi
-echo "== done: ${#RUN_IDS[@]} of $CAPACITY_REPS runs ($(date +%T))"
+echo "== done: ${#RUN_IDS[@]} of $WANTED runs ($(date +%T))"
