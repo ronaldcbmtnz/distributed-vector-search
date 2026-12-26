@@ -467,12 +467,26 @@ paraba la ejecución. `raft_events` cuenta además `raft.append_rejected`.
   `kernel_warnings` con sus líneas (`journalctl -k -p warning` de la ventana). `null` es desconocido,
   no cero;
 - `ready_too_early`: réplicas reiniciadas y cuántas se dieron por listas antes de aplicar su propio log;
+- `stale_leader` (F10): qué costó que un gateway siguiera con el líder viejo. Sale de los logs y de las
+  historias (`null` sin logs de los gateways), en todas las cargas de `runner_native`:
+  - `redirected_writes` y `by_gateway`: escrituras que una réplica rechazó con `not_leader` y el gateway
+    reenvió al líder que le nombró (`write.not_leader_retry`); `redirected_reads`, las `strong`;
+  - `confirmed` y `elsewhere`: las que el cliente vio confirmadas por ese gateway, o por otro porque el
+    segundo intento también falló. El log no dice qué escritura era: a cada reenvío se le asigna una
+    distinta de las que estaban en vuelo por ese gateway hacia ese shard, y antes que nada una que
+    saliera antes de que el gateway aprendiera;
+  - `answer_ms`: del reenvío a la respuesta, en las `confirmed`; `sent_after_learning`, los reenvíos que
+    solo explica una escritura que salió cuando su gateway ya conocía al líder nuevo. Debe ser 0: el
+    primer rechazo enseña al gateway;
+  - `wrong_ms`: de la elección a que lo sabe cada gateway que creía en otro líder; `corrections`, cuántas
+    veces pasó, y `by_refusal`, cuántas por un rechazo. Las demás, por el sondeo;
 - `campaign`: el commit que fijó la predicción, los clústeres que hicieron falta, la orden exacta y el
   juicio, en tres listas:
   - `unusable`: no prueba nada (no terminó, el checker no revisó nada, algún nivel de lectura se quedó
     sin respuestas durante el fallo o, en `read-back`, con algún retraso, es F12 y no hubo ningún
-    conflicto, o en `duplicate` no se dio el caso que se busca: dos copias en vuelo a la vez o, con un
-    fallo y retraso, un duplicado contestado por otro líder). No se archiva: se queda en `runs/`;
+    conflicto, es F10 y ninguna escritura fue a un líder viejo, o en `duplicate` no se dio el caso que se
+    busca: dos copias en vuelo a la vez o, con un fallo y retraso, un duplicado contestado por otro líder).
+    No se archiva: se queda en `runs/`;
   - `broken`: se incumplió una garantía. En `read-back`, también que una lectura con token o `strong` no vea
     su propia escritura; en `duplicate`, que las dos copias reciban respuestas distintas. Se archiva,
     porque es un resultado;

@@ -75,6 +75,7 @@ from experiments.runner import (
     _utc_now,
     _write_json,
 )
+from experiments.stale_leader import stale_leader
 from experiments.workloads import (
     CLIENT_TIMEOUT_S,
     READ_LEVELS,
@@ -977,6 +978,22 @@ def native_report(run: dict[str, Any]) -> str:
     reads = run.get("final_reads")
     if reads:
         lines.append(f"- Final strong reads: {reads}.")
+    stale = run.get("stale_leader")
+    if stale and (stale["corrections"] or stale["redirected_writes"]):
+        lines += [
+            "",
+            "### Gateways that believed in the old leader (F10)",
+            "",
+            f"- Writes that a replica refused and the gateway sent to the leader it named: "
+            f"{stale['redirected_writes']} {stale['by_gateway']}; confirmed: {stale['confirmed']}, "
+            f"and {stale['elsewhere']} more through another gateway. `strong` reads: "
+            f"{stale['redirected_reads']}.",
+            f"- From the redirection to the answer (ms): {stale['answer_ms']}. Sent when the "
+            f"gateway already knew the new leader: {stale['sent_after_learning']}.",
+            f"- From an election to each gateway that learned it (ms): {stale['wrong_ms']}, "
+            f"{stale['corrections']} times, {stale['by_refusal']} of them from a refusal and the "
+            "rest from the poll.",
+        ]
     twice = run.get("duplicates")
     if twice:
         lines += [
@@ -1464,6 +1481,14 @@ def run_native(args: argparse.Namespace) -> Path:
                 "new_leaders": None if answered is None else elected,
                 "unanswered": unanswered(histories),
             }
+        if run["status"] == "completed":
+            run["stale_leader"] = stale_leader(
+                logs_dir,
+                run["started_at"],
+                run["finished_at"],
+                load_histories(client_dir),
+                gateway_urls,
+            )
         _write_json(run_dir / "run.json", run)
         report = build_report(run, rows, recall, e3_check) + native_report(run)
         (run_dir / "report.md").write_text(report, encoding="utf-8")

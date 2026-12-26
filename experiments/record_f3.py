@@ -216,6 +216,32 @@ def _duplicates_table(twice: Mapping[str, Any]) -> list[str]:
     ]
 
 
+def _stale_leader_table(stale: Mapping[str, Any]) -> list[str]:
+    """What it cost that a gateway still believed in the old leader (F10)."""
+
+    def spread(name: str) -> str:
+        value = stale[name] or {"p50": None, "max": None}
+        return f"{num(value['p50'])} / {num(value['max'])}"
+
+    where = ", ".join(f"{node}: {n}" for node, n in stale["by_gateway"].items())
+    return [
+        "| Gateways con el líder viejo | Valor |",
+        "|---|---|",
+        "| Escrituras que la réplica rechazó y el gateway reenvió al líder que le nombró | "
+        f"{stale['redirected_writes']}{f' ({where})' if where else ''} |",
+        f"| ... confirmadas por ese gateway / por otro | {stale['confirmed']} / "
+        f"{stale['elsewhere']} |",
+        "| ... enviadas cuando su gateway ya conocía al líder nuevo | "
+        f"{stale['sent_after_learning']} |",
+        f"| Del reenvío a la respuesta, mediana / máximo (ms) | {spread('answer_ms')} |",
+        f"| Lecturas `strong` reenviadas | {stale['redirected_reads']} |",
+        "| Veces que un gateway corrigió su líder / por un rechazo y no por el sondeo | "
+        f"{stale['corrections']} / {stale['by_refusal']} |",
+        "| De la elección a que el gateway lo sabe, mediana / máximo (ms) | "
+        f"{spread('wrong_ms')} |",
+    ]
+
+
 def _restart_table(run: Mapping[str, Any]) -> list[str]:
     replicas = run.get("replicas") or {}
     restarted, early = replicas.get("replicas_restarted"), replicas.get("ready_too_early")
@@ -347,6 +373,9 @@ def _evidence(run_dir: Path, run: Mapping[str, Any]) -> str:
         table += ["", *_read_back_table(run["read_back"])]
     if run.get("duplicates"):
         table += ["", *_duplicates_table(run["duplicates"])]
+    stale = run.get("stale_leader")
+    if stale and (stale["corrections"] or stale["redirected_writes"]):
+        table += ["", *_stale_leader_table(stale)]
     return _bullets(items) + "\n\n" + "\n".join(table)
 
 

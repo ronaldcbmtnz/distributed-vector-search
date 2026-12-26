@@ -218,6 +218,16 @@ def verdict(s: Scenario, run_dir: Path, run: Mapping[str, Any]) -> dict[str, lis
         broken.append("lecturas que mezclan vector y metadatos de versiones distintas (E3)")
     if "F12" in s.course and not run.get("write_conflicts"):
         unusable.append("ninguna escritura coincidió con otra del mismo id: no prueba F12")
+    stale = run.get("stale_leader") or {}
+    if "F10" in s.course and not stale.get("redirected_writes"):
+        unusable.append(
+            "ninguna escritura fue a un líder viejo: no prueba F10 (¿revivió tras la elección?)"
+        )
+    if stale.get("sent_after_learning"):
+        review.append(
+            f"{stale['sent_after_learning']} escrituras fueron al líder viejo cuando su gateway ya "
+            "conocía al nuevo"
+        )
     back = run.get("read_back")
     if back:
         blind = sum(c["missed"] for c in back["cells"] if c["level"] != "eventual")

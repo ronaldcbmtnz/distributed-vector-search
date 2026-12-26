@@ -171,10 +171,10 @@ campaña se genera a partir de los `record.md` hacia
     Revisadas con la evidencia final de la Fase 2 (tiempos de failover contra lo medido, voto dividido,
     fallo gris, F6 y P9). Falta: pasarlas al catálogo cuando exista.
 - [ ] **J3-03** ★ — Lo mismo para los de la línea J (dep: J3-01).
-  - Hecho (2026-12-26): F4, F8, F9, F12, W2 y W3, en `experiments/scenarios_f3.yaml`. F9 se envía de dos
-    formas: las dos copias a la vez, y la segunda 3 s después con el líder caído en medio, para comprobar
-    que la deduplicación va en el log y no solo en la memoria del líder. Falta: F10, F20/F21, P2 y P3; y F0, F3 y
-    F16 cuando se decida J3-08.
+  - Hecho (2026-12-26): F4, F8, F9, F10, F12, W2 y W3, en `experiments/scenarios_f3.yaml`. F9 se envía
+    de dos formas: las dos copias a la vez, y la segunda 3 s después con el líder caído en medio, para
+    comprobar que la deduplicación va en el log y no solo en la memoria del líder. Falta: F20/F21, P2 y
+    P3; y F0, F3 y F16 cuando se decida J3-08.
 
 ## 4. Campaña
 
@@ -206,6 +206,13 @@ así cada resultado lleva su predicción escrita antes.
   sondeo: la réplica responde `not_leader` con la pista y el gateway reintenta allí.
   Hay que medir cuántas escrituras pagan ese salto. Con un líder congelado no hay pista: en
   `f2-pause-pair`, 4 escrituras esperaron los 2,5 s del gateway y dieron 504.
+  - Fallo elegido (2026-12-26): `proc-kill` del storage que lidera. En los logs de la Fase 2, congelar al
+    líder dio 0 reenvíos en 3 ejecuciones (cuando despierta, el sondeo ya corrigió a todos), curar una
+    partición dio entre 0 y 8, y matar el proceso, entre 5 y 12: vuelve en 1 s como seguidor y contesta, y
+    los 5 gateways aún le escriben. Tiene que revivir antes de la elección: en una máquina lenta (3 s) no
+    hay reenvíos y la ejecución no prueba nada.
+  - La medida ya existe: `stale_leader` en `run.json`, en todas las ejecuciones, también en las
+    particiones de R ([`interfaces_internas.md` §16](interfaces_internas.md)). Falta ejecutarla.
 - [ ] **R3-03** — **F11/P5**: ventana de lectura obsoleta medida: un upsert seguido de una
   búsqueda inmediata con `eventual`, con token (RYW) y con `strong`, y cuántas veces no se ve.
   La parte **con fallos** (lecturas en los tres niveles durante la caída del líder y la partición)

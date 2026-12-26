@@ -152,6 +152,49 @@ scenarios:
       fault-duration: 10
     faults: ["node-kill:leader:s0"]
 
+  F10-lider-reiniciado:
+    course: [F10]
+    line: J
+    author: Josué
+    title: Gateways que aún creen en el líder viejo, porque su proceso revive como seguidor
+    workload: >-
+      Casi solo escrituras: 14 850 upserts y 150 búsquedas de 16 clientes, con 5 000 vectores (d = 128).
+      Las escrituras van a 16 ids que viven en s0. A los 2 s, `kill -9` del proceso de storage que lidera
+      s0; el supervisor lo relanza y vuelve como seguidor, vivo y al alcance de los 5 gateways.
+    claim: >-
+      Lo que un gateway sabe del líder es una pista, no una garantía: si es vieja, cuesta un reenvío y no
+      un error. La réplica que ya no lidera rechaza la escritura sin ejecutarla y nombra al líder; el
+      gateway la reenvía dentro de la misma petición y aprende. Por eso pagan el reenvío las pocas que
+      estaban en vuelo, y no todas las que llegan hasta el siguiente sondeo.
+    prediction: >-
+      Entre 5 y 30 escrituras reenviadas, por al menos 3 de los 5 gateways, casi todas en una ráfaga
+      justo después de la elección: como mucho las 16 en vuelo hacia s0 y unas pocas de la sonda en los
+      demás shards que lideraba el nodo. Todas acaban confirmadas y ninguna salió cuando su gateway ya
+      conocía al líder nuevo. Del reenvío a la respuesta, menos de 50 ms de mediana (en la Fase 2, de 7
+      a 18 ms con 5 000 vectores). Un gateway sigue con el líder viejo menos de 300 ms de mediana (en la
+      Fase 2, 52–88, también con 5 000) y nunca más de 1,5 s, el peor caso del sondeo: espera 500 ms a
+      un nodo mudo, descansa 500 y vuelve a esperar 500. s0 vuelve a confirmar en 0,9–1,8 s, salvo voto
+      dividido. 0 violaciones y 0 perdidas. Solo hay reenvíos si el proceso revive antes de la elección.
+      En la Fase 2 pasó en los 12 shards que cambiaron de líder así (0,8–1,1 s contra 0,97–1,67 s). Con
+      0 reenvíos la ejecución no prueba la afirmación: se dice en el registro y se repite. En ensayos
+      sin archivar en otra máquina, donde revivir costó 3 s, hubo 0 y 1; con la elección retrasada a
+      5–8 s, 15 y 12.
+    refuted_if: >-
+      una escritura sale hacia el líder viejo cuando su gateway ya conocía al nuevo, hay más de 60
+      reenvíos, alguna de las reenviadas acaba sin confirmar, un gateway tarda más de 1,6 s en saber
+      quién lidera, hay una violación o se pierde una confirmada, o s0 tarda más de 2,5 s sin voto
+      dividido o más de 4,5 s con él.
+    args:
+      scenario: mix
+      write-percent: 99
+      hot-shard: 0
+      vectors: 5000
+      queries: 150
+      clients: 16
+      fault-after: 2
+      fault-duration: 10
+    faults: ["proc-kill:leader:s0/storage"]
+
   W3-hot-shard:
     course: [W3]
     line: J
