@@ -69,6 +69,8 @@ def build_report(
             f"{run['queries']} searches + {run['writes']} upserts "
             f"({run['write_percent']}% writes), taken in turn by every client"
         )
+    elif run["scenario"] == "load":
+        workload = f"bulk load of {run['vectors']} vectors in batches of {run['batch_size']}"
     elif run["scenario"] == "read-back":
         workload = (
             f"{run['queries']} times per consistency level and delay: write an id and read it "

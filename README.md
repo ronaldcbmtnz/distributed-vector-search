@@ -436,6 +436,7 @@ python -m experiments.runner_native --scenario e1 --run-id f2-e1-leader --fault 
 La Fase 3 añade cargas que se combinan entre sí y con los fallos: `--scenario mix --write-percent 20`
 (cualquier proporción de escrituras), `--hot-shard 0`, `--filter-percent 90` y `--client-timeout 2`. Y una
 que va sola, `--scenario read-back --read-after 0,50,150`: cuánto tarda un cliente en ver su propia escritura.
+Con `--scenario load --clients 1`, la carga masiva es la carga de trabajo y el fallo cae en mitad de ella.
 Detalles en [`docs/interfaces_internas.md` §16](docs/interfaces_internas.md).
 
 Además del informe de F1, `report.md` da el failover por shard (una sonda de escritura por shard),

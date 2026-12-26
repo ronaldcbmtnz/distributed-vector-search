@@ -15,7 +15,7 @@ La última columna son los `args` de una entrada del catálogo
 | W3 | Hot key / hot shard | Las escrituras, concentradas en 16 ids de un mismo shard. Una búsqueda siempre toca todos los shards; las lecturas por id de ese shard son las de E3 | `{scenario: mix, write-percent: 50, hot-shard: 0}` y `{scenario: e3, hot-shard: 0}` |
 | W4 | Read-heavy / write-heavy | 95/5 y 30/70 | `{scenario: mix, write-percent: 5}` y `{…, write-percent: 70}` |
 | W5 | Fan-out | Búsquedas con k alto y filtros poco selectivos (todas las consultas tocan todos los shards) | `{scenario: e2, k: 100, filter-percent: 90}` |
-| W6 | Carga masiva | Lote de 100 000 vectores (mide el throughput de escritura) | `{vectors: 100000}` en cualquiera |
+| W6 | Carga masiva | Lote de 100 000 vectores (mide el throughput de escritura) | `{scenario: load, vectors: 100000, clients: 1}` |
 
 F11 y P5 tienen una carga propia, sin búsquedas: escribir un id y leerlo `D` ms después en cada nivel de
 consistencia, con `{scenario: read-back, read-after: "0,50,150", clients: 6}`.

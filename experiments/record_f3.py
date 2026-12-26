@@ -118,6 +118,7 @@ def _runner_table(run_dir: Path, run: Mapping[str, Any]) -> list[str]:
     share = 100 * n["partial"] / n["searches"] if n["searches"] else None
     deadline, check = run.get("deadline_check") or {}, run.get("history_check") or {}
     lost = (run.get("durability_check") or {}).get("lost")
+    rejected = ((run.get("raft_events") or {}).get("events") or {}).get("raft.append_rejected")
 
     def three(stats: Mapping[str, float | None]) -> str:
         return " / ".join(num(stats[p]) for p in ("p50", "p95", "p99")) + " ms"
@@ -136,6 +137,7 @@ def _runner_table(run_dir: Path, run: Mapping[str, Any]) -> list[str]:
             for node, stats in n["by_gateway"].items()
         ),
         f"| Escritura, p50 / p95 / p99 | {three(n['write'])} |",
+        *(_bulk_rows(run["load"]) if (run.get("load") or {}).get("batches") else []),
         *(
             [
                 f"| Lecturas por id | {n['gets']} |",
@@ -154,8 +156,23 @@ def _runner_table(run_dir: Path, run: Mapping[str, Any]) -> list[str]:
         f"| Failover, el shard más lento (s) | {num(n['failover_s'], 2)} |",
         f"| Réplicas listas tras recuperar (s) | {num(n['ready_s'], 2)} |",
         f"| Elecciones | {num(run.get('elections_from_status'))} |",
+        f"| `AppendEntries` rechazados | {num(rejected)} |",
         f"| Violaciones del checker / escrituras perdidas | {num(check.get('total_violations'))} / "
         f"{num(lost)} |",
+    ]
+
+
+def _bulk_rows(load: Mapping[str, Any]) -> list[str]:
+    """The bulk load as the workload (W6, P6)."""
+    why = ", ".join(f"{n} `{code}`" for code, n in sorted(load["item_errors"].items()))
+    return [
+        f"| Carga masiva | {load['loaded']} vectores en {num(load['seconds'])} s "
+        f"({num(load['vectors_per_second'], 0)} por segundo); cada escritura de esta tabla es un "
+        "lote |",
+        f"| Lotes enviados / confirmados solo en parte | {load['batches']} / "
+        f"{load['split_batches']} |",
+        f"| Elementos sin confirmar, enviados otra vez | {load['retried_items']}"
+        + (f" ({why}) |" if why else " |"),
     ]
 
 

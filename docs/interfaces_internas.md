@@ -414,6 +414,7 @@ make campaign-f3                         # calentamiento y todas (experiments/ca
 | `scenario: e3` | `queries` escrituras y otras tantas lecturas por id sobre los mismos 16 ids |
 | `scenario: mix` + `write-percent: P` | `queries` búsquedas y las escrituras que hagan falta para que sean el P % (1–99). Cada cliente toma la siguiente operación de una lista común |
 | `scenario: read-back` + `read-after: D1,D2…` | Escribe un id y lo lee `D` ms después de confirmarse, `queries` veces por cada nivel de consistencia y retraso (F11). `clients`: 3, o un múltiplo de 3 hasta el número de shards. Sin fallos |
+| `scenario: load` + `clients: 1` | La carga masiva es la carga de trabajo: `vectors` vectores en lotes de `batch-size`, sin nada cargado antes. Un fallo cae en mitad de ella, `fault-after` segundos después de empezar (P6) |
 | `hot-shard: N` | En `mix` y `e3`: todas las escrituras de la carga van a 16 ids que viven en el shard N |
 | `filter-percent: P` | Las búsquedas llevan un filtro por `price` que cumple cerca del P % de los vectores |
 | `client-timeout: S` | Plazo de los clientes de la carga por intento (10 s si no se dice). No cambia el del cargador, las sondas ni las lecturas finales. Con 2 s o menos, el plazo de escritura del gateway, el cliente puede abandonar una escritura antes de recibir su respuesta |
@@ -433,6 +434,17 @@ los latidos. Deja en `run.json`, `read_back`:
 - `unexplained_redirects`: redirecciones de los logs de los gateways que ninguna lectura explica.
 
 `redirected` y `unexplained_redirects` son `null` si no hay logs de los gateways.
+
+`load` deja en `run.json`, `load`: `loaded`, `seconds`, `vectors_per_second`, `batches` (los enviados,
+reenvíos incluidos), `split_batches` (con unos elementos confirmados y otros no: un lote no es atómico),
+`retried_items` e `item_errors` (por qué no se confirmaron, por código). Las sondas de escritura y de
+lectura corren durante la carga, así que el failover y `reads_in_fault` se miden como en las demás.
+Van en el mismo proceso que el cargador y le quitan CPU: el throughput de escritura (W6) se mide sin fallos,
+que es sin sondas.
+
+El cargador, en todas las cargas, reenvía lo que no se confirmó con el mismo `request_id`, hasta 6 veces.
+Desde la Fase 3 también el lote entero que se queda sin respuesta o recibe un 429 o un 5xx: antes, eso
+paraba la ejecución. `raft_events` cuenta además `raft.append_rejected`.
 
 `run.json` añade, además:
 - `host`: `acpi_interrupts` y `acpi_interrupts_per_s` (de `/sys/firmware/acpi/interrupts/sci`) y

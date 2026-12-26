@@ -229,6 +229,12 @@ así cada resultado lleva su predicción escrita antes.
   rechazados (hallazgo de RJ-04). El cargador ya reintenta lo no
   confirmado con el mismo `request_id` (`load_with_retries`); falta poder **inyectar durante la
   carga**, porque el runner solo inyecta cuando empieza el workload.
+  - Ya se puede (2026-12-25): con `{scenario: load, vectors: 100000, clients: 1, fault-after: 30}` la carga
+    masiva es la carga de trabajo, con sus sondas de escritura y de lectura
+    ([`interfaces_internas.md` §16](interfaces_internas.md)). En RJ-06 duró 64 s: a los 30 s va casi por la mitad.
+    Falta la entrada del catálogo y ejecutarla.
+    Ensayada en Docker Desktop con 4 000 vectores, sin valor de evidencia, matando el storage del líder y
+    el nodo entero: todo confirmado, 0 violaciones, 0 perdidas y lotes confirmados solo en parte.
 - [x] **R3-06** — **P7**: reinicio en mitad de una votación. Se declara cubierto por los tests
   deterministas (voto persistido antes de responder; fuzz con 500 semillas) y se cita.
   - Hecho en [`01`](fase3_verificacion/01_campana_fallos_carga.md): por qué un `kill -9` externo no

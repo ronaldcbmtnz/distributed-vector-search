@@ -5,8 +5,8 @@
 
 Same scenarios (e1 mixed, e2 search, e3 consistency), dataset and report as the phase 1 runner
 (experiments/runner.py), plus the workloads of phase 3: `mix` (any share of writes), a hot shard,
-filtered searches and `read-back` (write an id and read it a while later). And what the evidence
-needs:
+filtered searches, `read-back` (write an id and read it a while later) and `load` (the bulk load is
+the workload, so that a fault can fall in the middle of it). And what the evidence needs:
 - the SDK spreads requests over the 5 gateways with failover (retries on);
 - faults come from the phase 2 injector (experiments/faults_native.py), one or two at once
   (more only with --beyond-tolerance, to show the limit of the guarantee);
@@ -32,7 +32,7 @@ import sys
 import threading
 import time
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -41,7 +41,7 @@ from typing import Any
 import numpy as np
 
 from dvs.client import DVSClient
-from dvs.client.errors import ClientError
+from dvs.client.errors import APIError, ClientError, TransportError
 from dvs.core.hashing import shard_for
 from dvs.core.model import Limits
 from experiments.analysis import (
@@ -92,6 +92,7 @@ COUNTED_EVENTS = (
     "raft.leader_elected",
     "raft.stepped_down",
     "raft.truncated",
+    "raft.append_rejected",
     "replica.ready",
     "replica.not_ready",
 )
@@ -453,13 +454,17 @@ def load_with_retries(
     run_id: str,
     batch_size: int,
     attempts: int = 6,
-) -> dict[str, int]:
+    seen: Callable[[float, float, list[dict[str, Any]]], None] | None = None,
+) -> dict[str, Any]:
     """Load the dataset like the phase 1 loader, but retry the items a batch could not confirm.
 
     With Raft a leader change during the load is normal (an election, or one forced by a slow
     machine): the items in flight end as unknown (deadline_exceeded) or unavailable. They are
     sent again with the SAME request_id, so an item that was in fact applied is deduplicated by
-    its shard instead of being applied twice.
+    its shard instead of being applied twice. So is a whole batch that got no answer, or a 429 or a
+    5xx, after the retries of the SDK: its gateway may have died with it.
+
+    `seen` receives every batch sent: when it started, when it ended and the result of each item.
     """
     vectors = np.load(dataset_dir / "vectors.npy", mmap_mode="r", allow_pickle=False)
     ids = (dataset_dir / "ids.txt").read_text(encoding="utf-8").splitlines()
@@ -479,7 +484,17 @@ def load_with_retries(
                 }
             )
         for attempt in range(attempts):
-            results = client.batch(collection, pending)["results"]
+            t_inv = time.monotonic()
+            try:
+                results = client.batch(collection, pending)["results"]
+            except (APIError, TransportError) as exc:
+                status = exc.status_code or 0
+                if isinstance(exc, APIError) and status != 429 and status < 500:
+                    raise  # a bad request or key: sending it again changes nothing
+                code = exc.error_code or type(exc).__name__
+                results = [{"ok": False, "error": {"code": code}} for _ in pending]
+            if seen is not None:
+                seen(t_inv, time.monotonic(), results)
             failed = [item for item, r in zip(pending, results, strict=True) if not r.get("ok")]
             loaded += len(pending) - len(failed)
             if not failed:
@@ -490,6 +505,55 @@ def load_with_retries(
             pending = failed
             time.sleep(0.5 * (attempt + 1))
     return {"loaded": loaded, "retried_items": retried}
+
+
+def bulk_load(
+    client: DVSClient,
+    collection: str,
+    dataset_dir: Path,
+    run_id: str,
+    batch_size: int,
+    started: threading.Event,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The load of the dataset as the workload (W6, P6): one row per batch sent, and its summary.
+
+    `split_batches`: some of their items were confirmed and others not, because a batch is not
+    atomic: each shard decides on its own items. `item_errors`: why the others were not.
+    """
+    rows: list[dict[str, Any]] = []
+    errors: Counter[str] = Counter()
+    split = 0
+
+    def seen(t_inv: float, t_resp: float, results: list[dict[str, Any]]) -> None:
+        nonlocal split
+        codes = [str((r.get("error") or {}).get("code")) for r in results if not r.get("ok")]
+        errors.update(codes)
+        split += 0 < len(codes) < len(results)
+        rows.append(
+            {
+                "operation_index": len(rows),
+                "op": "batch",
+                "t_inv": t_inv,
+                "t_resp": t_resp,
+                "latency_ms": (t_resp - t_inv) * 1000.0,
+                "status": f"error:unconfirmed_items:{len(codes)}" if codes else "ok",
+                "partial": False,
+                "coverage": None,
+                "recall": None,
+            }
+        )
+
+    started.set()
+    load = load_with_retries(client, collection, dataset_dir, run_id, batch_size, seen=seen)
+    seconds = rows[-1]["t_resp"] - rows[0]["t_inv"]
+    return rows, {
+        **load,
+        "batches": len(rows),
+        "split_batches": split,
+        "item_errors": dict(errors),
+        "seconds": round(seconds, 3),
+        "vectors_per_second": round(load["loaded"] / seconds, 1) if seconds > 0 else None,
+    }
 
 
 def filtered_truth(data_dir: Path, percent: int, k: int) -> tuple[dict[str, Any], np.ndarray, int]:
@@ -718,6 +782,14 @@ def native_report(run: dict[str, Any]) -> str:
             f"- Filter of the searches: `{json.dumps(run['filter'])}`, which "
             f"{run.get('filter_passes')} of the {run.get('vectors')} vectors pass."
         )
+    load = run.get("load") or {}
+    if load.get("batches"):
+        lines.append(
+            f"- Bulk load: {load['loaded']} vectors in {load['seconds']} s "
+            f"({load['vectors_per_second']} per second), in {load['batches']} batches sent. "
+            f"Confirmed only in part: {load['split_batches']} batches; items sent again: "
+            f"{load['retried_items']}; why: {load['item_errors'] or 'none'}."
+        )
     faults = run.get("faults") or []
     lines.append(
         f"- Faults: {', '.join(faults) if faults else 'none'}; status `{run.get('fault_status')}`."
@@ -846,8 +918,10 @@ def _validate(args: argparse.Namespace) -> list[Any]:
         raise ValueError("--write-percent must be 1..99 (e2 is the workload without writes)")
     if args.hot_shard is not None and (args.scenario not in {"mix", "e3"} or args.hot_shard < 0):
         raise ValueError("--hot-shard is a shard number, for --scenario mix or e3")
+    if args.scenario == "load" and args.clients != 1:
+        raise ValueError("load is one client, the loader: --clients 1")
     if args.filter_percent is not None and (
-        args.scenario in {"e3", "read-back"} or not 1 <= args.filter_percent <= 100
+        args.scenario in {"e3", "read-back", "load"} or not 1 <= args.filter_percent <= 100
     ):
         raise ValueError("--filter-percent must be 1..100, for a workload with searches")
     if (args.scenario == "read-back") != (args.read_after is not None):
@@ -972,13 +1046,13 @@ def run_native(args: argparse.Namespace) -> Path:
                 }
             status_before = admin_status(gateway_urls, args.admin_api_key)
             _write_json(run_dir / "status_before.json", status_before or {})
-            load = load_with_retries(
-                loader, args.collection, data_dir, args.run_id, args.batch_size
-            )
-            run["load"] = load
-            loaded = load["loaded"]
-            if loaded != args.vectors:
-                raise RuntimeError(f"loaded {loaded} vectors; expected {args.vectors}")
+            if args.scenario != "load":
+                load = load_with_retries(
+                    loader, args.collection, data_dir, args.run_id, args.batch_size
+                )
+                run["load"] = load
+                if load["loaded"] != args.vectors:
+                    raise RuntimeError(f"loaded {load['loaded']} vectors; expected {args.vectors}")
 
         queries = np.load(data_dir / "queries.npy", mmap_mode="r", allow_pickle=False)
         gt_ids = np.load(data_dir / "gt_ids.npy", mmap_mode="r", allow_pickle=False)
@@ -1076,6 +1150,23 @@ def run_native(args: argparse.Namespace) -> Path:
                 rows = run_ratio_workload(
                     write_percent=args.write_percent, hot_ids=hot_ids, **searching, **common
                 )
+            elif args.scenario == "load":
+                with DVSClient(
+                    base_url=gateways,
+                    api_key=args.api_key,
+                    timeout=args.client_timeout,
+                    max_retries=args.max_retries,
+                    history_path=str(client_dir / "history-bulk.jsonl"),
+                    client_id=f"{args.run_id}-bulk",
+                ) as bulk:
+                    rows, run["load"] = bulk_load(
+                        bulk,
+                        args.collection,
+                        data_dir,
+                        args.run_id,
+                        args.batch_size,
+                        workload_started,
+                    )
             elif args.scenario == "read-back":
                 rows = run_read_back_workload(
                     queries=queries,
@@ -1180,7 +1271,7 @@ def run_native(args: argparse.Namespace) -> Path:
                     num_shards,
                 )
         run["status"] = "completed"
-        run["loaded_vectors"] = loaded
+        run["loaded_vectors"] = run["load"]["loaded"]
         run["completed_operations"] = len(rows)
         run["completed_searches"] = sum(row["op"] == "search" for row in rows)
         run["completed_writes"] = sum(row["op"] == "upsert" for row in rows)
@@ -1224,11 +1315,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--scenario",
-        choices=("e1", "e2", "e3", "mix", "read-back"),
+        choices=("e1", "e2", "e3", "mix", "read-back", "load"),
         default="e2",
         help="e1: searches and as many upserts, by separate clients; e2: searches; e3: writes and "
         "reads of the same 16 ids; mix: searches and --write-percent of upserts; read-back: write "
-        "an id and read it --read-after ms later, --queries times per consistency level and delay",
+        "an id and read it --read-after ms later, --queries times per consistency level and delay; "
+        "load: the bulk load of --vectors is the workload, so the fault falls during it",
     )
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--gateways", default=",".join(GATEWAYS.values()))
