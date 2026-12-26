@@ -187,6 +187,51 @@ def blind_moments(
     return sum(len(gateways) >= COVERAGE_0_GATEWAYS for gateways in seen.values())
 
 
+def _security_broken(run: Mapping[str, Any]) -> list[str]:
+    """What an attack got that it should not have (F20, F21)."""
+    f20, f21 = run.get("intruders") or {}, run.get("replays") or {}
+    wrong = {name: n["wrong"] for name, n in (f21.get("attacks") or {}).items() if n["wrong"]}
+    found = {
+        "peticiones sin permiso no recibieron el rechazo del contrato": f20.get("wrong"),
+        "documentos cambiados por quien no tenía permiso": len(f20.get("changed") or []),
+        "documentos creados por quien no tenía permiso": len(f20.get("created") or []),
+        "líneas de los logs con una petición que debió parar en el gateway": f20.get(
+            "past_the_gateway"
+        ),
+        "líneas de los logs con una clave en claro": f20.get("keys_in_logs"),
+        f"repeticiones recibieron otra respuesta que la esperada ({wrong})": sum(wrong.values()),
+        "documentos cambiados por la repetición de una escritura": f21.get("changed"),
+    }
+    return [f"{n} {text}" for text, n in found.items() if n]
+
+
+def _security_unusable(s: Scenario, run: Mapping[str, Any]) -> list[str]:
+    out = []
+    f20, f21 = run.get("intruders"), run.get("replays")
+    if "F20" in s.course and not f20:
+        out.append("nadie sin permiso lo intentó: no prueba F20")
+    if "F21" in s.course and not (f21 and f21["captured"]):
+        out.append("nadie repitió una escritura capturada: no prueba F21")
+    if f20:
+        if f20["never_answered"]:
+            out.append(f"{len(f20['never_answered'])} casos sin respuesta de algún gateway")
+        if f20["unread"]:
+            out.append(f"{len(f20['unread'])} documentos atacados que no se pudieron releer")
+        if f20["past_the_gateway"] is None:
+            out.append("sin logs: no se sabe si alguna petición pasó del gateway")
+        if s.faults and not f20["in_fault"]:
+            out.append("ningún intento sin permiso tuvo respuesta durante el fallo")
+    if f21:
+        silent = [name for name, n in f21["attacks"].items() if not n["good"] + n["wrong"]]
+        if silent:
+            out.append(f"sin respuesta a las repeticiones de tipo {', '.join(silent)}")
+        if f21["unread"]:
+            out.append(f"{f21['unread']} documentos atacados que no se pudieron releer")
+        if s.faults and not f21["by_new_leader"]:
+            out.append("ninguna repetición llegó a un líder distinto del que confirmó")
+    return out
+
+
 def verdict(s: Scenario, run_dir: Path, run: Mapping[str, Any]) -> dict[str, list[str]]:
     """`unusable`: proves nothing. `broken`: a guarantee failed. `review`: look at the host."""
     unusable: list[str] = []
@@ -256,6 +301,17 @@ def verdict(s: Scenario, run_dir: Path, run: Mapping[str, Any]) -> dict[str, lis
             review.append(
                 f"{twice['extra_positions'] - explained} posiciones del log sin explicar: un "
                 "duplicado pudo entrar en él, aunque solo se aplique una vez"
+            )
+    broken += _security_broken(run)
+    unusable += _security_unusable(s, run)
+    for name in ("replays", "intruders"):
+        found = run.get(name)
+        if found and found["extra_positions"] is None:
+            review.append("sin estado de los shards: no se sabe si algún ataque entró en el log")
+        elif found and found["extra_positions"] > (found["new_leaders"] or 0) + found["unanswered"]:
+            review.append(
+                f"{found['extra_positions']} posiciones del log sin una escritura confirmada, más "
+                "que los líderes nuevos y las escrituras sin respuesta: un ataque pudo entrar en él"
             )
     if (run.get("deadline_check") or {}).get("ok") is False:
         late = run["deadline_check"].get("violations")

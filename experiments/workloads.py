@@ -731,7 +731,7 @@ def run_duplicate_workload(
     max_retries: int = 0,
     timeout: float = CLIENT_TIMEOUT_S,
 ) -> list[dict[str, Any]]:
-    """Deliver every write twice, with the same `request_id`, through two gateways (F9, F21).
+    """Deliver every write twice, with the same `request_id`, through two gateways (F9).
 
     With `resend_after_ms` = 0 both copies leave at the same time, and a writer does not start the
     next write until both are answered: the second copy meets the first one still in flight. With

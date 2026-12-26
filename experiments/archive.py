@@ -5,8 +5,8 @@
 Kept as plain files: run.json, report.md, fault_windows.json, faults.jsonl, status/metrics/health
 snapshots, the reads through the minority (partition_probe*.json), the configuration of the run
 (config.native.yaml) and client/timeline.csv. Compressed: client/latencies.csv (.gz), and the
-server logs and SDK histories (one .tar.gz each). The dataset is left out: the runner regenerates
-it from the seed recorded in run.json.
+server logs and what the clients wrote down (one .tar.gz each). The dataset is left out: the
+runner regenerates it from the seed recorded in run.json.
 """
 
 from __future__ import annotations
@@ -32,6 +32,8 @@ PLAIN = (
     "config.native.yaml",
     "client/timeline.csv",
 )
+#: The histories of the SDK, and the attempts of the loads that do not use it (E3, F20, F21).
+CLIENT_FILES = ("history-*", "e3_observations", "intruder-*", "replays-*")
 
 
 def _tar(dest: Path, files: list[Path], base: Path) -> None:
@@ -63,7 +65,7 @@ def archive_run(run_dir: Path, dest_root: Path, name: str | None = None) -> Path
     _tar(dest / "logs.tar.gz", list((run_dir / "logs").glob("*.jsonl")), run_dir)
     _tar(
         dest / "client" / "histories.tar.gz",
-        [*run_dir.glob("client/history-*.jsonl"), *run_dir.glob("client/e3_observations.jsonl")],
+        [path for name in CLIENT_FILES for path in sorted(run_dir.glob(f"client/{name}.jsonl"))],
         run_dir,
     )
     return dest

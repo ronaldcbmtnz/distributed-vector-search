@@ -171,10 +171,10 @@ campaña se genera a partir de los `record.md` hacia
     Revisadas con la evidencia final de la Fase 2 (tiempos de failover contra lo medido, voto dividido,
     fallo gris, F6 y P9). Falta: pasarlas al catálogo cuando exista.
 - [ ] **J3-03** ★ — Lo mismo para los de la línea J (dep: J3-01).
-  - Hecho (2026-12-26): F4, F8, F9, F10, F12, W2 y W3, en `experiments/scenarios_f3.yaml`. F9 se envía
-    de dos formas: las dos copias a la vez, y la segunda 3 s después con el líder caído en medio, para
-    comprobar que la deduplicación va en el log y no solo en la memoria del líder. Falta: F20/F21, P2 y
-    P3; y F0, F3 y F16 cuando se decida J3-08.
+  - Hecho (2026-12-26): F4, F8, F9, F10, F12, F20, F21, W2 y W3, en `experiments/scenarios_f3.yaml`. F9 se
+    envía de dos formas: las dos copias a la vez, y la segunda 3 s después con el líder caído en medio,
+    para comprobar que la deduplicación va en el log y no solo en la memoria del líder. Falta: P2 y P3; y
+    F0, F3 y F16 cuando se decida J3-08.
 
 ## 4. Campaña
 
@@ -224,9 +224,16 @@ así cada resultado lleva su predicción escrita antes.
     violaciones y todas las redirecciones de los logs explicadas por una lectura.
 - [ ] **J3-05** — **F20/F21** contra F2: clave inválida, colección sin permiso y replay de una
   mutación autenticada (dedup).
-  - El replay ya tiene carga (2026-12-26): `{scenario: duplicate, resend-after: D}` repite cada escritura
-    `D` ms después con el mismo `request_id`. La hace un cliente legítimo: falta decidir si F21 pide
-    también repetirla con otra clave o sin ella.
+  - Decidido (2026-12-26): los dos con el nodo que lidera s0 caído en medio. F21 repite cada escritura de
+    cuatro maneras: idéntica, alterada, con una clave que solo lee y sin clave.
+  - Las cargas ya existen: `{scenario: replay, resend-after: D}` para F21, e `intruders: true`, que se suma a
+    cualquier carga, para F20 ([`interfaces_internas.md` §16](interfaces_internas.md)). Falta ejecutarlas.
+  - Al prepararlo salió un agujero, ya cerrado: el gateway leía el cuerpo antes de mirar la clave, y 40 MB
+    enviados sin clave lo dejaban 6 s sin atender a nadie. Ahora mira la clave primero (contrato v1.3).
+  - Quedan como límites declarados: sin TLS, quien captura una petición tiene también su clave y puede
+    escribir con ella (la deduplicación frena la repetición, no el robo); quien tiene clave puede enviar un
+    cuerpo enorme, porque no hay tamaño máximo; y un rechazo no deja rastro en los logs ni cuenta para
+    ningún límite de intentos.
 - [ ] **RJ3-01** — F13/F14, F18 y F19: la justificación de por qué no aplican, en `01`.
 
 ### 4.3 Campaña específica de P19

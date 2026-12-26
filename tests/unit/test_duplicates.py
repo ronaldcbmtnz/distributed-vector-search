@@ -112,8 +112,8 @@ def test_a_late_copy_does_not_undo_a_newer_version(stub: int, tmp_path: Path) ->
     assert data["history_check"]["ok"] is True
     for pair in copies(tmp_path / "twice").values():
         first, second = sorted(pair, key=lambda h: h["t_inv_mono"])
-        # the monotonic clock of Windows moves in steps of 15.6 ms
-        assert second["t_inv_mono"] - first["t_inv_mono"] > 0.28
+        # the 300 ms count from just before the first copy leaves, which a busy machine delays
+        assert second["t_inv_mono"] - first["t_inv_mono"] > 0.2
 
 
 def test_a_system_without_deduplication_is_caught(

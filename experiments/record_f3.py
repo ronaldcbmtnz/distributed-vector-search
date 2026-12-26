@@ -196,7 +196,7 @@ def _read_back_table(back: Mapping[str, Any]) -> list[str]:
 
 
 def _duplicates_table(twice: Mapping[str, Any]) -> list[str]:
-    """What became of the two copies of each write (F9, F21)."""
+    """What became of the two copies of each write (F9)."""
     return [
         "| Escrituras entregadas dos veces | Número |",
         "|---|---|",
@@ -209,10 +209,74 @@ def _duplicates_table(twice: Mapping[str, Any]) -> list[str]:
         f"{twice['after_newer']} |",
         f"| Duplicado contestado con el resultado guardado | {num(twice['from_table'])} |",
         f"| ... por un líder distinto del que confirmó | {num(twice['by_new_leader'])} |",
+        *_positions(twice),
+    ]
+
+
+def _intruders_table(found: Mapping[str, Any]) -> list[str]:
+    """What the requests without permission got (F20)."""
+
+    def spread(name: str) -> str:
+        value = found[name] or {"p50": None, "p99": None, "max": None}
+        return " / ".join(num(value[key]) for key in ("p50", "p99", "max"))
+
+    status = ", ".join(f"{n} con {code}" for code, n in found["by_status"].items())
+    return [
+        "| Peticiones sin permiso | Valor |",
+        "|---|---|",
+        f"| Enviadas / sin respuesta (gateway caído) | {found['attempts']} / "
+        f"{found['no_answer']} |",
+        f"| Respondidas | {found['answered']} ({status}) |",
+        f"| Con otra respuesta que el rechazo del contrato | {found['wrong']} |",
+        f"| Respondidas durante el fallo / por cuántos gateways | {found['in_fault']} / "
+        f"{found['in_fault_gateways']} |",
+        f"| Tiempo del rechazo, p50 / p99 / máximo (ms) | {spread('ms')} |",
+        f"| ... durante el fallo | {spread('in_fault_ms')} |",
+        f"| ... con un cuerpo de 8 MB sin clave | {spread('large_ms')} |",
+        f"| Documentos ajenos cambiados / creados | {len(found['changed'])} / "
+        f"{len(found['created'])} |",
+        "| Líneas de los logs con una de estas peticiones / con una clave en claro | "
+        f"{num(found['past_the_gateway'])} / {num(found['keys_in_logs'])} |",
+        *_positions(found),
+    ]
+
+
+def _replays_table(found: Mapping[str, Any]) -> list[str]:
+    """What the repetition of the captured writes got (F21)."""
+    kinds = ", ".join(f"{n} `{kind}`" for kind, n in found["by_kind"].items())
+    expected = {
+        "identical": "Los mismos bytes: el resultado guardado",
+        "altered": "Otro contenido con su `request_id`: 409",
+        "read-only key": "Los mismos bytes con una clave que solo lee: 403",
+        "no key": "Los mismos bytes sin clave: 401",
+    }
+    return [
+        f"Escrituras capturadas: {found['captured']} ({kinds}). Documentos que su dueño no pudo "
+        f"terminar, y no se atacan: {found['abandoned']}.",
+        "",
+        "| Repetición: lo esperado | Lo recibió | Otra respuesta | Sin respuesta |",
+        "|---|---|---|---|",
+        *(
+            f"| {text} | {found['attacks'][name]['good']} | {found['attacks'][name]['wrong']} | "
+            f"{found['attacks'][name]['unanswered']} |"
+            for name, text in expected.items()
+        ),
+        "",
+        "| Después de las repeticiones | Número |",
+        "|---|---|",
+        f"| Documentos que no están como los dejó su dueño | {found['changed']} |",
+        f"| Copias idénticas contestadas con la tabla | {num(found['from_table'])} |",
+        f"| ... por un líder distinto del que confirmó | {num(found['by_new_leader'])} |",
+        *_positions(found),
+    ]
+
+
+def _positions(found: Mapping[str, Any]) -> list[str]:
+    return [
         "| Posiciones del log que ninguna escritura confirmada explica | "
-        f"{num(twice['extra_positions'])} |",
+        f"{num(found['extra_positions'])} |",
         "| Líderes nuevos (un no-op cada uno) / escrituras que nadie vio confirmadas | "
-        f"{num(twice['new_leaders'])} / {twice['unanswered']} |",
+        f"{num(found['new_leaders'])} / {found['unanswered']} |",
     ]
 
 
@@ -293,7 +357,14 @@ def _configuration(s: Scenario, run_dir: Path, run: Mapping[str, Any]) -> str:
             f"Escribir un id y leerlo después: {run.get('queries')} veces por nivel y retraso "
             f"({delays} ms). Cada cliente tiene un shard para él solo."
         )
-    if run.get("resend_after_ms") is not None:
+    if run.get("intruders"):
+        items.append("A la vez, un intruso por gateway envía sin parar peticiones sin permiso.")
+    if run.get("scenario") == "replay":
+        items.append(
+            f"Escrituras capturadas: {run.get('queries')} documentos, y la repetición "
+            f"{run['resend_after_ms']} ms después de su última escritura."
+        )
+    elif run.get("resend_after_ms") is not None:
         items.append(
             f"Entrega duplicada: {run.get('writes')} escrituras, cada una enviada dos veces con el "
             f"mismo `request_id` por dos gateways, la segunda {run['resend_after_ms']} ms después."
@@ -373,6 +444,10 @@ def _evidence(run_dir: Path, run: Mapping[str, Any]) -> str:
         table += ["", *_read_back_table(run["read_back"])]
     if run.get("duplicates"):
         table += ["", *_duplicates_table(run["duplicates"])]
+    if run.get("replays"):
+        table += ["", *_replays_table(run["replays"])]
+    if run.get("intruders"):
+        table += ["", *_intruders_table(run["intruders"])]
     stale = run.get("stale_leader")
     if stale and (stale["corrections"] or stale["redirected_writes"]):
         table += ["", *_stale_leader_table(stale)]

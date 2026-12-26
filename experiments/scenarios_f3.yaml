@@ -14,8 +14,9 @@
 #   title, workload, claim, prediction, refuted_if
 #   tool            runner_native (por defecto) o cluster_restart
 #   args            opciones de la herramienta, sin los guiones: {scenario: e1, queries: 2000}
-#                   Cargas: e1, e2, e3, mix (con write-percent), read-back, load y duplicate (con
-#                   resend-after); hot-shard, filter-percent y client-timeout las matizan
+#                   Cargas: e1, e2, e3, mix (con write-percent), read-back, load, duplicate y replay
+#                   (con resend-after); hot-shard, filter-percent y client-timeout las matizan, e
+#                   intruders añade peticiones sin permiso
 #                   (docs/interfaces_internas.md §16)
 #   faults          fallos con la sintaxis de experiments/faults_native.py. Papeles: leader:s0,
 #                   follower:s0, leader:most (el que más lidera) e idle:1, idle:2 (no lideran nada)
@@ -194,6 +195,90 @@ scenarios:
       fault-after: 2
       fault-duration: 10
     faults: ["proc-kill:leader:s0/storage"]
+
+  F20-sin-permiso:
+    course: [F20]
+    line: J
+    author: Josué
+    title: Peticiones sin permiso a los 5 gateways, con el nodo líder caído en medio
+    workload: >-
+      Mezcla 50/50 con 5 000 vectores (d = 128): 3 000 búsquedas y 3 000 escrituras de 8 clientes con
+      permiso. A la vez, un intruso por gateway envía una petición cada 50 ms y recorre 44 casos: sin
+      clave, con una inventada, con el sha256 de una de verdad (está en la configuración), con la que
+      solo lee, con la de administración y, sin clave, con un cuerpo de 8 MB. A los 4 s, `docker kill` del
+      nodo que lidera s0, durante 10 s.
+    claim: >-
+      Cada gateway niega por sí solo lo que no está permitido, con su configuración y, sin clave, antes
+      de leer el cuerpo. No necesita al líder ni a la mayoría: un fallo del clúster no abre la puerta. Lo
+      que niega no llega al storage.
+    prediction: >-
+      Todas las respuestas son el 401 o el 403 que fija el contrato, sin nada más dentro. Los 44 casos
+      tienen respuesta de los 5 gateways. Entre 1 800 y 3 500 intentos (19 por segundo y gateway, unos 26
+      s); de 150 a 300 sin respuesta, todos contra el gateway del nodo caído. Durante el fallo responden
+      los otros 4, entre 500 y 850 veces. El rechazo tarda menos de 10 ms de mediana y 100 ms de p99, y
+      durante el fallo también; el de 8 MB, menos de 200 ms de p99 (antes de mirar primero la clave, un
+      cuerpo de 4 MB paraba un gateway 0,6 s). 0 documentos cambiados o creados, 0 líneas en los logs con
+      una de estas peticiones y 0 con una clave. Las posiciones de más de los logs no pasan de los líderes
+      nuevos y las escrituras sin respuesta. Los clientes con permiso siguen: 0 violaciones, 0 perdidas y
+      s0 confirma en 0,9–1,8 s, salvo voto dividido. En un ensayo sin archivar, en otra máquina y
+      saturada, 8 231 respuestas, todas el rechazo esperado; el p99 fue de 239 ms, y de 304 en el fallo.
+      Allí casi ninguna lectura `strong` tuvo respuesta, con intrusos y sin ellos: si se repite, la
+      ejecución no sirve. Cuánto frenan los intrusos a los demás no se mide aquí.
+    refuted_if: >-
+      un intento recibe otra cosa que su 401 o 403, cambia o aparece un documento, una petición negada o
+      una clave sale en un log, un gateway vivo deja un caso sin responder, el p99 del rechazo pasa de 250
+      ms durante el fallo, hay una violación o se pierde una confirmada, o s0 tarda más de 2,5 s sin voto
+      dividido o más de 4,5 s con él.
+    args:
+      scenario: mix
+      write-percent: 50
+      vectors: 5000
+      queries: 3000
+      clients: 8
+      fault-after: 4
+      fault-duration: 10
+      intruders: true
+    faults: ["node-kill:leader:s0"]
+
+  F21-repeticion:
+    course: [F21]
+    line: J
+    author: Josué
+    title: Escrituras capturadas y repetidas 3 s después, con el líder caído en medio
+    workload: >-
+      1 600 documentos nuevos en s0, con 5 000 vectores cargados (d = 128). 8 dueños empiezan uno cada
+      0,1 s: unos 20 s. De cada uno se captura una escritura confirmada (alta, alta condicional, cambio,
+      borrado o lote, por turnos) y su dueño lo vuelve a cambiar. 3 s después, un atacante repite la
+      captura de cuatro maneras: los mismos bytes, otro contenido con su `request_id`, y los mismos bytes
+      con una clave que solo lee y sin clave. A los 4 s, `docker kill` del nodo que lidera s0, durante 10 s.
+    claim: >-
+      Repetir una escritura autenticada no la aplica otra vez, aunque la confirmara un líder que ya no
+      está: se devuelve su resultado guardado, no deshace lo que vino después y no resucita lo borrado. Y
+      la tabla de repetidos no es una puerta trasera: el permiso se mira antes, en cada entrega.
+    prediction: >-
+      Las cuatro repeticiones de cada captura reciben lo esperado: la misma respuesta que la primera vez,
+      `idempotency_conflict` (409, o dentro del elemento si es un lote), 403 y 401. Ningún documento queda
+      distinto de como lo dejó su dueño. Se capturan más de 1 500; entre 10 y 90 no se pueden terminar,
+      los que caen en la ventana sin líder, y no se atacan. Todas las copias idénticas salen de la tabla
+      (`write.dedup_hit`), y entre 180 y 330 de un líder distinto del que confirmó: las de los 3 s
+      anteriores a la caída, a 80 por segundo (en un ensayo sin archivar, en otra máquina, 17 a 6 por
+      segundo). Las posiciones de más de los logs no pasan de los líderes nuevos y las escrituras sin
+      respuesta. 0 violaciones, 0 perdidas y s0 confirma en 0,9–1,8 s, salvo voto dividido.
+    refuted_if: >-
+      una repetición recibe otra respuesta que la esperada, un documento acaba distinto de como lo dejó
+      su dueño, el checker encuentra una violación, se pierde una confirmada, sobran posiciones que ni los
+      líderes nuevos ni las escrituras sin respuesta explican, o s0 tarda más de 2,5 s sin voto dividido o
+      más de 4,5 s con él.
+    args:
+      scenario: replay
+      resend-after: 3000
+      hot-shard: 0
+      vectors: 5000
+      queries: 1600
+      clients: 8
+      fault-after: 4
+      fault-duration: 10
+    faults: ["node-kill:leader:s0"]
 
   W3-hot-shard:
     course: [W3]

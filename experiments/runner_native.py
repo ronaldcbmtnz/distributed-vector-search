@@ -26,11 +26,13 @@ from __future__ import annotations
 import argparse
 import bisect
 import contextlib
+import hashlib
 import itertools
 import json
 import math
 import os
 import re
+import secrets
 import shutil
 import sys
 import threading
@@ -67,6 +69,8 @@ from experiments.faults_native import (
     parse_fault,
 )
 from experiments.history_checker import check_histories
+from experiments.intruders import damage, intrude, intruders, prepare, read_attempts
+from experiments.replay import read_replays, replays, run_replay_workload
 from experiments.runner import (
     _RUN_ID,
     FAULT_RECOVERY_TIMEOUT_S,
@@ -469,7 +473,7 @@ def duplicates(
     histories: Iterable[dict[str, Any]],
     answered: tuple[dict[str, str], dict[str, set[str]]] | None,
 ) -> dict[str, Any]:
-    """What became of the two copies of each write of the `duplicate` load (F9, F21).
+    """What became of the two copies of each write of the `duplicate` load (F9).
 
     `same_answer`: both were confirmed with the same token and the same `created`. The rest say
     whether the run tried the hard cases. As the clients saw it: `overlapped`, both copies in
@@ -994,6 +998,51 @@ def native_report(run: dict[str, Any]) -> str:
             f"{stale['corrections']} times, {stale['by_refusal']} of them from a refusal and the "
             "rest from the poll.",
         ]
+    f20 = run.get("intruders")
+    if f20:
+        lines += [
+            "",
+            "### Requests without permission (F20)",
+            "",
+            f"- Sent: {f20['attempts']}; answered: {f20['answered']} {f20['by_status']}. Answers "
+            "that are not the refusal of the contract: "
+            f"**{f20['wrong']}** {f20['examples'] or ''}",
+            f"- Case and gateway without an answer: {f20['never_answered'] or 'none'}.",
+            f"- Answered during the fault: {f20['in_fault']}, by {f20['in_fault_gateways']} "
+            f"gateways. Time to refuse (ms): {f20['ms']}; during the fault: {f20['in_fault_ms']}; "
+            f"8 MB without a key: {f20['large_ms']}.",
+            f"- Documents changed: {f20['changed']}; created: {f20['created']}; not read again: "
+            f"{f20['unread']}. Log lines with one of these requests: {f20['past_the_gateway']}; "
+            f"with a key: {f20['keys_in_logs']}.",
+            f"- Log positions that no confirmed write explains: {f20['extra_positions']}, with "
+            f"{f20['new_leaders']} new leaders and {f20['unanswered']} writes that nobody saw "
+            "confirmed.",
+        ]
+    f21 = run.get("replays")
+    if f21:
+        lines += [
+            "",
+            "### Captured writes that somebody repeats (F21)",
+            "",
+            f"- Captured: {f21['captured']} {f21['by_kind']}; abandoned: {f21['abandoned']}. Each "
+            f"one repeated {run['resend_after_ms']} ms after the last write of its document.",
+            f"- Documents that are not as their owner left them: **{f21['changed']}** "
+            f"{f21['changed_ids'] or ''}; not read again: {f21['unread']}.",
+            f"- Identical copies answered from the table: {f21['from_table']}; by another leader "
+            f"than the one that confirmed: {f21['by_new_leader']}.",
+            f"- Log positions that no confirmed write explains: {f21['extra_positions']}, with "
+            f"{f21['new_leaders']} new leaders and {f21['unanswered']} writes that nobody saw "
+            "confirmed.",
+            "",
+            "| Repetition | Expected answer | Another one | None |",
+            "|---|---:|---:|---:|",
+            *(
+                f"| {name} | {n['good']} | {n['wrong']} | {n['unanswered']} |"
+                for name, n in f21["attacks"].items()
+            ),
+        ]
+        if f21["examples"]:
+            lines += ["", f"Examples: {f21['examples']}"]
     twice = run.get("duplicates")
     if twice:
         lines += [
@@ -1075,11 +1124,13 @@ def _validate(args: argparse.Namespace) -> list[Any]:
     if args.write_percent is not None and not 1 <= args.write_percent <= 99:
         raise ValueError("--write-percent must be 1..99 (e2 is the workload without writes)")
     if args.hot_shard is not None and (
-        args.scenario not in {"mix", "e3", "duplicate"} or args.hot_shard < 0
+        args.scenario not in {"mix", "e3", "duplicate", "replay"} or args.hot_shard < 0
     ):
-        raise ValueError("--hot-shard is a shard number, for --scenario mix, e3 or duplicate")
-    if (args.scenario == "duplicate") != (args.resend_after is not None):
-        raise ValueError("--resend-after goes with --scenario duplicate, which needs it")
+        raise ValueError(
+            "--hot-shard is a shard number, for --scenario mix, e3, duplicate or replay"
+        )
+    if (args.scenario in {"duplicate", "replay"}) != (args.resend_after is not None):
+        raise ValueError("--resend-after goes with --scenario duplicate or replay, which need it")
     if args.resend_after is not None and not 0 <= args.resend_after <= 10_000:
         raise ValueError("--resend-after must be 0..10000 ms")
     if args.scenario == "load" and args.clients != 1:
@@ -1170,6 +1221,15 @@ def run_native(args: argparse.Namespace) -> Path:
     recall: float | None = None
     e3_check: dict[str, Any] | None = None
     back_ids: dict[int, dict[int, str]] = {}  # read-back: shard -> delay -> id
+    keys = {  # what each intruder presents; the ones who are not here present nothing
+        "unknown key": secrets.token_urlsafe(24),
+        "digest of a key": hashlib.sha256(args.api_key.encode()).hexdigest(),
+        "read-only key": args.read_only_api_key,
+        "admin key": args.admin_api_key,
+        "writer key": args.api_key,
+    }
+    left: dict[str, list[str]] = {}  # what the intruders left behind
+    fault_window: tuple[float, float] | None = None
     try:
         controller = NativeFaultController(run_dir) if faults else None
         if controller is not None:  # refuse overlaps or too many failures before loading
@@ -1219,6 +1279,16 @@ def run_native(args: argparse.Namespace) -> Path:
                 run["load"] = load
                 if load["loaded"] != args.vectors:
                     raise RuntimeError(f"loaded {load['loaded']} vectors; expected {args.vectors}")
+        if args.intruders:
+            targets = prepare(
+                gateways,
+                args.api_key,
+                args.collection,
+                args.run_id,
+                args.dim,
+                num_shards,
+                client_dir,
+            )
 
         queries = np.load(data_dir / "queries.npy", mmap_mode="r", allow_pickle=False)
         gt_ids = np.load(data_dir / "gt_ids.npy", mmap_mode="r", allow_pickle=False)
@@ -1260,7 +1330,15 @@ def run_native(args: argparse.Namespace) -> Path:
             except Exception as exc:
                 fault_errors.append(exc)
 
-        fault_thread = probe_thread = reads_thread = None
+        fault_thread = probe_thread = reads_thread = intruders_thread = None
+        if args.intruders:
+            intruders_thread = threading.Thread(
+                target=intrude,
+                args=(gateway_urls, keys, args.collection, args.run_id, args.dim, targets),
+                kwargs={"out": client_dir, "stop": workload_done},
+                name="dvs-intruders",
+            )
+            intruders_thread.start()
         if controller is not None:
             fault_thread = threading.Thread(target=inject_during_load, name="dvs-native-faults")
             fault_thread.start()
@@ -1341,6 +1419,19 @@ def run_native(args: argparse.Namespace) -> Path:
                     num_shards=num_shards,
                     **common,
                 )
+            elif args.scenario == "replay":
+                name = f"{args.run_id}-taped"
+                rows = run_replay_workload(
+                    queries=queries,
+                    ids=[f"{name}-{n:06d}" for n in range(args.queries)]
+                    if args.hot_shard is None
+                    else ids_in_shard(
+                        name, args.hot_shard, num_shards, args.collection, args.queries
+                    ),
+                    resend_after_ms=args.resend_after,
+                    read_only_key=args.read_only_api_key,
+                    **common,
+                )
             elif args.scenario == "duplicate":
                 rows = run_duplicate_workload(
                     queries=queries,
@@ -1370,7 +1461,7 @@ def run_native(args: argparse.Namespace) -> Path:
                 run["e3_check"] = e3_check
         finally:
             workload_done.set()
-            for thread in (probe_thread, reads_thread):
+            for thread in (probe_thread, reads_thread, intruders_thread):
                 if thread is not None:
                     thread.join(timeout=30)
             if fault_thread is not None:
@@ -1397,6 +1488,8 @@ def run_native(args: argparse.Namespace) -> Path:
             run["leaders_at_fault"] = fault_info.get("leaders_at_fault")
             run["ready_after_recovery"] = fault_info.get("ready")
 
+        if args.intruders:
+            left = damage(gateways, args.api_key, args.collection, args.run_id, targets, client_dir)
         if args.final_reads:
             ids = written_ids(load_histories(client_dir), args.collection)
             run["final_reads"] = final_reads(
@@ -1420,8 +1513,7 @@ def run_native(args: argparse.Namespace) -> Path:
         if status_after:
             run["durability_check"] = durability_check(histories, status_after["body"])
             run["elections_from_status"] = elections_from_status(status_before, status_after)
-        if args.scenario == "duplicate":
-            unexplained = extra_positions(histories, status_before, status_after)
+        unexplained = extra_positions(histories, status_before, status_after)
         if faults:
             journal = [
                 json.loads(line)
@@ -1431,6 +1523,7 @@ def run_native(args: argparse.Namespace) -> Path:
             # the reference is the moment EVERY fault is in place: a fault applied later (a
             # docker exec takes a while) leaves the old leader serving until then
             fault_mono = max(e["mono"] for e in applied)
+            fault_window = (fault_mono, fault_info["recovery_started_mono"])
             run["fault_applied_offsets_s"] = {
                 e["fault"]: round(e["mono"] - fault_mono, 3) for e in applied
             }
@@ -1451,7 +1544,7 @@ def run_native(args: argparse.Namespace) -> Path:
         run["loaded_vectors"] = run["load"]["loaded"]
         run["completed_operations"] = len(rows)
         run["completed_searches"] = sum(row["op"] == "search" for row in rows)
-        run["completed_writes"] = sum(row["op"] == "upsert" for row in rows)
+        run["completed_writes"] = sum(row["op"] in WRITE_OPS for row in rows)
         run["recall_at_k"] = recall
         return run_dir
     except Exception as exc:
@@ -1472,15 +1565,30 @@ def run_native(args: argparse.Namespace) -> Path:
         if back_ids and run["status"] == "completed":
             redirects = stale_redirects(logs_dir, run["started_at"], run["finished_at"])
             run["read_back"] = read_back(load_histories(client_dir), back_ids, redirects)
-        if args.scenario == "duplicate" and run["status"] == "completed":
+        if run["status"] == "completed" and (
+            args.intruders or args.scenario in {"duplicate", "replay"}
+        ):
             histories, answered = load_histories(client_dir), who_answered(logs_dir)
             elected = run["raft_events"]["events"]["raft.leader_elected"]
-            run["duplicates"] = {
-                **duplicates(histories, answered),
+            positions = {
                 "extra_positions": unexplained,
                 "new_leaders": None if answered is None else elected,
                 "unanswered": unanswered(histories),
             }
+            if args.scenario == "duplicate":
+                run["duplicates"] = {**duplicates(histories, answered), **positions}
+            if args.scenario == "replay":
+                cases = read_replays(client_dir)
+                run["replays"] = {**replays(cases, histories, answered), **positions}
+            if args.intruders:
+                # not the admin key: in the development configuration it is also a client's name
+                private = [keys["unknown key"], args.api_key, args.read_only_api_key]
+                attempts = read_attempts(client_dir)
+                run["intruders"] = {
+                    **intruders(attempts, fault_window, logs_dir, args.run_id, private),
+                    **left,
+                    **positions,
+                }
         if run["status"] == "completed":
             run["stale_leader"] = stale_leader(
                 logs_dir,
@@ -1509,18 +1617,22 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--scenario",
-        choices=("e1", "e2", "e3", "mix", "read-back", "duplicate", "load"),
+        choices=("e1", "e2", "e3", "mix", "read-back", "duplicate", "replay", "load"),
         default="e2",
         help="e1: searches and as many upserts, by separate clients; e2: searches; e3: writes and "
         "reads of the same 16 ids; mix: searches and --write-percent of upserts; read-back: write "
         "an id and read it --read-after ms later, --queries times per consistency level and delay; "
         "duplicate: --queries writes, each delivered twice through two gateways; "
+        "replay: --queries documents, each with a captured write that somebody repeats; "
         "load: the bulk load of --vectors is the workload, so the fault falls during it",
     )
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--gateways", default=",".join(GATEWAYS.values()))
     parser.add_argument("--api-key", default=os.getenv("EXP_API_KEY", "dev-key-rw"))
     parser.add_argument("--admin-api-key", default=os.getenv("EXP_ADMIN_API_KEY", "dev-admin"))
+    parser.add_argument(
+        "--read-only-api-key", default=os.getenv("EXP_READ_ONLY_API_KEY", "dev-key-ro")
+    )
     parser.add_argument("--collection", default="demo")
     parser.add_argument("--seed", type=int, default=int(os.getenv("DATA_SEED", "20261125")))
     parser.add_argument("--vectors", type=int, default=int(os.getenv("DATA_N", "5000")))
@@ -1538,7 +1650,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--hot-shard",
         type=int,
-        help="mix, e3 and duplicate: every write goes to 16 ids that live in this shard",
+        help="mix, e3 and duplicate: every write goes to 16 ids that live in this shard; replay: "
+        "every document lives in it",
     )
     parser.add_argument(
         "--filter-percent",
@@ -1555,7 +1668,8 @@ def _parser() -> argparse.ArgumentParser:
         "--resend-after",
         type=int,
         metavar="MS",
-        help="duplicate: ms from the first copy of a write to the second one (0: both at once)",
+        help="duplicate: ms from the first copy of a write to the second one (0: both at once); "
+        "replay: ms from the last write of a document to the repetition of the captured one",
     )
     parser.add_argument(
         "--client-timeout",
@@ -1573,6 +1687,11 @@ def _parser() -> argparse.ArgumentParser:
         "--probe-reads",
         action="store_true",
         help="read the write-probe ids at the three consistency levels during the fault (G5-G7)",
+    )
+    parser.add_argument(
+        "--intruders",
+        action="store_true",
+        help="during the load, requests without permission to every gateway (F20)",
     )
     parser.add_argument(
         "--final-reads",

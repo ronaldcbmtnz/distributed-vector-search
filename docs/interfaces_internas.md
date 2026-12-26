@@ -414,9 +414,11 @@ make campaign-f3                         # calentamiento y todas (experiments/ca
 | `scenario: e3` | `queries` escrituras y otras tantas lecturas por id sobre los mismos 16 ids |
 | `scenario: mix` + `write-percent: P` | `queries` búsquedas y las escrituras que hagan falta para que sean el P % (1–99). Cada cliente toma la siguiente operación de una lista común |
 | `scenario: read-back` + `read-after: D1,D2…` | Escribe un id y lo lee `D` ms después de confirmarse, `queries` veces por cada nivel de consistencia y retraso (F11). `clients`: 3, o un múltiplo de 3 hasta el número de shards. Sin fallos |
-| `scenario: duplicate` + `resend-after: D` | `queries` escrituras, cada una entregada dos veces con el mismo `request_id` por dos gateways, la segunda `D` ms después de la primera (F9, F21). Con 0 salen a la vez. Cada uno de los `clients` escritores son dos clientes del SDK |
+| `scenario: duplicate` + `resend-after: D` | `queries` escrituras, cada una entregada dos veces con el mismo `request_id` por dos gateways, la segunda `D` ms después de la primera (F9). Con 0 salen a la vez. Cada uno de los `clients` escritores son dos clientes del SDK |
+| `scenario: replay` + `resend-after: D` | `queries` documentos. Un atacante captura una escritura confirmada de cada uno y la repite `D` ms después de que su dueño lo haya vuelto a cambiar (F21). Cada uno de los `clients` dueños empieza un documento cada 0,1 s |
+| `intruders: true` | Durante la carga que sea, un intruso por gateway envía sin parar peticiones sin permiso: 44 casos, uno cada 50 ms (F20) |
 | `scenario: load` + `clients: 1` | La carga masiva es la carga de trabajo: `vectors` vectores en lotes de `batch-size`, sin nada cargado antes. Un fallo cae en mitad de ella, `fault-after` segundos después de empezar (P6) |
-| `hot-shard: N` | En `mix`, `e3` y `duplicate`: todas las escrituras de la carga van a 16 ids que viven en el shard N |
+| `hot-shard: N` | En `mix`, `e3` y `duplicate`: todas las escrituras de la carga van a 16 ids que viven en el shard N. En `replay`, todos los documentos viven en él |
 | `filter-percent: P` | Las búsquedas llevan un filtro por `price` que cumple cerca del P % de los vectores |
 | `client-timeout: S` | Plazo de los clientes de la carga por intento (10 s si no se dice). No cambia el del cargador, las sondas ni las lecturas finales. Con 2 s o menos, el plazo de escritura del gateway, el cliente puede abandonar una escritura antes de recibir su respuesta |
 
@@ -451,6 +453,35 @@ los latidos. Deja en `run.json`, `read_back`:
   nadie vio confirmadas). Si sobran más, un duplicado entró en el log: la máquina de estados tampoco lo
   aplica dos veces, pero hay que mirarlo.
 
+`replay` deja en `run.json`, `replays`. La captura es la petición real del SDK: sus bytes, sus cabeceras y
+su clave. Los guiones se turnan (`upsert`, `insert`, `update`, `delete` y un lote), y los cinco acaban en un
+estado que una segunda aplicación cambiaría: una versión más nueva o un documento borrado.
+- `captured`, y por tipo en `by_kind`; `abandoned`, los documentos que su dueño no pudo terminar durante el
+  fallo: nadie sabe cómo deben quedar y no se atacan;
+- `attacks`: cuántas repeticiones de cada tipo recibieron la respuesta esperada (`good`), otra (`wrong`,
+  con `examples`) o ninguna en 15 s (`unanswered`). `identical`: los mismos bytes, y la respuesta tiene que
+  ser idéntica a la primera. `altered`: otro contenido con el mismo `request_id`, 409. `read-only key` y
+  `no key`: los mismos bytes con una clave que no puede escribir y sin clave, 403 y 401;
+- `changed`: documentos que en las lecturas finales `strong` no están como los dejó su dueño; `unread`, sin
+  esa lectura;
+- `from_table` y `by_new_leader`, como en `duplicate`, para las repeticiones idénticas.
+
+Los intrusos dejan en `run.json`, `intruders`. Escriben su propio HTTP, sin el SDK. Hay cuatro clases: sin una
+clave válida (ninguna, una inventada y el `sha256` de una de verdad, que está en la configuración), con
+una clave que solo lee, con la de administración y con la de escritura pidiendo el estado del clúster.
+- `attempts`, `answered`, `by_status` y `no_answer` (el gateway estaba caído); `wrong`, las respuestas que no
+  son exactamente el rechazo del contrato, con `examples`; `never_answered`, casos que algún gateway no
+  llegó a responder en toda la ejecución;
+- `in_fault` e `in_fault_gateways`: los respondidos con el fallo activo, y por cuántos gateways;
+- `ms`, `in_fault_ms` y `large_ms`: cuánto tarda el rechazo; el último, con un cuerpo de 8 MB sin clave;
+- `changed` y `created`: documentos ajenos que cambiaron o aparecieron, según su dueño; `unread`, los que no
+  pudo releer;
+- `past_the_gateway`: líneas de los logs de los servidores con el `request_id` de un intruso;
+  `keys_in_logs`, con una clave en claro (no se busca la de administración: en la configuración de
+  desarrollo es también el nombre de un cliente). `null` sin logs.
+
+Los dos llevan también `extra_positions`, `new_leaders` y `unanswered`, como `duplicate`.
+
 `load` deja en `run.json`, `load`: `loaded`, `seconds`, `vectors_per_second`, `batches` (los enviados,
 reenvíos incluidos), `split_batches` (con unos elementos confirmados y otros no: un lote no es atómico),
 `retried_items` e `item_errors` (por qué no se confirmaron, por código). Las sondas de escritura y de
@@ -484,12 +515,14 @@ paraba la ejecución. `raft_events` cuenta además `raft.append_rejected`.
   juicio, en tres listas:
   - `unusable`: no prueba nada (no terminó, el checker no revisó nada, algún nivel de lectura se quedó
     sin respuestas durante el fallo o, en `read-back`, con algún retraso, es F12 y no hubo ningún
-    conflicto, es F10 y ninguna escritura fue a un líder viejo, o en `duplicate` no se dio el caso que se
+    conflicto, es F10 y ninguna escritura fue a un líder viejo, es F20 o F21 y algún ataque se quedó sin
+    respuesta o sin comprobar, o en `duplicate` no se dio el caso que se
     busca: dos copias en vuelo a la vez o, con un fallo y retraso, un duplicado contestado por otro líder).
     No se archiva: se queda en `runs/`;
   - `broken`: se incumplió una garantía. En `read-back`, también que una lectura con token o `strong` no vea
-    su propia escritura; en `duplicate`, que las dos copias reciban respuestas distintas. Se archiva,
-    porque es un resultado;
+    su propia escritura; en `duplicate`, que las dos copias reciban respuestas distintas; en F20 y
+    F21, que un ataque reciba otra respuesta que la esperada o deje algún rastro. Se archiva, porque es
+    un resultado;
   - `review`: hay que mirar el anfitrión (elecciones antes del fallo, cobertura 0 por casi todos los
     gateways lejos del fallo) o una condición (G8).
 
