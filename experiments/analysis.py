@@ -318,8 +318,14 @@ def deadline_check(
     deadline_ms: float = DEFAULT_DEADLINE_MS,
     margin_ms: float = G8_MARGIN_MS,
 ) -> dict[str, Any]:
-    """G8 made refutable: searches slower than deadline + margin, and the worst overshoot."""
-    latencies = [float(row["latency_ms"]) for row in rows if row["op"] == "search"]
+    """G8 made refutable: searches slower than deadline + margin, and the worst overshoot.
+
+    Not those of all or nothing (`strict`): the SDK asks again after each refusal, so their time is
+    that of several requests, each with its own deadline.
+    """
+    latencies = [
+        float(row["latency_ms"]) for row in rows if row["op"] == "search" and not row.get("strict")
+    ]
     bound = deadline_ms + margin_ms
     over = [lat for lat in latencies if lat > bound]
     return {

@@ -175,7 +175,8 @@ def test_a_filtered_search_is_judged_against_the_vectors_that_pass(
     # and it is the filter that gives that recall: without it, other vectors are the nearest
     data = tmp_path / "wide" / "dataset" / "demo"
     _, truth, _ = rn.filtered_truth(data, 60, 100)
-    assert not np.array_equal(truth, np.load(data / "gt_ids.npy"))
+    unfiltered = np.load(data / "gt_ids.npy")[:, :100]
+    assert unfiltered.shape == truth.shape and not np.array_equal(truth, unfiltered)
     with pytest.raises(ValueError, match="fewer than k"):
         rn.filtered_truth(data, 1, 100)
 

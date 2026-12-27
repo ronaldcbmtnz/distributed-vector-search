@@ -380,7 +380,8 @@ runs/<run_id>/
   empezaron y se respondieron con el fallo activo (`answered`, `http_503`, `other` y `unmatched`, las
   respuestas cuya versión no dejó ninguna escritura confirmada), en total, en los shards que perdieron
   su líder y, en una partición, según el lado del gateway. `checked` es `false` si algún nivel se
-  quedó sin respuestas donde importa: el checker no pudo juzgar nada allí.
+  quedó sin respuestas donde importa: el checker no pudo juzgar nada allí. Con más de 2 nodos fuera
+  (`majority: false`) solo se le exige a `eventual`: sin mayoría, `strong` no puede responder.
 
 ## 16. Fase 3: catálogo, una orden por escenario y registro
 
@@ -420,12 +421,38 @@ make campaign-f3                         # calentamiento y todas (experiments/ca
 | `scenario: load` + `clients: 1` | La carga masiva es la carga de trabajo: `vectors` vectores en lotes de `batch-size`, sin nada cargado antes. Un fallo cae en mitad de ella, `fault-after` segundos después de empezar (P6) |
 | `hot-shard: N` | En `mix`, `e3` y `duplicate`: todas las escrituras de la carga van a 16 ids que viven en el shard N. En `replay`, todos los documentos viven en él |
 | `filter-percent: P` | Las búsquedas llevan un filtro por `price` que cumple cerca del P % de los vectores |
+| `strict-half: true` | En `e1`, `e2` y `mix`: cada cliente alterna las búsquedas que aceptan una respuesta parcial con las de todo o nada, `allow_partial=false` (P2) |
 | `client-timeout: S` | Plazo de los clientes de la carga por intento (10 s si no se dice). No cambia el del cargador, las sondas ni las lecturas finales. Con 2 s o menos, el plazo de escritura del gateway, el cliente puede abandonar una escritura antes de recibir su respuesta |
 
-`run.json` guarda `client_timeout_s`, `write_percent`, `hot_shard`, `filter_percent`, `read_after_ms` y
-`resend_after_ms` (`null` si no se piden) y, cuando tocan, `writes`, `filter`, `filter_passes` y
+`run.json` guarda `client_timeout_s`, `write_percent`, `hot_shard`, `filter_percent`, `strict_half`,
+`read_after_ms` y `resend_after_ms` (`null` si no se piden) y, cuando tocan, `writes`, `filter`, `filter_passes` y
 `write_conflicts`: escrituras confirmadas que empezaron con otra confirmada del mismo id en vuelo (en `e3` y
 en `mix` con `hot-shard`).
+
+Todas las cargas con búsquedas dejan en `run.json`, `answers` (`experiments/coverage.py`). El índice es
+exacto, así que se sabe qué tenía que responder cada búsqueda aunque le faltaran shards: los k vectores
+más cercanos de los que viven en los shards que contestaron. Se compara después de la carga, una a una.
+Lo que devolvió cada búsqueda queda en `client/answers.jsonl`.
+- `judged` y `wrong`, y en `why` el motivo: `results` (falta un resultado, sobra o están desordenados),
+  `label` (`partial`, `coverage` y `missing_shards` no dicen lo mismo) o una respuesta parcial a quien
+  pidió todo o nada. `examples` guarda hasta 5;
+- `by_coverage`: por cada cobertura, `searches`, `recall` (la media de recall@k), `min`, `intact` (la
+  fracción que no perdió ningún resultado) y `vectors` (la fracción de los vectores al alcance);
+- `in_fault`: las búsquedas que empezaron y terminaron con el fallo activo, las que aceptan una parte
+  (`tolerant`) y las de todo o nada (`strict`): cuántas acabaron completas, parciales, rechazadas con 503
+  o de otra forma, en cuánto tiempo y qué shards faltaron. Las de todo o nada no cuentan para el plazo
+  (G8): el SDK repite los 503, así que cada una puede ser varias peticiones;
+- `before_ms`: la mediana de las búsquedas que terminaron antes de pedir el fallo;
+- `unnamed`: rechazos que no dicen qué shards faltan.
+
+`settled_s` es lo que tardaron todas las réplicas en tener los datos cargados, antes de empezar. Sin esa
+espera, una búsqueda `eventual` puede leer una réplica atrasada, que no es un error. `null`: no llegaron
+en 10 s.
+
+Con fallos, `service_in_fault` cuenta por shard las escrituras y las lecturas por id que empezaron y se
+respondieron con el fallo activo, las que no, y en `gap_s` el mayor tiempo sin confirmar una escritura.
+`exp-native` da por incumplida la garantía si hay una búsqueda mal contestada, si sin mayoría se confirma
+una escritura o contesta un `strong`, o si un shard sin fallo deja de servir porque otro está fuera.
 
 `read-back` mide cuánto tarda un cliente en ver su propia escritura, y evita lo que cerraría antes esa
 ventana. Un seguidor se entera de que una escritura está confirmada con el siguiente mensaje de su líder,
@@ -524,7 +551,8 @@ paraba la ejecución. `raft_events` cuenta además `raft.append_rejected`.
     F21, que un ataque reciba otra respuesta que la esperada o deje algún rastro. Se archiva, porque es
     un resultado;
   - `review`: hay que mirar el anfitrión (elecciones antes del fallo, cobertura 0 por casi todos los
-    gateways lejos del fallo) o una condición (G8).
+    gateways lejos del fallo; en P2 y P3, búsquedas que ya tardaban 100 ms o más de mediana antes de él) o
+    una condición (G8).
 
 El código de salida es 0 solo si todas valen y ninguna incumple una garantía. Que se cumpla la
 predicción lo juzga una persona, en el registro.

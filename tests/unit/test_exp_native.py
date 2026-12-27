@@ -339,6 +339,19 @@ def test_elections_count_against_the_host_only_before_the_fault(tmp_path: Path) 
     assert "1 elecciones durante la carga inicial" in text
 
 
+def test_an_election_while_the_fault_is_being_put_in_place_is_not_of_the_host(
+    tmp_path: Path,
+) -> None:
+    """A delay on the five nodes takes some seconds: its shard loses its leader before the end."""
+    s = catalog(x={"faults": ["native-delay:all;ms=5000;shards=1"]})["x"]
+    run_dir = make_run(tmp_path, elections=["2026-12-24T10:00:18Z"], fault=True)
+    assert "1 elecciones" in x.verdict(s, run_dir, GOOD_FAULT)["review"][0]
+    journal = run_dir / "faults.jsonl"
+    asked = {"event": "fault_requested", "ts": "2026-12-24T10:00:15Z", "mono": 15.0}
+    journal.write_text(json.dumps(asked) + "\n" + journal.read_text())
+    assert x.verdict(s, run_dir, GOOD_FAULT)["review"] == []
+
+
 def test_elections_are_told_apart_by_when_they_happened(tmp_path: Path) -> None:
     s = catalog(x={})["x"]
     loading, operating = "2026-12-24T10:00:05Z", ["2026-12-24T10:00:15Z", "2026-12-24T10:00:16Z"]

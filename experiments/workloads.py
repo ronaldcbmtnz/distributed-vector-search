@@ -109,19 +109,25 @@ def _search(
     k: int,
     run_id: str,
     extra_filter: Mapping[str, Any] | None = None,
+    strict: bool = False,
 ) -> dict[str, Any]:
-    """One search of the loaded dataset, and its recall. `gt_ids` must match `extra_filter`."""
+    """One search of the loaded dataset, and its recall. `gt_ids` must match `extra_filter`.
+
+    `strict`: all or nothing (`allow_partial=false`). The row keeps what came back and which shards
+    were missing, for `experiments.coverage` to judge it after the load."""
     t_inv = time.monotonic()
     partial = None
     coverage = None
     recall: float | None = 0.0
+    returned: list[int | str] = []
+    missing: list[int] = []
     try:
         result = client.search(
             collection,
             queries[query_index].tolist(),
             k=k,
             consistency="eventual",
-            allow_partial=True,
+            allow_partial=not strict,
             filter={"experiment_run_id": run_id, **(extra_filter or {})},
         )
         partial_value = result.get("partial")
@@ -132,12 +138,17 @@ def _search(
         hits = result.get("results", [])
         if not isinstance(hits, list):
             raise RuntimeError("search response results is not a list")
-        returned = {str(item["id"]) for item in hits if isinstance(item, dict) and "id" in item}
-        expected = {f"{run_id}-{int(item)}" for item in gt_ids[query_index]}
-        recall = len(returned & expected) / min(k, len(expected))
+        returned = [_dataset_index(str(item["id"]), run_id) for item in hits]
+        missing = _missing_shards(result)
+        expected = {int(item) for item in gt_ids[query_index]}
+        recall = len(expected.intersection(returned)) / min(k, len(expected))
         status = "partial" if partial else "ok"
-    except (ClientError, RuntimeError, ValueError, TypeError) as exc:
+    except (ClientError, RuntimeError, ValueError, TypeError, KeyError) as exc:
         status = _failure_status(exc)
+        if isinstance(exc, ClientError):
+            missing = _missing_shards(exc.details)
+        if strict and missing:
+            recall = None  # it asked for nothing rather than a part, and that is what it got
     t_resp = time.monotonic()
     return {
         "operation_index": operation_index,
@@ -149,7 +160,22 @@ def _search(
         "partial": partial,
         "coverage": coverage,
         "recall": recall,
+        "query": query_index,
+        "strict": strict,
+        "missing": missing,
+        "returned": returned,
     }
+
+
+def _dataset_index(item_id: str, run_id: str) -> int | str:
+    """The position in the dataset of a loaded vector; any other id, as it came."""
+    number = item_id.removeprefix(f"{run_id}-")
+    return int(number) if number != item_id and number.isdecimal() else item_id
+
+
+def _missing_shards(answer: Mapping[str, Any]) -> list[int]:
+    """The shards that a partial answer, or a refusal, says that are missing."""
+    return sorted(int(m["shard"]) for m in answer.get("missing_shards") or [])
 
 
 def _upsert(
@@ -214,6 +240,7 @@ def _search_rows(
     max_retries: int = 0,
     timeout: float = CLIENT_TIMEOUT_S,
     extra_filter: Mapping[str, Any] | None = None,
+    strict_half: bool = False,
 ) -> list[dict[str, Any]]:
     rows = []
     with DVSClient(
@@ -237,6 +264,7 @@ def _search_rows(
                     k=k,
                     run_id=run_id,
                     extra_filter=extra_filter,
+                    strict=strict_half and operation_index % 2 == 1,
                 )
             )
     return rows
@@ -257,6 +285,7 @@ def run_search_workload(
     max_retries: int = 0,
     timeout: float = CLIENT_TIMEOUT_S,
     extra_filter: Mapping[str, Any] | None = None,
+    strict_half: bool = False,
 ) -> list[dict[str, Any]]:
     query_count = len(queries)
     rows: list[dict[str, Any]] = []
@@ -282,6 +311,7 @@ def run_search_workload(
                         max_retries=max_retries,
                         timeout=timeout,
                         extra_filter=extra_filter,
+                        strict_half=strict_half,
                     )
                 )
         for future in as_completed(futures):
@@ -453,6 +483,7 @@ def run_mixed_workload(
     max_retries: int = 0,
     timeout: float = CLIENT_TIMEOUT_S,
     extra_filter: Mapping[str, Any] | None = None,
+    strict_half: bool = False,
 ) -> list[dict[str, Any]]:
     """Run concurrent dataset searches and independent upserts for E1 crash experiments."""
     if clients < 2 or clients % 2:
@@ -507,6 +538,7 @@ def run_mixed_workload(
                         max_retries=max_retries,
                         timeout=timeout,
                         extra_filter=extra_filter,
+                        strict_half=strict_half,
                     )
                 )
         for worker_index in range(writer_count):
@@ -538,6 +570,7 @@ def run_ratio_workload(
     max_retries: int = 0,
     timeout: float = CLIENT_TIMEOUT_S,
     extra_filter: Mapping[str, Any] | None = None,
+    strict_half: bool = False,
 ) -> list[dict[str, Any]]:
     """One search per query and `write_percent` % of upserts, at every moment of the run (W2-W4).
 
@@ -588,6 +621,7 @@ def run_ratio_workload(
                         k=k,
                         run_id=run_id,
                         extra_filter=extra_filter,
+                        strict=strict_half and (index - write) % 2 == 1,
                     )
                 local_rows.append(row)
         return local_rows

@@ -15,8 +15,8 @@
 #   tool            runner_native (por defecto) o cluster_restart
 #   args            opciones de la herramienta, sin los guiones: {scenario: e1, queries: 2000}
 #                   Cargas: e1, e2, e3, mix (con write-percent), read-back, load, duplicate y replay
-#                   (con resend-after); hot-shard, filter-percent y client-timeout las matizan, e
-#                   intruders añade peticiones sin permiso
+#                   (con resend-after); hot-shard, filter-percent, strict-half y client-timeout
+#                   las matizan, e intruders añade peticiones sin permiso
 #                   (docs/interfaces_internas.md §16)
 #   faults          fallos con la sintaxis de experiments/faults_native.py. Papeles: leader:s0,
 #                   follower:s0, leader:most (el que más lidera) e idle:1, idle:2 (no lideran nada)
@@ -456,3 +456,205 @@ scenarios:
       llega a 700 ms.
     args: {scenario: e1, vectors: 5000, queries: 2000, clients: 8, fault-after: 2, fault-duration: 10}
     faults: ["netem:leader:most;loss_pct=20;scope=cluster"]
+
+  P2-un-shard:
+    course: [P2]
+    line: J
+    author: Josué
+    title: Un shard entero sin servicio, con búsquedas que aceptan una parte y otras de todo o nada
+    workload: >-
+      E2 con 5 000 vectores (d = 128): 3 000 búsquedas de 4 clientes. Cada uno alterna una que
+      acepta una respuesta parcial con otra de todo o nada (`allow_partial=false`). A los 5 s y
+      durante 20 s, las 5 réplicas de s1 tardan 5 s en atender cualquier cosa: búsquedas, lecturas,
+      escrituras, replicación y votos. Es más que todos los plazos, así que para los demás s1 no
+      existe. Las sondas escriben y leen por id en los 8 shards.
+    claim: >-
+      Un shard sin servicio se lleva solo sus datos. Cada cliente recibe lo que eligió: la mejor
+      respuesta posible con lo que queda, marcada como parcial, o un 503 que dice qué falta. Nunca
+      una parte que se hace pasar por el todo. Los otros 7 shards siguen escribiendo y leyendo,
+      porque cada uno tiene su propio grupo de consenso.
+    prediction: >-
+      Ninguna búsqueda mal contestada. Durante el fallo, entre 35 y 55 de cada clase: las que
+      aceptan una parte son todas parciales, con cobertura 0,875, solo sin s1 y con un recall medio
+      de 0,84–0,93 (0,884 sobre las 3 000 consultas, calculado antes de ejecutar); las de todo o
+      nada reciben todas un 503 que nombra a s1. El precio es tiempo: las primeras esperan el plazo
+      entero, 300–330 ms de mediana, y las segundas de 1,3 a 1,5 s, porque el SDK repite la petición
+      3 veces por otros gateways. s1 no confirma ninguna escritura ni responde ninguna lectura: si
+      lo hiciera, el fallo no estaba puesto y la ejecución no valdría. En los otros 7, los tres
+      niveles responden, la sonda no pasa más de 0,5 s sin confirmar y no hay elecciones. Al quitar
+      el fallo, s1 elige líder y confirma en menos de 4 s. 0 violaciones y 0 perdidas. En tres
+      ensayos sin archivar, en un portátil, 6 306 respuestas y ninguna mal. Con el portátil
+      saturado, a la mitad de las búsquedas del fallo les faltó además un shard sano, y los sanos
+      pasaron hasta 2,7 s sin confirmar; con menos carga siguieron sin elecciones y con huecos de
+      hasta 0,7 s. Les afecta la máquina y no el fallo: antes y después de él les iba peor. Por eso
+      lo que depende de la velocidad solo se juzga si antes del fallo la mediana no llega a 100 ms.
+      No se prueba perder los datos de un shard: con 5 réplicas habría que destruir las 5.
+    refuted_if: >-
+      una respuesta no es la exacta de los shards que contestaron o su etiqueta miente, una de todo
+      o nada recibe una parte, un 503 no dice qué falta, hay una violación o una confirmada perdida;
+      o, con una mediana previa de menos de 100 ms, otro shard pasa más de 2 s sin confirmar, tiene
+      una elección o le falta a más del 2 % de las búsquedas del fallo, más del 1 % de las que
+      aceptan una parte pasa de 400 ms, o s1 tarda más de 6 s en volver.
+    args:
+      scenario: e2
+      strict-half: true
+      vectors: 5000
+      queries: 3000
+      clients: 4
+      fault-after: 5
+      fault-duration: 20
+    faults: ["native-delay:all;ms=5000;shards=1"]
+
+  P2-tres-nodos:
+    course: [P2]
+    line: J
+    author: Josué
+    title: Tres nodos caídos, todos los shards se quedan sin mayoría
+    workload: >-
+      E2 con 5 000 vectores (d = 128): 4 000 búsquedas de 2 clientes, que alternan las que aceptan
+      una respuesta parcial con las de todo o nada. A los 5 s, `docker kill` de n3, n4 y n5 durante
+      15 s: uno más de los que el sistema promete aguantar. A cada shard le quedan 2 de sus 5
+      réplicas. Son pocos clientes porque se mide qué se puede responder, no cuánto.
+    claim: >-
+      Sin mayoría, el sistema prefiere no responder a mentir: no confirma ninguna escritura ni
+      contesta ninguna lectura `strong`, que podría ser vieja. Lo que no necesita mayoría sigue, y
+      con todos los datos, porque cada nodo tiene una réplica de cada shard. Cuando los nodos
+      vuelven, nada confirmado se ha perdido.
+    prediction: >-
+      De las operaciones que empiezan y acaban durante el fallo, 0 escrituras confirmadas y 0
+      lecturas `strong` respondidas. Al menos el 95 % de las búsquedas, completas, también las de
+      todo o nada: falta la mayoría, no un shard (en `f2-rj09-three-linux`, sin mayoría, 66 de 66).
+      Las lecturas `eventual` responden en los 8 shards; `read_your_writes`, solo donde una réplica
+      viva ya había aplicado esa escritura, y si no, 503. Los 8 shards confirman menos de 4 s
+      después de arrancar los nodos (allí, 2) y las 24 réplicas vuelven a estar listas. Ninguna
+      búsqueda mal contestada, 0 violaciones y 0 perdidas. Lo de las búsquedas solo se puede juzgar
+      si antes del fallo su mediana no llega a 100 ms: en un ensayo sin archivar, en un portátil
+      saturado (237 ms), solo 2 de 37 fueron completas, y con un solo cliente y sin sonda de
+      lecturas, 30 de 37. Las réplicas vivas tenían los datos, pero no llegaban a tiempo
+      (`unserved`).
+    refuted_if: >-
+      sin mayoría se confirma una escritura o se contesta una `strong`, una búsqueda no es la exacta
+      de los shards que contestaron o su etiqueta miente, más del 10 % de las del fallo no son
+      completas con una mediana previa de menos de 100 ms, algún shard no responde ninguna
+      `eventual`, alguno tarda más de 8 s en confirmar desde que arrancan los nodos, o hay una
+      violación o una confirmada perdida.
+    args:
+      scenario: e2
+      strict-half: true
+      beyond-tolerance: true
+      vectors: 5000
+      queries: 4000
+      clients: 2
+      fault-after: 5
+      fault-duration: 15
+    faults: ["node-kill:n3", "node-kill:n4", "node-kill:n5"]
+
+  P3-1-shard:
+    course: [P3]
+    line: J
+    author: Josué
+    title: Recall con un shard de ocho fuera
+    workload: >-
+      E2 con 5 000 vectores (d = 128): 3 000 búsquedas de 4 clientes que aceptan una respuesta
+      parcial. A los 5 s y durante 30 s, las 5 réplicas de s1 tardan 5 s en atender cualquier cosa:
+      búsquedas, lecturas, escrituras, replicación y votos. Es más que todos los plazos, así que
+      para los demás s1 no existe.
+    claim: >-
+      Con un índice exacto se sabe qué pierde una respuesta parcial: sus k resultados son los k
+      mejores de los shards que contestaron, y su recall es la parte del top-k verdadero que vive en
+      ellos. No se pierde nada más.
+    prediction: >-
+      Todas las respuestas, completas o parciales, coinciden una a una con la exacta de los shards
+      que contestaron, y con cobertura 1 el recall es 1. Con cobertura 0,875, el recall@10 medio es
+      de 0,84–0,88 (0,858 sobre las 3 000 consultas, calculado antes de ejecutar, con los datos y
+      los ids de esta entrada). Es una media y no una promesa para cada búsqueda: del 17 al 30 % no
+      pierde nada, y la peor se queda en 0,4–0,5. Entre 340 y 420 búsquedas durante el fallo, todas
+      parciales, de 300–330 ms de mediana: esperan el plazo entero. En un ensayo sin archivar, en un
+      portátil saturado (unos 300 ms de mediana antes del fallo), 3 000 respuestas y ninguna mal;
+      pero al 42 % de las del fallo les faltó además un shard sano, por lentitud.
+    refuted_if: >-
+      una respuesta no es la exacta de sus shards o su etiqueta miente, el recall medio con
+      cobertura 0,875 sale de 0,84–0,88, alguna baja de 0,4, o, con una mediana previa de menos de
+      100 ms, a más del 2 % de las búsquedas del fallo les falta un shard que no lo tenía.
+    args:
+      scenario: e2
+      vectors: 5000
+      queries: 3000
+      clients: 4
+      fault-after: 5
+      fault-duration: 30
+    faults: ["native-delay:all;ms=5000;shards=1"]
+
+  P3-2-shards:
+    course: [P3]
+    line: J
+    author: Josué
+    title: Recall con dos shards de ocho fuera
+    workload: >-
+      E2 con 5 000 vectores (d = 128): 3 000 búsquedas de 4 clientes que aceptan una respuesta
+      parcial. A los 5 s y durante 30 s, las 5 réplicas de s1 y s5 tardan 5 s en atender cualquier
+      cosa: búsquedas, lecturas, escrituras, replicación y votos. Es más que todos los plazos, así
+      que para los demás esos shards no existen.
+    claim: >-
+      Con un índice exacto se sabe qué pierde una respuesta parcial: sus k resultados son los k
+      mejores de los shards que contestaron, y su recall es la parte del top-k verdadero que vive en
+      ellos. No se pierde nada más.
+    prediction: >-
+      Todas las respuestas, completas o parciales, coinciden una a una con la exacta de los shards
+      que contestaron, y con cobertura 1 el recall es 1. Con cobertura 0,75, el recall@10 medio es
+      de 0,72–0,77 (0,746 sobre las 3 000 consultas, calculado antes de ejecutar, con los datos y
+      los ids de esta entrada). Solo del 2 al 10 % no pierde nada, la mitad se queda en 0,7 o menos
+      y la peor en 0,3–0,4. Entre 340 y 420 búsquedas durante el fallo, todas parciales, de 300–330
+      ms de mediana: esperan el plazo entero. La búsqueda no tarda más que con un solo shard fuera:
+      los espera a la vez. En un ensayo sin archivar, en un portátil saturado (unos 300 ms de
+      mediana antes del fallo), 3 000 respuestas y ninguna mal; pero al 15 % de las del fallo les
+      faltó además un shard sano, por lentitud.
+    refuted_if: >-
+      una respuesta no es la exacta de sus shards o su etiqueta miente, el recall medio con
+      cobertura 0,75 sale de 0,72–0,77, alguna baja de 0,3, o, con una mediana previa de menos de
+      100 ms, a más del 2 % de las búsquedas del fallo les falta un shard que no lo tenía.
+    args:
+      scenario: e2
+      vectors: 5000
+      queries: 3000
+      clients: 4
+      fault-after: 5
+      fault-duration: 30
+    faults: ["native-delay:all;ms=5000;shards=1+5"]
+
+  P3-4-shards:
+    course: [P3]
+    line: J
+    author: Josué
+    title: Recall con cuatro shards de ocho fuera
+    workload: >-
+      E2 con 5 000 vectores (d = 128): 3 000 búsquedas de 4 clientes que aceptan una respuesta
+      parcial. A los 5 s y durante 30 s, las 5 réplicas de s0, s2, s4 y s6 tardan 5 s en atender
+      cualquier cosa: búsquedas, lecturas, escrituras, replicación y votos. Es más que todos los
+      plazos, así que para los demás esos shards no existen.
+    claim: >-
+      Con un índice exacto se sabe qué pierde una respuesta parcial: sus k resultados son los k
+      mejores de los shards que contestaron, y su recall es la parte del top-k verdadero que vive en
+      ellos. No se pierde nada más.
+    prediction: >-
+      Todas las respuestas, completas o parciales, coinciden una a una con la exacta de los shards
+      que contestaron, y con cobertura 1 el recall es 1. Con cobertura 0,5, el recall@10 medio es de
+      0,47–0,52 (0,493 sobre las 3 000 consultas, calculado antes de ejecutar, con los datos y los
+      ids de esta entrada). Ninguna conserva los 10 resultados y la peor se queda en 0,1–0,2: con la
+      mitad de los datos, una respuesta parcial puede no valer casi nada, y por eso va marcada.
+      Entre 340 y 420 búsquedas durante el fallo, todas parciales, de 300–330 ms de mediana: esperan
+      el plazo entero. Los otros 4 shards siguen escribiendo y leyendo. En un ensayo sin archivar,
+      en un portátil saturado (unos 300 ms de mediana antes del fallo), 3 000 respuestas y ninguna
+      mal; a ninguna del fallo le faltó otro shard, y su recall medio fue 0,495.
+    refuted_if: >-
+      una respuesta no es la exacta de sus shards o su etiqueta miente, el recall medio con
+      cobertura 0,5 sale de 0,47–0,52, alguna baja de 0,1, o, con una mediana previa de menos de 100
+      ms, a más del 2 % de las búsquedas del fallo les falta un shard que no lo tenía.
+    args:
+      scenario: e2
+      vectors: 5000
+      queries: 3000
+      clients: 4
+      fault-after: 5
+      fault-duration: 30
+    faults: ["native-delay:all;ms=5000;shards=0+2+4+6"]

@@ -49,7 +49,8 @@ from experiments.catalog_f3 import (
     select,
 )
 from experiments.cluster_restart import ready_too_early
-from experiments.faults_native import COMPOSE_FILE, GATEWAYS, nodes_by_leadership
+from experiments.coverage import SLOW_HOST_MS
+from experiments.faults_native import COMPOSE_FILE, GATEWAYS, nodes_by_leadership, parse_fault
 from experiments.host_record import HostWatch
 from experiments.native_status import fetch
 from experiments.record_f3 import render, unfinished_records
@@ -232,6 +233,97 @@ def _security_unusable(s: Scenario, run: Mapping[str, Any]) -> list[str]:
     return out
 
 
+def _shards_out(s: Scenario) -> set[int]:
+    """The shards that the faults take away whole: every operation, on every node."""
+    out: set[int] = set()
+    for fault in map(parse_fault, s.faults):
+        if fault.kind == "native-delay" and fault.target == "all" and not fault.param("ops"):
+            out |= {int(n) for n in (fault.param("shards") or "").split("+") if n}
+    return out
+
+
+def _isolation(s: Scenario, run: Mapping[str, Any]) -> dict[str, list[str]]:
+    """With some shards out, those serve nothing and the others go on as before (P2)."""
+    out, served = _shards_out(s), run.get("service_in_fault") or {}
+    if not out or not served:
+        return {"unusable": [], "broken": [], "review": []}
+    unusable, broken, review = [], [], []
+    alive, stopped = [], []
+    for name, n in served.items():
+        if int(name[1:]) in out:
+            if n["writes"] or any(n["reads"].values()):
+                alive.append(name)
+        elif not n["writes"] or (s.probes_reads and not all(n["reads"].values())):
+            stopped.append(name)
+    if alive:
+        unusable.append(f"{', '.join(alive)} siguió sirviendo: el fallo no lo dejó fuera")
+    if stopped:
+        slow = ((run.get("answers") or {}).get("before_ms") or 0) >= SLOW_HOST_MS
+        (review if slow else broken).append(
+            f"{', '.join(stopped)} dejó de servir sin tener ningún fallo"
+        )
+    back = (run.get("failover") or {}).get("per_shard") or {}
+    never = [f"s{n}" for n in sorted(out) if (back.get(f"s{n}") or {}).get("failover_s", 0) is None]
+    if never and "P2" in s.course:
+        review.append(
+            f"{', '.join(never)} no volvió a confirmar antes de que acabara la carga: no se sabe "
+            "cuánto tarda en volver"
+        )
+    kinds = ((run.get("answers") or {}).get("in_fault") or {}).values()
+    also = sorted({shard for kind in kinds for shard in kind["missing"]} - out)
+    if also:
+        names = ", ".join(f"s{shard}" for shard in also)
+        review.append(f"a alguna búsqueda le faltó también {names}, que no tenía ningún fallo")
+    complete = sum(kind["complete"] for kind in kinds)
+    if complete:
+        review.append(
+            f"{complete} búsquedas dicen estar completas con un shard fuera: o el fallo no estaba "
+            "puesto o la etiqueta es falsa"
+        )
+    return {"unusable": unusable, "broken": broken, "review": review}
+
+
+def _coverage_verdict(s: Scenario, run: Mapping[str, Any]) -> dict[str, list[str]]:
+    """The searches against the exact answer (G8, G9, P2, P3), and what was served without a
+    majority."""
+    unusable, broken, review = _isolation(s, run).values()
+    judged = run.get("answers") or {}
+    why = dict(judged.get("why") or {})
+    if why.get("results") and run.get("settled_s") is None:
+        review.append(
+            f"{why.pop('results')} búsquedas sin el resultado exacto, pero la carga empezó antes "
+            "de que todas las réplicas tuvieran los datos: pudo ser una réplica atrasada"
+        )
+    if why:
+        broken.append(f"{sum(why.values())} búsquedas mal contestadas ({why})")
+    if judged.get("unnamed"):
+        review.append(f"{judged['unnamed']} búsquedas rechazadas sin decir qué shards faltan")
+    served = run.get("service_in_fault") or {}
+    if (run.get("reads_in_fault") or {}).get("majority") is False:
+        writes = sum(n["writes"] for n in served.values())
+        strong = sum(n["reads"]["strong"] for n in served.values())
+        if writes or strong:
+            broken.append(f"sin mayoría se confirmaron {writes} escrituras y {strong} `strong`")
+    if {"P2", "P3"} & set(s.course):
+        inside = judged.get("in_fault") or {}
+        tolerant, strict = inside.get("tolerant") or {}, inside.get("strict") or {}
+        if not tolerant.get("searches"):
+            unusable.append("ninguna búsqueda empezó y terminó durante el fallo")
+        elif _shards_out(s) and not tolerant["partial"]:
+            unusable.append("ninguna búsqueda se quedó sin un shard durante el fallo")
+        silent = (tolerant.get("refused") or 0) + (tolerant.get("other") or 0)
+        if silent:
+            review.append(f"{silent} búsquedas que aceptan una parte se quedaron sin respuesta")
+        if (judged.get("before_ms") or 0) >= SLOW_HOST_MS:
+            review.append(
+                f"las búsquedas ya tardaban {judged['before_ms']:.0f} ms de mediana antes del "
+                "fallo: si falta un shard sano, puede ser por la máquina"
+            )
+        if "P2" in s.course and not strict.get("searches"):
+            unusable.append("ninguna búsqueda de todo o nada durante el fallo: no prueba P2")
+    return {"unusable": unusable, "broken": broken, "review": review}
+
+
 def verdict(s: Scenario, run_dir: Path, run: Mapping[str, Any]) -> dict[str, list[str]]:
     """`unusable`: proves nothing. `broken`: a guarantee failed. `review`: look at the host."""
     unusable: list[str] = []
@@ -302,7 +394,10 @@ def verdict(s: Scenario, run_dir: Path, run: Mapping[str, Any]) -> dict[str, lis
                 f"{twice['extra_positions'] - explained} posiciones del log sin explicar: un "
                 "duplicado pudo entrar en él, aunque solo se aplique una vez"
             )
-    broken += _security_broken(run)
+    searches = _coverage_verdict(s, run)
+    unusable += searches["unusable"]
+    broken += searches["broken"] + _security_broken(run)
+    review += searches["review"]
     unusable += _security_unusable(s, run)
     for name in ("replays", "intruders"):
         found = run.get(name)
@@ -318,7 +413,9 @@ def verdict(s: Scenario, run_dir: Path, run: Mapping[str, Any]) -> dict[str, lis
         review.append(f"{late} búsquedas fuera de plazo (G8): mirar si se cumplía su condición")
 
     journal = _jsonl([p for p in [run_dir / "faults.jsonl"] if p.exists()])
-    applied = [e for e in journal if e.get("event") == "fault_applied"]
+    # from the request on, not once in place: a delay on the five nodes is put on one after another,
+    # and what happens meanwhile is not the fault of the host
+    injected = [e for e in journal if e.get("event") in {"fault_requested", "fault_applied"}]
     recovered = [e for e in journal if e.get("event") == "fault_recovered"]
     if s.faults:
         if run.get("fault_status") != "recovered":
@@ -329,7 +426,7 @@ def verdict(s: Scenario, run_dir: Path, run: Mapping[str, Any]) -> dict[str, lis
             unusable.append("algún nivel de lectura se quedó sin respuestas durante el fallo")
     histories = _jsonl((run_dir / "client").glob("history-*.jsonl"))
     if run.get("started_at") and (run_dir / "logs").is_dir():
-        until = (applied[0].get("ts") if applied else run.get("finished_at")) or run["started_at"]
+        until = (injected[0].get("ts") if injected else run.get("finished_at")) or run["started_at"]
         operating = min(
             (
                 str(h["t_inv_wall"])
@@ -340,7 +437,7 @@ def verdict(s: Scenario, run_dir: Path, run: Mapping[str, Any]) -> dict[str, lis
         )
         phases = {
             "durante la carga inicial de datos": (run["started_at"], operating),
-            "durante las operaciones, " + ("antes del fallo" if applied else "sin ningún fallo"): (
+            "durante las operaciones, " + ("antes del fallo" if injected else "sin ningún fallo"): (
                 operating,
                 until,
             ),
@@ -350,7 +447,7 @@ def verdict(s: Scenario, run_dir: Path, run: Mapping[str, Any]) -> dict[str, lis
             if events.get("raft.election_started"):
                 n = events["raft.election_started"]
                 review.append(f"{n} elecciones {when}: mirar el anfitrión")
-    start = min((e["mono"] for e in applied), default=None)
+    start = min((e["mono"] for e in injected), default=None)
     end = max((e["mono"] for e in recovered), default=None)
     blind = blind_moments(histories, start, end)
     if blind:

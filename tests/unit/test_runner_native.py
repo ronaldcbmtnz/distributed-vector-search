@@ -452,6 +452,23 @@ def test_a_level_with_no_answer_in_the_leaderless_shards_is_not_checked() -> Non
     assert in_fault(histories, gateway)["leaderless_shards"] == []
 
 
+def test_without_a_majority_only_eventual_has_to_be_answered() -> None:
+    """With three nodes down `strong` cannot answer: that is the right behaviour, not a run that
+    proves nothing."""
+    three = [{"kind": "node-kill", "target": n} for n in ("n1", "n4", "n5")]
+    histories = [
+        confirmed_write(0, 1, 1, 2),
+        read(0, "eventual", 11.0),
+        read(0, "read_your_writes", 11.0, status=503, error="unavailable"),
+        read(0, "strong", 11.0, status=503, error="unavailable"),
+    ]
+    found = in_fault(histories, three)
+    assert (found["majority"], found["checked"]) == (False, True)
+    assert in_fault(histories[2:], three)["checked"] is False
+    assert in_fault(histories, three[:2])["majority"] is True
+    assert in_fault(histories, three[:2])["checked"] is False
+
+
 def test_a_partition_counts_the_reads_by_the_side_of_their_gateway() -> None:
     assert rn.nodes_without_leadership(PARTITION) == ["n1", "n2"]  # not the majority
     histories = [

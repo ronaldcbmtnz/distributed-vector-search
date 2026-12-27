@@ -113,6 +113,8 @@ def test_deadline_check_counts_searches_over_deadline_plus_margin() -> None:
         {**_row(1.0), "latency_ms": 320.0},
         {**_row(2.0), "latency_ms": 401.0},
         {**_row(3.0, op="upsert"), "latency_ms": 2000.0},  # las escrituras no cuentan
+        # todo o nada: el SDK repite la petición tras cada 503, y cada una tiene su plazo
+        {**_row(4.0), "latency_ms": 1400.0, "strict": True},
     ]
     check = deadline_check(rows, deadline_ms=300, margin_ms=100)
     assert check["searches"] == 2 and check["violations"] == 1 and not check["ok"]

@@ -32,8 +32,9 @@ PLAIN = (
     "config.native.yaml",
     "client/timeline.csv",
 )
-#: The histories of the SDK, and the attempts of the loads that do not use it (E3, F20, F21).
-CLIENT_FILES = ("history-*", "e3_observations", "intruder-*", "replays-*")
+#: The histories of the SDK, what the searches returned (P3), and the attempts of the loads that do
+#: not use the SDK (E3, F20, F21).
+CLIENT_FILES = ("history-*", "answers", "e3_observations", "intruder-*", "replays-*")
 
 
 def _tar(dest: Path, files: list[Path], base: Path) -> None:

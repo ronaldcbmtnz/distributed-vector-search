@@ -63,8 +63,8 @@ final de esta fase** (que cambia si entra J3-08, §5) y cita la evidencia de la 
 | F16/F17 sobrecarga y amplificación | RJ-04 (8 clientes: 74 % parciales, 0 fuera de plazo; 7,2 *hedges* por búsqueda) | Trabajo útil (`full_per_second`) con y sin *hedge* |
 | F20/F21 operación no autorizada, replay | Tests de contrato y de la API | Escenario contra F2 |
 | P1 dos fallos por clase | RJ-05 (8 ejecuciones, código entregado), RJ-09, escenario de la revisión ×3 | Catálogo con predicción, sobre el código final de la Fase 3 |
-| P2 shard no disponible | RJ-03 (`native-delay`), RJ-09 (3 nodos) | Catálogo |
-| P3 recall frente a cobertura | — | **Todo** |
+| P2 shard no disponible | RJ-03 (`native-delay`), RJ-09 (3 nodos) | Ejecutar `P2-un-shard` y `P2-tres-nodos` |
+| P3 recall frente a cobertura | — | Ejecutar `P3-1-shard`, `P3-2-shards` y `P3-4-shards` |
 | P6 `kill -9` durante una carga masiva | — | **Todo** |
 | P9 reinicio simultáneo de los 5 nodos, y de 2 | `f2-restart-all`: los 5, tres veces: 0 respuestas incompletas sin marcar y 0 de 120 réplicas listas antes de tiempo (17 y 96 antes del arreglo) | Catálogo con predicción; con 2 nodos |
 | P7 reinicio en mitad de una votación | Tests de R-04 (voto persistido) y fuzz de Raft | Declarar como cubierto por tests deterministas |
@@ -171,10 +171,10 @@ campaña se genera a partir de los `record.md` hacia
     Revisadas con la evidencia final de la Fase 2 (tiempos de failover contra lo medido, voto dividido,
     fallo gris, F6 y P9). Falta: pasarlas al catálogo cuando exista.
 - [ ] **J3-03** ★ — Lo mismo para los de la línea J (dep: J3-01).
-  - Hecho (2026-12-26): F4, F8, F9, F10, F12, F20, F21, W2 y W3, en `experiments/scenarios_f3.yaml`. F9 se
-    envía de dos formas: las dos copias a la vez, y la segunda 3 s después con el líder caído en medio,
-    para comprobar que la deduplicación va en el log y no solo en la memoria del líder. Falta: P2 y P3; y
-    F0, F3 y F16 cuando se decida J3-08.
+  - Hecho (2026-12-26): F4, F8, F9, F10, F12, F20, F21, P2, P3, W2 y W3, en `experiments/scenarios_f3.yaml`.
+    F9 se envía de dos formas: las dos copias a la vez, y la segunda 3 s después con el líder caído en
+    medio, para comprobar que la deduplicación va en el log y no solo en la memoria del líder. Falta: F0,
+    F3 y F16, cuando se decida J3-08.
 
 ## 4. Campaña
 
@@ -243,8 +243,13 @@ así cada resultado lleva su predicción escrita antes.
   evidencia final de la Fase 2 (`rj05-07-summary/`, código `v2-native`).
 - [ ] **J3-06** ★ — **P2**: shard no disponible: 3 nodos caídos (RJ-09) y `native-delay` sobre las
   5 réplicas de un shard, con `allow_partial` a `true` y a `false`.
+  - Preparado (2026-12-26): `P2-un-shard` y `P2-tres-nodos`, con `strict-half: true`
+    ([`interfaces_internas.md` §16](interfaces_internas.md)). Falta ejecutarlos.
 - [ ] **J3-07** ★ — **P3**: recall@k frente a cobertura. Con un shard fuera, recall ≈ la fracción
   del top-k verdadero que vive en los shards presentes. Es la métrica que distingue este dominio.
+  - Preparado (2026-12-26): con 1, 2 y 4 shards fuera. Cada respuesta se compara con la exacta de los
+    shards que contestaron, y el recall esperado está calculado antes de ejecutar: 0,858, 0,746 y 0,493.
+    Falta ejecutarlos.
 - [ ] **R3-05** — **P6**: `kill -9` del storage del líder en mitad de la carga de 100 000 vectores
   por lotes. Qué queda confirmado, quién lo recupera, nada perdido, y cuántos `AppendEntries`
   rechazados (hallazgo de RJ-04). El cargador ya reintenta lo no

@@ -271,6 +271,60 @@ def _replays_table(found: Mapping[str, Any]) -> list[str]:
     ]
 
 
+def _answers_table(judged: Mapping[str, Any]) -> list[str]:
+    lines = [
+        f"Búsquedas comparadas una a una con su respuesta exacta: {judged['judged']}; mal "
+        f"contestadas: **{judged['wrong']}**.",
+    ]
+    if len(judged["by_coverage"]) > 1:
+        lines += [
+            "",
+            "| Cobertura | Búsquedas | Vectores al alcance | Recall medio | Peor recall "
+            "| No perdieron nada |",
+            "|---:|---:|---:|---:|---:|---:|",
+            *(
+                f"| {num(c['coverage'], 3)} | {c['searches']} | {num(c['vectors'], 3)} | "
+                f"{num(c['recall'], 4)} | {num(c['min'], 1)} | {num(100 * c['intact'])} % |"
+                for c in judged["by_coverage"]
+            ),
+        ]
+    if judged["before_ms"] is not None:
+        lines += ["", f"Mediana antes de pedir el fallo: {num(judged['before_ms'])} ms."]
+    inside = judged["in_fault"] or {}
+    if (inside.get("strict") or {}).get("searches"):
+        lines += [
+            "",
+            "| Durante el fallo | Búsquedas | Completas | Parciales | Rechazadas (503) | Otros "
+            "| Shards que faltaron | Rechazo o parcial, p50 / p99 (ms) |",
+            "|---|---:|---:|---:|---:|---:|---|---|",
+        ]
+        for key, name in {"tolerant": "Acepta una parte", "strict": "Todo o nada"}.items():
+            n = inside[key]
+            took = n["ms"].get("partial" if key == "tolerant" else "refused") or {}
+            lines.append(
+                f"| {name} | {n['searches']} | {n['complete']} | {n['partial']} | {n['refused']} | "
+                f"{n['other']} | {', '.join(f's{x}' for x in n['missing']) or NONE} | "
+                f"{num(took.get('p50'))} / {num(took.get('p99'))} |"
+            )
+    return lines
+
+
+def _service_table(served: Mapping[str, Any]) -> list[str]:
+    return [
+        "Qué siguió sirviendo cada shard con el fallo activo:",
+        "",
+        "| Shard | Escrituras confirmadas / no | Mayor hueco (s) | `eventual` | `read_your_writes` "
+        "| `strong` | Lecturas no servidas |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+        *(
+            f"| {name} | {n['writes']} / {n['writes_failed']} | {num(n['gap_s'], 2)} | "
+            f"{n['reads']['eventual']} | {n['reads']['read_your_writes']} | {n['reads']['strong']} "
+            f"| {sum(n['reads_failed'].values())} |"
+            for name, n in served.items()
+        ),
+    ]
+
+
 def _positions(found: Mapping[str, Any]) -> list[str]:
     return [
         "| Posiciones del log que ninguna escritura confirmada explica | "
@@ -369,6 +423,8 @@ def _configuration(s: Scenario, run_dir: Path, run: Mapping[str, Any]) -> str:
             f"Entrega duplicada: {run.get('writes')} escrituras, cada una enviada dos veces con el "
             f"mismo `request_id` por dos gateways, la segunda {run['resend_after_ms']} ms después."
         )
+    if run.get("strict_half"):
+        items.append("Una de cada dos búsquedas pide todo o nada (`allow_partial=false`).")
     if run.get("filter"):
         items.append(
             f"Filtro de las búsquedas: `{json.dumps(run['filter'])}`; lo cumplen "
@@ -409,7 +465,7 @@ def _trigger(s: Scenario, run: Mapping[str, Any]) -> str:
     return _bullets(items)
 
 
-def _evidence(run_dir: Path, run: Mapping[str, Any]) -> str:
+def _evidence(s: Scenario, run_dir: Path, run: Mapping[str, Any]) -> str:
     host, campaign = run.get("host") or {}, run.get("campaign") or {}
     early = run.get("ready_too_early") or {}
     restart = "rounds" in run
@@ -440,6 +496,10 @@ def _evidence(run_dir: Path, run: Mapping[str, Any]) -> str:
         )
     for key, title in (("broken", "**Garantía incumplida**"), ("review", "**Revisar**")):
         items += [f"{title}: {text}" for text in campaign.get(key) or []]
+    if run.get("answers"):
+        table += ["", *_answers_table(run["answers"])]
+    if run.get("service_in_fault") and "P2" in s.course:
+        table += ["", *_service_table(run["service_in_fault"])]
     if run.get("read_back"):
         table += ["", *_read_back_table(run["read_back"])]
     if run.get("duplicates"):
@@ -470,7 +530,7 @@ def render(s: Scenario, run_dir: Path, run: Mapping[str, Any]) -> str:
         f"Escrita por {t['author']}. {when}",
         _configuration(s, run_dir, run),
         _trigger(s, run),
-        _evidence(run_dir, run),
+        _evidence(s, run_dir, run),
         PENDING,
         PENDING,
         PENDING,

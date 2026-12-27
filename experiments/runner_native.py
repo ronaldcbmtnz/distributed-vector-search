@@ -15,6 +15,8 @@ can fall in the middle of it). And what the evidence needs:
 - a final strong read of every written id, and the history checker over every history (G1-G7);
 - with --probe-reads, reads at the three consistency levels DURING the fault (RJ-14), counted in
   `reads_in_fault`: "0 violations" only means something for the reads the checker received;
+- every search judged against the exact answer of the shards that answered it
+  (experiments/coverage.py), and what each shard went on serving during the fault;
 - failover time per shard: fault -> first write STARTED after it that was confirmed;
 - time until every replica of the nodes hit by the fault is ready again, polled from this host
   every 0.2 s (the same clock as the fault and the histories);
@@ -58,10 +60,19 @@ from experiments.analysis import (
     load_histories,
     write_latencies,
 )
+from experiments.coverage import (
+    DEPTH,
+    Truth,
+    answers,
+    service_per_shard,
+    wait_settled,
+    write_answers,
+)
 from experiments.data_gen import DatasetParams, compute_exact_topk, generate_and_write
 from experiments.e3_checker import check_observations
 from experiments.faults_native import (
     GATEWAYS,
+    TOLERANCE,
     Fault,
     FaultError,
     NativeFaultController,
@@ -234,9 +245,12 @@ def reads_in_fault(
 
     Counted over every shard, over the shards whose leader the fault took (`leaderless`) and, in a
     partition, by the side of the gateway. `checked` is False if some level got no answer where it
-    matters: then "0 violations" says nothing about that level during the fault.
+    matters: then "0 violations" says nothing about that level during the fault. Without a
+    `majority` only `eventual` has to be answered: `strong` cannot be, and `read_your_writes` only
+    where a replica that is left had already applied the token.
     """
     lost = nodes_without_leadership(tokens)
+    majority = len(lost) <= TOLERANCE
     cut_off = nodes_without_leadership(t for t in tokens if t["kind"] == "partition")
     leaderless = sorted(s for s, node in leaders_at_fault.items() if node in lost)
     cut_off_urls = {GATEWAYS[node] for node in cut_off}
@@ -281,7 +295,10 @@ def reads_in_fault(
         "num_shards": num_shards,
         "leaderless_shards": leaderless,
         "cut_off_nodes": cut_off,
-        "checked": all(where[level]["answered"] > 0 for level in READ_LEVELS),
+        "majority": majority,
+        "checked": all(
+            where[level]["answered"] > 0 for level in (READ_LEVELS if majority else ("eventual",))
+        ),
         **groups,
     }
 
@@ -683,9 +700,11 @@ def bulk_load(
     }
 
 
-def filtered_truth(data_dir: Path, percent: int, k: int) -> tuple[dict[str, Any], np.ndarray, int]:
+def filtered_truth(
+    data_dir: Path, percent: int, k: int, depth: int = 1
+) -> tuple[dict[str, Any], np.ndarray, np.ndarray]:
     """A filter that about `percent` % of the vectors pass (their price is uniform in 0..1000), the
-    exact answers of the queries under it and how many vectors pass.
+    exact answers of the queries under it, `depth` times deeper than k, and the vectors that pass.
 
     The answers come from the generated data and not from the filter code of the system, so a wrong
     filter lowers the recall.
@@ -697,8 +716,9 @@ def filtered_truth(data_dir: Path, percent: int, k: int) -> tuple[dict[str, Any]
         raise ValueError(f"only {len(passing)} vectors pass the filter: fewer than k = {k}")
     vectors = np.load(data_dir / "vectors.npy", mmap_mode="r", allow_pickle=False)
     queries = np.load(data_dir / "queries.npy", mmap_mode="r", allow_pickle=False)
-    truth, _ = compute_exact_topk(vectors[passing], queries, passing, "L2", k)
-    return {"price": {"$lt": below}}, truth, len(passing)
+    deep = min(k * depth, len(passing))
+    truth, _ = compute_exact_topk(vectors[passing], queries, passing, "L2", deep)
+    return {"price": {"$lt": below}}, truth, passing
 
 
 def probe_ids(run_id: str, num_shards: int, collection: str) -> list[str]:
@@ -891,6 +911,65 @@ def final_reads(
     return {"ids": len(ids), "found": found, "not_found": missing, "failed": failed}
 
 
+def _answers_report(judged: Mapping[str, Any], settled_s: float | None) -> list[str]:
+    lines = [
+        "",
+        "### Every search against the exact answer (G8, G9, P2, P3)",
+        "",
+        "The right answer of a search is the exact top-k over the shards that answered it.",
+        "",
+        f"- Judged: {judged['judged']} of {judged['searches']}; wrong: **{judged['wrong']}** "
+        f"{judged['why'] or ''}. Every replica had the loaded data {settled_s} s after the load.",
+        f"- Refusals that do not name the missing shards: {judged['unnamed']}.",
+        "",
+        "| Coverage | Searches | Vectors in reach | Recall, mean | Recall, worst | Lost nothing |",
+        "|---:|---:|---:|---:|---:|---:|",
+        *(
+            f"| {c['coverage']:g} | {c['searches']} | {c['vectors']:.3f} | {c['recall']:.4f} | "
+            f"{c['min']:.2f} | {100 * c['intact']:.1f} % |"
+            for c in judged["by_coverage"]
+        ),
+    ]
+    if judged["examples"]:
+        lines += ["", f"Examples: {judged['examples']}"]
+    if judged["in_fault"]:
+        lines += [
+            "",
+            f"Searches that started and ended with the fault active (before it was requested, the "
+            f"median was {judged['before_ms']} ms):",
+            "",
+            "| Asked for | Searches | Complete | Partial | Refused (503) | Other | Missing shards "
+            "| ms |",
+            "|---|---:|---:|---:|---:|---:|---|---|",
+        ]
+        lines += [
+            f"| {name} | {n['searches']} | {n['complete']} | {n['partial']} | {n['refused']} | "
+            f"{n['other']} | {n['missing'] or 'none'} | {n['ms']} |"
+            for name, n in judged["in_fault"].items()
+        ]
+    return lines
+
+
+def _service_report(served: Mapping[str, Any]) -> list[str]:
+    return [
+        "",
+        "### What each shard served during the fault",
+        "",
+        "Operations by id that started with the fault active; served: answered before it ended.",
+        "",
+        "| Shard | Writes confirmed | Not confirmed | Longest gap (s) | "
+        + " | ".join(f"`{level}` reads" for level in READ_LEVELS)
+        + " | Reads not served |",
+        "|---|---:|---:|---:|" + "---:|" * (len(READ_LEVELS) + 1),
+        *(
+            f"| {name} | {n['writes']} | {n['writes_failed']} | {n['gap_s']} | "
+            + " | ".join(str(n["reads"][level]) for level in READ_LEVELS)
+            + f" | {sum(n['reads_failed'].values())} |"
+            for name, n in served.items()
+        ),
+    ]
+
+
 def native_report(run: dict[str, Any]) -> str:
     """The phase 2 part of report.md."""
     lines = ["", "## Phase 2 (native cluster)", ""]
@@ -998,6 +1077,12 @@ def native_report(run: dict[str, Any]) -> str:
             f"{stale['corrections']} times, {stale['by_refusal']} of them from a refusal and the "
             "rest from the poll.",
         ]
+    judged = run.get("answers")
+    if judged:
+        lines += _answers_report(judged, run.get("settled_s"))
+    served = run.get("service_in_fault")
+    if served:
+        lines += _service_report(served)
     f20 = run.get("intruders")
     if f20:
         lines += [
@@ -1138,6 +1223,8 @@ def _validate(args: argparse.Namespace) -> list[Any]:
     searches = args.scenario in {"e1", "e2", "mix"}
     if args.filter_percent is not None and not (searches and 1 <= args.filter_percent <= 100):
         raise ValueError("--filter-percent must be 1..100, for a workload with searches")
+    if args.strict_half and not searches:
+        raise ValueError("--strict-half is about searches: --scenario e1, e2 or mix")
     if (args.scenario == "read-back") != (args.read_after is not None):
         raise ValueError("--read-after goes with --scenario read-back, which needs it")
     if args.scenario == "read-back":
@@ -1201,6 +1288,7 @@ def run_native(args: argparse.Namespace) -> Path:
         "write_percent": args.write_percent,
         "hot_shard": args.hot_shard,
         "filter_percent": args.filter_percent,
+        "strict_half": args.strict_half,
         "read_after_ms": args.read_after,
         "resend_after_ms": args.resend_after,
         "git_commit": _git_commit(),
@@ -1230,6 +1318,7 @@ def run_native(args: argparse.Namespace) -> Path:
     }
     left: dict[str, list[str]] = {}  # what the intruders left behind
     fault_window: tuple[float, float] | None = None
+    fault_asked: float | None = None
     try:
         controller = NativeFaultController(run_dir) if faults else None
         if controller is not None:  # refuse overlaps or too many failures before loading
@@ -1243,7 +1332,7 @@ def run_native(args: argparse.Namespace) -> Path:
                 n_clusters=args.n_clusters,
                 metric="L2",
                 n_queries=args.queries,
-                k_gt=args.k,
+                k_gt=min(args.vectors, args.k * DEPTH),
                 output_dir=dataset_root,
             )
         )
@@ -1279,6 +1368,9 @@ def run_native(args: argparse.Namespace) -> Path:
                 run["load"] = load
                 if load["loaded"] != args.vectors:
                     raise RuntimeError(f"loaded {load['loaded']} vectors; expected {args.vectors}")
+                run["settled_s"] = wait_settled(
+                    lambda: admin_status(gateway_urls, args.admin_api_key)
+                )
         if args.intruders:
             targets = prepare(
                 gateways,
@@ -1291,11 +1383,14 @@ def run_native(args: argparse.Namespace) -> Path:
             )
 
         queries = np.load(data_dir / "queries.npy", mmap_mode="r", allow_pickle=False)
-        gt_ids = np.load(data_dir / "gt_ids.npy", mmap_mode="r", allow_pickle=False)
+        deep = np.load(data_dir / "gt_ids.npy", mmap_mode="r", allow_pickle=False)
         search_filter: dict[str, Any] | None = None
+        passing: np.ndarray | None = None
         if args.filter_percent is not None:
-            search_filter, gt_ids, passes = filtered_truth(data_dir, args.filter_percent, args.k)
-            run["filter"], run["filter_passes"] = search_filter, passes
+            search_filter, deep, passing = filtered_truth(
+                data_dir, args.filter_percent, args.k, DEPTH
+            )
+            run["filter"], run["filter_passes"] = search_filter, len(passing)
         workload_started, workload_done = threading.Event(), threading.Event()
         fault_errors: list[Exception] = []
         fault_info: dict[str, Any] = {}
@@ -1381,9 +1476,10 @@ def run_native(args: argparse.Namespace) -> Path:
         }
         searching = {
             "queries": queries,
-            "gt_ids": gt_ids,
+            "gt_ids": deep[:, : args.k],
             "k": args.k,
             "extra_filter": search_filter,
+            "strict_half": args.strict_half,
         }
         try:
             if args.scenario == "e2":
@@ -1473,8 +1569,10 @@ def run_native(args: argparse.Namespace) -> Path:
         recall = float(np.mean([row["recall"] for row in searches])) if searches else None
         write_latencies(client_dir / "latencies.csv", rows)
         run["fault_windows"] = analyze_run(run_dir)
-        if any(row["op"] == "search" for row in rows):
+        searched = any(row["op"] == "search" for row in rows)
+        if searched:
             run["deadline_check"] = deadline_check(rows)
+            write_answers(client_dir / "answers.jsonl", rows)
         if fault_errors:
             run["fault_status"] = "failed"
             run["fault_error"] = f"{type(fault_errors[0]).__name__}: {fault_errors[0]}"
@@ -1524,6 +1622,8 @@ def run_native(args: argparse.Namespace) -> Path:
             # docker exec takes a while) leaves the old leader serving until then
             fault_mono = max(e["mono"] for e in applied)
             fault_window = (fault_mono, fault_info["recovery_started_mono"])
+            asking = {"fault_requested", "fault_applied"}
+            fault_asked = min(e["mono"] for e in journal if e["event"] in asking)
             run["fault_applied_offsets_s"] = {
                 e["fault"]: round(e["mono"] - fault_mono, 3) for e in applied
             }
@@ -1531,6 +1631,9 @@ def run_native(args: argparse.Namespace) -> Path:
                 leaders(status_after)
             )
             run["failover"] = failover_per_shard(histories, fault_mono, shards)
+            run["service_in_fault"] = service_per_shard(
+                histories, fault_window, num_shards, READ_LEVELS, WRITE_OPS
+            )
             if args.probe_reads:
                 run["reads_in_fault"] = reads_in_fault(
                     histories,
@@ -1540,6 +1643,17 @@ def run_native(args: argparse.Namespace) -> Path:
                     fault_info["recovery_started_mono"],
                     num_shards,
                 )
+        if searched:
+            truth = Truth(
+                data_dir,
+                deep,
+                k=args.k,
+                run_id=args.run_id,
+                collection=args.collection,
+                num_shards=num_shards,
+                passing=passing,
+            )
+            run["answers"] = answers(rows, truth, fault_window, fault_asked)
         run["status"] = "completed"
         run["loaded_vectors"] = run["load"]["loaded"]
         run["completed_operations"] = len(rows)
@@ -1657,6 +1771,11 @@ def _parser() -> argparse.ArgumentParser:
         "--filter-percent",
         type=int,
         help="the searches carry a filter that about this percentage of the vectors pass",
+    )
+    parser.add_argument(
+        "--strict-half",
+        action="store_true",
+        help="one search in two asks for all or nothing (allow_partial=false)",
     )
     parser.add_argument(
         "--read-after",
