@@ -337,6 +337,16 @@ Se hacen solo si la medida las justifica, con antes y después del mismo escenar
 
   Conclusión: la versión nativa es más pequeña en lo que el problema no necesita, y más fuerte en
   durabilidad, failover y particiones.
+
+  - Hecho (2026-12-27): `tools/loc.py`, que reparte cada línea propia en un solo trabajo y dice quién lo
+    hace en cada versión; `experiments/compare_f1_f2.py`, la misma carga contra las dos y contra un
+    **control** (la nativa con 4 shards y 1 gateway), que separa lo que viene de la configuración de lo
+    que viene de quitar Ray; la [predicción](../experiments/results/f3/j3-10-ray-native/record.md), y
+    en `03`, complejidad, mecanismos, dependencias y garantías. El código propio de la nativa es unas 4
+    veces mayor: «más pequeña» vale para lo que arrastra, no para lo que escribimos.
+  - Ensayado en Docker Desktop, sin valor de evidencia.
+  - Falta: decidir J3-08, que cambia el camino de las búsquedas, y después la ejecución oficial (3
+    rondas, en Linux); volver a pasar `tools/loc.py`, y las filas medidas y la conclusión de `03`.
 - [ ] **R3-12** — En `03`, las filas de recuperación y de comportamiento ante fallos. En F1, el actor
   vuelve **vacío** y el shard se queda sin primario; en F2, el nodo vuelve desde su disco y hay
   elección. Con el mismo fallo en las dos.
