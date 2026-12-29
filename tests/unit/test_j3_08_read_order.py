@@ -211,3 +211,16 @@ def test_compare_slow_applies_the_criterion_to_each_load(tmp_path: Path) -> None
     assert text.count("`f3-j308-after-slow-c2-3` no cuenta") == 1
     assert "| 2 | después | 2 | 80 | 50 |" in text and "| 8 | antes | 2 | 80 | 10 |" in text
     assert "None" not in text
+
+
+def test_compare_slow_does_not_judge_a_machine_where_every_search_is_already_slow(
+    tmp_path: Path,
+) -> None:
+    """With 100 % slow searches before, the criterion could not fail: that is not a pass."""
+    data = {
+        label: j38.batch([slow_run(tmp_path, f"f3-j308-{label}-slow-c2-1", 2, slow=10)])
+        for label in ("before", "after")
+    }
+    text = j38.compare_slow(data["before"], data["after"])
+    assert "Con 2 clientes: **no se puede juzgar**" in text and "el 100 % de las búsquedas" in text
+    assert "se cumple" not in text

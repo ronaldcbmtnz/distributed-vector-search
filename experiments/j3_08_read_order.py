@@ -278,7 +278,15 @@ def compare_slow(before: dict[str, Any], after: dict[str, Any]) -> str:
         if not all(means):
             out.append(f"- Con {clients} clientes: faltan ejecuciones válidas.")
             continue
-        extra = round(statistics.fmean(means[1]) - statistics.fmean(means[0]), 1)
+        base = statistics.fmean(means[0])
+        if base + MAX_EXTRA_SLOW > 100:  # no result could fail: the machine is too slow to tell
+            out.append(
+                f"- Con {clients} clientes: **no se puede juzgar**. Antes ya tardaba"
+                f" {ATTEMPT_MS:g} ms o más el {_num(round(base, 1))} % de las búsquedas, y no cabe"
+                f" una subida de más de {MAX_EXTRA_SLOW:g} puntos."
+            )
+            continue
+        extra = round(statistics.fmean(means[1]) - base, 1)
         verdict = "se cumple" if extra <= MAX_EXTRA_SLOW else "**no se cumple**"
         out.append(
             f"- Con {clients} clientes, por los gateways sanos: {_num(extra)} puntos más de"
